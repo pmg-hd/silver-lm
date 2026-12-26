@@ -19,7 +19,7 @@ use crate::layers::{self, ArmPose, Grip, LOOK_LIMIT};
 use crate::motions::{Bearing, FLOAT_LINE, Performer, Shot, Take, planted};
 use crate::skeleton::{Humanoid, LEFT, RIGHT, Rig};
 use crate::sockets::{Mounts, Sockets};
-use crate::springs::{Frame, SpringEnv, Springs};
+use crate::springs::{Cradle, Frame, SpringEnv, Springs};
 
 /// Surroundings of an actor.
 pub struct AnimEnv<'a> {
@@ -582,6 +582,15 @@ impl Animator {
         }
         let reach = 0.6 * self.retarget.scale;
         let floor = (env.ground)(actor.position + Vec3::Y * reach).map(|(height, _)| height);
+        // Until she sits up, the pod keeps her hair inside.
+        let lying = self.frames[asset.humanoid.head].position.y - actor.position.y
+            < 0.55 * self.retarget.scale;
+        let cradle = (actor.body.motion == Motion::Wake && lying).then(|| Cradle {
+            center: actor.position,
+            along: actor.rotation * Vec3::Z,
+            half_width: 0.60 * self.retarget.scale,
+            half_length: 1.08 * self.retarget.scale,
+        });
         let surroundings = SpringEnv {
             floor: floor.filter(|height| (height - actor.position.y).abs() < reach),
             wind: if env.wind.is_finite() {
@@ -597,6 +606,7 @@ impl Animator {
             },
             wetness: actor.fx.wetness,
             rate: env.physics,
+            cradle,
         };
         let (animated, simulated) = self.frames.split_at_mut(count);
         self.springs.step(

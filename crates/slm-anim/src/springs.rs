@@ -419,6 +419,33 @@ pub(crate) struct SpringEnv {
     pub rate: PhysicsRate,
     /// Height of the ground under the actor.
     pub floor: Option<f32>,
+    /// The bed around a sleeper, whose walls hold the hair in.
+    pub cradle: Option<Cradle>,
+}
+
+/// Upright elliptical wall, longest along the body lying in it.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Cradle {
+    pub center: Vec3,
+    /// Unit vector from the feet to the head.
+    pub along: Vec3,
+    pub half_width: f32,
+    pub half_length: f32,
+}
+
+impl Cradle {
+    /// Brings a point back inside the wall; height is left alone.
+    fn hold(&self, p: Vec3) -> Vec3 {
+        let across = Vec3::new(self.along.z, 0.0, -self.along.x);
+        let from = p - self.center;
+        let (x, z) = (from.dot(across), from.dot(self.along));
+        let reach = (x / self.half_width).hypot(z / self.half_length);
+        if reach <= 1.0 {
+            return p;
+        }
+        let back = 1.0 / reach - 1.0;
+        p + across * (x * back) + self.along * (z * back)
+    }
 }
 
 /// What surrounds a particle.
@@ -836,6 +863,9 @@ impl Springs {
                 }
             }
             let p = &mut self.positions[k];
+            if let Some(cradle) = env.cradle {
+                *p = cradle.hold(*p);
+            }
             p.y = p.y.max(floor + bone.radius);
             head = *p;
         }
