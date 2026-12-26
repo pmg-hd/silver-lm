@@ -44,6 +44,44 @@ pub struct Footfall {
     pub roll: f32,
 }
 
+/// Something solid that falls or is thrown, with a size and a material of its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Thing {
+    /// Tower shield of the Warden.
+    Shield,
+    /// A soldier in light armour.
+    Trooper,
+    Guardian,
+    Warden,
+    Drone,
+}
+
+impl Thing {
+    /// What the body of an actor is when it hits the floor. Silver has recordings of her own, and
+    /// echoes are made of light.
+    pub fn body(kind: crate::view::ActorKind) -> Option<Self> {
+        use crate::view::ActorKind;
+        match kind {
+            ActorKind::Trooper | ActorKind::Soren => Some(Self::Trooper),
+            ActorKind::Guardian => Some(Self::Guardian),
+            ActorKind::Warden => Some(Self::Warden),
+            ActorKind::Drone => Some(Self::Drone),
+            ActorKind::Silver | ActorKind::Echo => None,
+        }
+    }
+}
+
+/// Two things meeting. The sound follows from what they are and how hard they meet.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Impact {
+    pub pos: Vec3,
+    pub thing: Thing,
+    /// What it hits.
+    pub surface: SurfaceKind,
+    /// Metres per second towards the surface.
+    pub speed: f32,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum GameEvent {
     // --- Locomotion ---
@@ -89,6 +127,8 @@ pub enum GameEvent {
     EnemyStagger { pos: Vec3 },
     EnemyDeath { pos: Vec3, kind: crate::view::ActorKind },
     ShieldTorn { pos: Vec3 },
+    /// Something heavy came down. Enemies notice it up to `noise` metres away.
+    Impact { hit: Impact, noise: f32 },
     Takedown { pos: Vec3 },
     CombatStart,
     CombatEnd,

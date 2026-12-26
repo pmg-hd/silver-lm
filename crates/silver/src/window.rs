@@ -230,6 +230,9 @@ pub fn run(mut settings: Settings) -> Result<()> {
             for step in s.stage.footfalls() {
                 s.audio.footfall(step);
             }
+            for hit in s.stage.crashes() {
+                s.audio.impact(hit);
+            }
             if playing && s.game.finished() {
                 ui.show(Screen::Credits);
                 progress = None;

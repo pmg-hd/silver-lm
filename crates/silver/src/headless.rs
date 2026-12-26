@@ -104,6 +104,9 @@ pub fn run(mut settings: Settings, options: &Options) -> Result<()> {
             for step in stage.footfalls() {
                 control.footfall(step);
             }
+            for hit in stage.crashes() {
+                control.impact(hit);
+            }
             control.update(&view.audio, dt);
             let mut block = vec![0.0; (audio::SAMPLE_RATE / options.fps * 2) as usize];
             playback.fill(&mut block);

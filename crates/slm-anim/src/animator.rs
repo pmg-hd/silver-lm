@@ -22,7 +22,9 @@ use crate::motions::{Bearing, FLOAT_LINE, Performer, Shot, Take};
 use crate::skeleton::{Humanoid, LEFT, RIGHT, Rig};
 use crate::sockets::{Mounts, Sockets};
 use crate::springs::{Cradle, Frame, SpringEnv, Springs};
+
 use crate::tread::{Clearance, Footfall, Tread};
+use crate::tumble::{LYING, Thud, Tumble};
 
 /// Surroundings of an actor.
 pub struct AnimEnv<'a> {
@@ -79,6 +81,9 @@ pub struct Animator {
     /// Where the heel and the ball of each foot were.
     soles: [[Vec3; 2]; 2],
     footfalls: [Option<Footfall>; 2],
+    /// Hips and back of a body going down. Its head is too light to be heard over them.
+    tumbles: [Tumble; 2],
+    thuds: [Option<Thud>; 2],
     frames: Vec<Frame>,
     palette: Vec<Mat4>,
     sockets: Sockets,
@@ -169,6 +174,8 @@ impl Animator {
             treads: [Tread::default(); 2],
             soles: [[Vec3::ZERO; 2]; 2],
             footfalls: [None; 2],
+            tumbles: [Tumble::default(); 2],
+            thuds: [None; 2],
             frames: asset.skeleton.joints.iter().map(rest).collect(),
             palette: vec![Mat4::IDENTITY; asset.model.joint_count],
         };
@@ -336,6 +343,7 @@ impl Animator {
         // --- Output -----------------------------------------------------------------------
         self.finish(asset, &take.rig, actor, env, dt);
         self.listen_to_feet(asset, body.motion, footing, dt);
+        self.listen_to_the_fall(asset, body.motion, dt);
     }
 
     /// World-space skinning matrices: the joints of the skeleton followed by the face joints.
@@ -353,6 +361,11 @@ impl Animator {
     }
 
     /// Feet the current motion keeps on the ground.
+    /// Parts of a dying body that hit the floor during the last update.
+    pub fn thuds(&self) -> [Option<Thud>; 2] {
+        self.thuds
+    }
+
     #[cfg(test)]
     pub(crate) fn contacts(&self) -> [bool; 2] {
         self.contacts
@@ -366,6 +379,23 @@ impl Animator {
         let at = |frame: Frame, point: Vec3| frame.position + frame.rotation * point;
         let (under, toe) = (at(foot, sole.ball), at(ball, sole.toe));
         [at(foot, sole.heel), under.with_y(under.y.min(toe.y))]
+    }
+
+    fn listen_to_the_fall(&mut self, asset: &CharacterAsset, motion: Motion, dt: f32) {
+        let h = &asset.humanoid;
+        let parts = [h.pelvis, h.spine[2]].map(|joint| self.frames[joint].position);
+        self.thuds = std::array::from_fn(|i| {
+            if motion != Motion::Death {
+                self.tumbles[i].forget();
+                return None;
+            }
+            let speed = self.tumbles[i].watch(parts[i].y, dt)?;
+            let height = (parts[i].y - self.position.y) / self.retarget.scale;
+            (height < LYING).then_some(Thud {
+                position: parts[i],
+                speed,
+            })
+        });
     }
 
     fn listen_to_feet(

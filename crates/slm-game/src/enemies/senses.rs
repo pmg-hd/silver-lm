@@ -26,6 +26,7 @@ impl Noise {
             GameEvent::Footstep { pos, intensity, .. } => (pos, 13.0 * (intensity - 0.35).max(0.0)),
             GameEvent::Land { pos, impact, .. } => (pos, 16.0 * (impact - 0.08).max(0.0)),
             GameEvent::GrassRustle { pos, intensity } => (pos, 9.0 * (intensity - 0.3).max(0.0)),
+            GameEvent::Impact { hit, noise } => (hit.pos, noise),
             GameEvent::SlideStart { pos } => (pos, 6.0),
             GameEvent::SwordHit { pos, .. } => (pos, 12.0),
             GameEvent::PistolShot { muzzle, .. } => (muzzle, 34.0),

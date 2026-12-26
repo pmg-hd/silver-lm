@@ -667,3 +667,33 @@ fn feet_are_silent_in_the_air_and_when_time_stops() {
     assert_eq!(run(Motion::Air, 1.0 / 60.0), 0);
     assert_eq!(run(Motion::Slide, 1.0 / 60.0), 0);
 }
+
+#[test]
+fn a_dying_body_is_heard_when_it_hits_the_floor() {
+    let (asset, clips) = (character(), library());
+    for kind in [ActorKind::Trooper, ActorKind::Guardian, ActorKind::Warden] {
+        let mut animator = Animator::new(&asset, clips);
+        let mut view = actor(kind);
+        let env = AnimEnv {
+            wind: Vec3::ZERO,
+            time: 0.0,
+            underwater: false,
+            physics: PhysicsRate::default(),
+            ground: &|_| Some((0.0, Vec3::Y)),
+        };
+        let dt = 1.0 / 60.0;
+        let mut thuds = Vec::new();
+        for i in -30..150 {
+            if i >= 0 {
+                view.body.motion = Motion::Death;
+                view.body.time = i as f32 * dt;
+            }
+            animator.update(&asset, clips, &view, &env, dt);
+            thuds.extend(animator.thuds().into_iter().flatten().map(|t| (i, t)));
+        }
+        // Hips and back, each once, and none while the knees are only giving way.
+        assert_eq!(thuds.len(), 2, "{kind:?}: {thuds:?}");
+        let (first, last) = (thuds[0].0 as f32 * dt, thuds[1].0 as f32 * dt);
+        assert!(first > 0.5 && last < 1.6, "{kind:?}: {thuds:?}");
+    }
+}

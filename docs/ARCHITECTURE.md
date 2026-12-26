@@ -53,10 +53,25 @@ shown in a message box, worded in the locale files compiled into the program (`s
 3. `slm-anim` turns every `ActorView` into a matrix palette and weapon sockets.
    Its `footfalls` say which soles touched the floor in that very pose: step sounds and dust come
    from them, never from the simulation, whose `Footstep` events are only noise for the enemies.
+   Its `thuds` do the same for the hips and the back of a dying body.
 4. The application builds a `SceneFrame` (instances, ribbons, particle bursts, lights).
 5. `Renderer::render` draws the scene, then calls the UI overlay on the tone mapped image so
    interface pixels never go through temporal filters.
 6. `AudioControl` receives the `AudioState` and events; the audio thread only mixes.
+
+## Impacts
+
+Blades, bullets, thrown bodies and the torn shield are not recordings. `slm-audio::physical` keeps
+one bank of 24 resonances per kind of body, derived from its material (stiffness, density, loss)
+and its dimensions. A `Blow` pushes the bank for the time both things touch (Hertz), which follows
+from the materials and the speed, at a random place, which decides what rings most.
+
+* An `Impact` says what hit which surface and how fast. The simulation sends it for what it moves
+  itself; `Stage::crashes` for bodies that only fall in the animation.
+* `AudioControl::impact` decides which bodies ring: the thing, the ground and what is loose on it.
+* To add a thing: a `Thing` in `slm-core`, a `Sounding` with material and size, and a line in
+  `AudioControl::impact`. `render_demo <folder> impacts` lets you hear and measure it.
+* Grass, dirt, water, cloth and explosions do not ring. They stay recipes in `slm-audio::sfx`.
 
 ## Renderer passes
 

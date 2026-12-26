@@ -13,6 +13,7 @@ use std::sync::OnceLock;
 use rayon::prelude::*;
 
 use crate::clip::Clip;
+use crate::physical::Bodies;
 use recipe::{Fx, Vary};
 
 /// Where a sound lives in the mix.
@@ -235,10 +236,14 @@ pub struct SfxBank {
     first: Vec<usize>,
     clips: Vec<OnceLock<Clip>>,
     ambience: [OnceLock<Clip>; Ambience::ALL.len()],
+    /// Resonances for the impacts that are computed live. They fill a gap in some of the clips, so
+    /// both are kept together. The rate is the one of the device, not the one of the clips.
+    bodies: OnceLock<Bodies>,
+    live_rate: u32,
 }
 
 impl SfxBank {
-    pub fn new(rate: u32) -> Self {
+    pub fn new(rate: u32, live_rate: u32) -> Self {
         let mut first = Vec::with_capacity(Sfx::ALL.len());
         let mut jobs = Vec::new();
         for &sfx in Sfx::ALL {
@@ -252,6 +257,8 @@ impl SfxBank {
             first,
             clips,
             ambience: Default::default(),
+            bodies: OnceLock::new(),
+            live_rate,
         }
     }
 
@@ -262,6 +269,7 @@ impl SfxBank {
 
     /// Renders whatever is missing on the current rayon pool, until `stop` says otherwise.
     pub fn prepare_all(&self, stop: &(impl Fn() -> bool + Sync)) {
+        self.bodies.get_or_init(|| Bodies::new(self.live_rate));
         rayon::join(
             || self.prepare_where(|_| true, stop),
             || {
@@ -296,7 +304,11 @@ impl SfxBank {
 
     /// Whether every effect has been rendered.
     pub fn complete(&self) -> bool {
-        self.clips.iter().all(|clip| clip.get().is_some())
+        self.bodies().is_some() && self.clips.iter().all(|clip| clip.get().is_some())
+    }
+
+    pub(crate) fn bodies(&self) -> Option<&Bodies> {
+        self.bodies.get()
     }
 
     pub fn ambience(&self, bed: Ambience) -> Option<&Clip> {

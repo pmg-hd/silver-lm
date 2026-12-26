@@ -8,6 +8,7 @@
 //! ```text
 //! GameEvent, AudioState ─▶ AudioControl ─ring, atomics─▶ AudioRenderer ─▶ device
 //!                                                         ├─ Voices    effects around the listener
+//!                                                         ├─ Physical  impacts computed as they happen
 //!                                                         ├─ Director  layers, transitions, cues
 //!                                                         └─ rooms, ducking, limiter
 //! ```
@@ -17,6 +18,7 @@ mod control;
 mod director;
 mod dsp;
 mod mixer;
+mod physical;
 mod ring;
 pub mod score;
 pub mod sfx;
@@ -44,13 +46,16 @@ const QUEUE: usize = 1024;
 /// needs them, and whatever is not ready yet stays silent. Offline captures call
 /// [`AudioControl::wait_until_ready`] first.
 pub fn create(sample_rate: u32, settings: &AudioSettings) -> (AudioControl, AudioRenderer) {
-    let sounds = Arc::new(SfxBank::new(sample_rate.clamp(22_050, 48_000)));
+    let sounds = Arc::new(SfxBank::new(sample_rate.clamp(22_050, 48_000), sample_rate));
     let score = Arc::new(ScoreBank::default());
     let shared = Arc::new(Shared::new(settings));
     let (outbox, inbox) = ring::channel(QUEUE);
     let loader = render_in_background(sounds.clone(), score.clone());
     let renderer = AudioRenderer::new(sample_rate, shared.clone(), sounds, score, inbox);
-    (AudioControl::new(shared, outbox, loader, settings), renderer)
+    (
+        AudioControl::new(shared, outbox, loader, settings),
+        renderer,
+    )
 }
 
 /// Uses threads of its own, so that rendering never holds up the game's use of the global pool.

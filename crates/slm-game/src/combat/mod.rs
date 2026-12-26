@@ -194,8 +194,10 @@ pub fn step(sim: &mut Sim, first_event: usize, dt: f32) {
     sim.combat.blows = blows;
     resolve::bullets(sim, dt);
 
-    if let Some(shield) = &mut sim.combat.shield {
-        shield.step(&sim.physics, dt);
+    if let Some(shield) = &mut sim.combat.shield
+        && let Some(hit) = shield.step(&sim.physics, dt)
+    {
+        sim.events.push(GameEvent::Impact { hit, noise: 0.0 });
     }
     mood(sim, dt);
     lock_on(sim);

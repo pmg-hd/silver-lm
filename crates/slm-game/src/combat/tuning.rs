@@ -169,6 +169,8 @@ pub const OPEN_BONUS: f32 = 1.4;
 /// Guard regained per second when left alone for a moment.
 pub const STAGGER_RECOVERY: f32 = 0.09;
 pub const STAGGER_REST: f32 = 2.0;
+/// Metres at which others notice somebody thrown to the floor.
+pub const JUGGLED_NOISE: f32 = 4.32;
 /// Seconds a corpse stays before it dissolves, and the dissolve itself.
 pub const CORPSE_TIME: f32 = 1.6;
 pub const DISSOLVE_TIME: f32 = 1.3;

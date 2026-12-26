@@ -1,7 +1,7 @@
 //! Translates simulation events into particles, transient lights and pad rumble.
 
 use glam::Vec3;
-use slm_core::events::{Footfall, GameEvent, PropSound, SurfaceKind};
+use slm_core::events::{self, Footfall, GameEvent, PropSound, SurfaceKind, Thing};
 use slm_core::scene::{FxBurst, FxKind, PointLight};
 
 const AETHER: Vec3 = Vec3::new(0.35, 1.5, 3.2);
@@ -70,6 +70,31 @@ impl EffectQueue {
             _ if step.force < 0.6 => {}
             SurfaceKind::Grass => self.burst(FxKind::GrassClippings, step.pos, Vec3::Y, 0.35),
             _ => self.burst(FxKind::FootDust, step.pos, Vec3::Y, step.force * 0.7),
+        }
+    }
+
+    /// Something heavy coming down raises dust, and sparks if it is made of metal.
+    pub fn crash(&mut self, hit: &events::Impact) {
+        let force = (hit.speed / 6.0).clamp(0.0, 1.5);
+        let (size, metal) = match hit.thing {
+            Thing::Shield => (1.3, true),
+            Thing::Warden => (1.8, false),
+            Thing::Guardian => (1.0, false),
+            Thing::Trooper => (0.75, false),
+            Thing::Drone => (0.7, true),
+        };
+        match hit.surface {
+            SurfaceKind::Water => self.burst(FxKind::WaterSplash, hit.pos, Vec3::Y, 0.6 + size * force),
+            SurfaceKind::Grass => {
+                self.burst(FxKind::GrassClippings, hit.pos, Vec3::Y, 0.4 + size * force * 0.6);
+                self.burst(FxKind::LandDust, hit.pos, Vec3::Y, 0.2 + size * force * 0.4);
+            }
+            _ => {
+                self.burst(FxKind::LandDust, hit.pos, Vec3::Y, 0.2 + size * force * 0.8);
+                if metal && hit.surface != SurfaceKind::Dirt {
+                    self.burst(FxKind::MetalSparks, hit.pos, Vec3::Y, size * force);
+                }
+            }
         }
     }
 
@@ -197,6 +222,11 @@ impl EffectQueue {
                 self.burst(FxKind::MetalSparks, pos, Vec3::Y, 2.0);
                 self.burst(FxKind::StoneChips, pos, Vec3::Y, 2.0);
                 rumble(0.8, 0.6, 0.35)
+            }
+            Impact { hit, .. } => {
+                self.crash(&hit);
+                let shakes = matches!(hit.thing, Thing::Shield);
+                shakes.then_some(Rumble { low: 0.5, high: 0.35, seconds: 0.16 })
             }
             Takedown { pos } => {
                 self.burst(FxKind::AetherBurst, pos + Vec3::Y, Vec3::Y, 1.2);

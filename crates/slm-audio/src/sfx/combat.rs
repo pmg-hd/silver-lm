@@ -142,34 +142,25 @@ pub fn swing_heavy(v: &mut Vary) -> Fx {
 }
 
 pub fn hit_stone(v: &mut Vary) -> Fx {
-    let size = v.range(0.9, 1.15);
-    Fx::new(0.95)
+    Fx::new(0.7)
         .layer(0.50, noise(WHITE).bp(2_600.0, 0.4).decay(0.030))
-        .layer(1.0, struck(0.55, &v.body(STATUE, size)))
         .layer(0.75, thump(v.near(165.0, 0.08), 52.0, 0.06, 0.17))
-        .layer(0.30, struck(0.9, &v.body(BLADE, size)).decay(0.45))
         .at(0.02, 0.26, debris(520.0, PEBBLES, 0.42))
         .glue(1.5)
 }
 
 pub fn hit_metal(v: &mut Vary) -> Fx {
-    let size = v.range(0.88, 1.15);
-    Fx::new(1.1)
+    Fx::new(0.6)
         .layer(0.50, noise(WHITE).bp(3_200.0, 0.4).decay(0.022))
-        .layer(0.85, struck(0.75, &v.body(PLATE, size)))
-        .layer(0.52, struck(0.92, &v.body(BLADE, size)).decay(0.75))
         .layer(0.65, thump(v.near(180.0, 0.08), 58.0, 0.05, 0.14))
         .at(0.01, 0.12, dust(240.0, 0.0008).hp(2_400.0, 0.7).decay(0.25))
         .glue(1.4)
 }
 
 pub fn hit_crystal(v: &mut Vary) -> Fx {
-    let size = v.range(0.88, 1.12);
-    Fx::new(1.1)
+    Fx::new(0.9)
         .layer(0.45, noise(WHITE).bp(3_400.0, 0.5).decay(0.020))
-        .layer(0.85, struck(0.85, &v.body(GLASS, size)))
         .layer(0.55, thump(v.near(170.0, 0.08), 60.0, 0.05, 0.13))
-        .layer(0.40, struck(0.5, &v.body(STATUE, 0.7)))
         .at(0.03, 0.30, debris(170.0, GLASS, 0.50))
         .glue(1.3)
 }
@@ -194,7 +185,6 @@ pub fn hit_body(v: &mut Vary) -> Fx {
                 .bp(slide(4_200.0, 1_700.0, 0.10), 0.9)
                 .env(0.008, 0.11, 0.0, 0.0),
         )
-        .layer(0.13, struck(0.9, &v.body(BLADE, size)).decay(0.30))
         .glue(1.5)
 }
 
@@ -308,18 +298,14 @@ pub fn rifle_shot(v: &mut Vary) -> Fx {
 // --- Bullet impacts ---
 
 pub fn impact_stone(v: &mut Vary) -> Fx {
-    let size = v.range(0.7, 1.05);
-    Fx::new(0.50)
-        .layer(0.80, struck(0.75, &v.body(FLAGSTONE, size)))
+    Fx::new(0.45)
         .layer(0.55, puff(WHITE, v.near(2_500.0, 0.2), 0.5, 0.045))
         .at(0.015, 0.35, debris(420.0, PEBBLES, 0.30))
 }
 
 pub fn impact_metal(v: &mut Vary) -> Fx {
-    let size = v.range(0.6, 0.9);
     let from = v.range(2_300.0, 3_300.0);
     Fx::new(0.60)
-        .layer(0.80, struck(0.9, &v.body(PLATE, size)).decay(0.30))
         .layer(0.35, puff(WHITE, 3_200.0, 0.6, 0.020))
         // Ricochet.
         .at(
@@ -330,10 +316,8 @@ pub fn impact_metal(v: &mut Vary) -> Fx {
 }
 
 pub fn impact_crystal(v: &mut Vary) -> Fx {
-    let size = v.range(0.7, 1.0);
-    Fx::new(0.70)
-        .layer(0.90, struck(0.95, &v.body(GLASS, size)))
-        .layer(0.30, puff(WHITE, 3_600.0, 0.6, 0.018))
+    Fx::new(0.60)
+        .layer(0.30, puff(WHITE, v.near(3_600.0, 0.1), 0.6, 0.018))
         .at(0.02, 0.28, debris(150.0, GLASS, 0.40))
 }
 
@@ -696,32 +680,24 @@ pub fn death_warden(v: &mut Vary) -> Fx {
                 .lp(1_200.0, 0.7)
                 .env(0.02, 2.6, 0.0, 0.0),
         )
-        .at(1.7, 0.95, thump(92.0, 26.0, 0.18, 1.10))
-        .at(1.7, 0.45, struck(0.4, &v.body(STATUE, 1.9)))
         .layer(0.14, light)
         .glue(1.9)
 }
 
+/// Breath and cloth giving way. The body is heard when it reaches the floor.
 pub fn death_trooper(v: &mut Vary) -> Fx {
-    let fall = v.range(0.30, 0.38);
     Fx::new(1.15)
-        .layer(0.45, noise(PINK).bp(1_100.0, 0.6).env(0.04, 0.20, 0.0, 0.0))
-        .at(fall, 1.0, thump(140.0, 46.0, 0.06, 0.20))
-        .at(fall, 0.50, puff(PINK, 700.0, 0.5, 0.10))
-        .at(
-            fall + 0.02,
-            0.42,
-            struck(0.7, &v.body(PLATE, 0.8)).decay(0.18),
+        .layer(
+            0.70,
+            noise(PINK)
+                .bp(v.near(1_100.0, 0.1), 0.6)
+                .env(0.04, 0.20, 0.0, 0.0),
         )
-        .at(
-            fall + 0.13,
-            0.28,
-            struck(0.75, &v.body(PLATE, 0.62)).decay(0.14),
-        )
+        .layer(0.50, puff(PINK, 700.0, 0.5, 0.10))
         // The radio on the shoulder dies last.
         .at(
-            fall + 0.22,
-            0.16,
+            0.90,
+            0.30,
             noise(WHITE).bp(1_900.0, 1.8).env(0.004, 0.20, 0.0, 0.0),
         )
         .glue(1.3)
@@ -754,12 +730,10 @@ pub fn death_drone(v: &mut Vary) -> Fx {
                 .bp(wander(1_700.0, 4_200.0, 18.0, 9), 1.1)
                 .decay(0.80),
         )
-        .at(0.55, 0.42, struck(0.7, &v.body(PLATE, 0.7)).decay(0.30))
-        .at(0.72, 0.30, struck(0.7, &v.body(PLATE, 0.6)).decay(0.24))
         .glue(1.7)
 }
 
-/// The Warden's shield bends, screams and comes off.
+/// The Warden's shield bends, screams and comes off. It lands later, wherever it is thrown.
 pub fn shield_torn(v: &mut Vary) -> Fx {
     let groan = unison(slide(92.0, 210.0, 0.70), 3, 26.0)
         .fold(slide(1.2, 3.2, 0.60))
@@ -770,24 +744,18 @@ pub fn shield_torn(v: &mut Vary) -> Fx {
             (1_430.0, 0.14, 0.7),
             (2_250.0, 0.10, 0.45),
         ]);
-    Fx::new(2.6)
+    Fx::new(1.5)
         .layer(0.70, struck(0.8, &v.body(PLATE, 1.3)))
         .layer(0.80, groan.env(0.10, 0.75, 0.0, 0.0))
         .layer(
             0.34,
             dust(900.0, 0.0010).ring(PLATE).env(0.15, 0.65, 0.0, 0.0),
         )
-        .at(0.62, 0.75, noise(WHITE).bp(2_400.0, 0.4).decay(0.05))
-        .at(0.62, 1.0, thump(150.0, 34.0, 0.12, 0.60))
-        .at(0.62, 0.85, struck(0.8, &v.body(PLATE, 1.7)))
-        .at(0.63, 0.40, struck(0.9, &v.body(BLADE, 1.6)))
-        .at(1.25, 0.50, struck(0.7, &v.body(PLATE, 1.5)).decay(0.40))
-        .at(1.25, 0.45, thump(110.0, 44.0, 0.08, 0.25))
-        .at(1.52, 0.30, struck(0.7, &v.body(PLATE, 1.45)).decay(0.35))
+        .layer(0.60, thump(150.0, 44.0, 0.10, 0.30))
         .glue(1.7)
 }
 
-/// Quiet and final: a grab, an effort, a body lowered to the ground.
+/// Quiet and final: a grab and an effort. The body is heard when it reaches the floor.
 pub fn takedown(v: &mut Vary) -> Fx {
     Fx::new(1.0)
         .layer(
@@ -803,7 +771,5 @@ pub fn takedown(v: &mut Vary) -> Fx {
             0.34,
             noise(PINK).bp(1_300.0, 0.6).env(0.08, 0.16, 0.0, 0.0),
         )
-        .at(0.52, 0.60, thump(104.0, 48.0, 0.06, 0.18))
-        .at(0.53, 0.20, struck(0.6, &v.body(PLATE, 0.8)).decay(0.12))
         .glue(1.2)
 }

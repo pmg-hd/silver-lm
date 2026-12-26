@@ -4,7 +4,7 @@ mod common;
 
 use common::{Pad, clear_field, sim_with};
 use glam::{Vec2, Vec3};
-use slm_core::events::GameEvent;
+use slm_core::events::{GameEvent, Thing};
 use slm_core::input::Buttons;
 use slm_core::view::Motion;
 use slm_game::STEP;
@@ -513,6 +513,9 @@ fn the_shield_stops_blades_and_the_beam_tears_it_off() {
         (at.y - 4.0).abs() < 0.4,
         "the shield lies on the floor: {at}"
     );
+    let shields =
+        |e: &GameEvent| matches!(e, GameEvent::Impact { hit, .. } if hit.thing == Thing::Shield);
+    assert_eq!(pad.count(shields), 2, "it bounces once and stays");
 }
 
 #[test]

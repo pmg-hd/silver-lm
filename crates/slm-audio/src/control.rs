@@ -7,11 +7,12 @@ use std::thread::JoinHandle;
 
 use glam::Vec3;
 use slm_core::audio::{AudioState, MusicArea, UiSound};
-use slm_core::events::{Footfall, GameEvent, PropSound, SurfaceKind};
+use slm_core::events::{Footfall, GameEvent, Impact, PropSound, SurfaceKind, Thing};
 use slm_core::settings::AudioSettings;
 use slm_core::ui_model::Speaker;
 use slm_core::view::ActorKind;
 
+use crate::physical::{Blow, Sounding, contact_time};
 use crate::ring::Sender;
 use crate::score::stingers::Cue;
 use crate::sfx::Sfx;
@@ -294,6 +295,7 @@ impl AudioControl {
                     SurfaceKind::Grass | SurfaceKind::Dirt | SurfaceKind::Water => Sfx::HitBody,
                 };
                 self.play(at(sfx, pos));
+                self.cut(pos, surface, if heavy { 1.25 } else { 0.9 });
                 if heavy {
                     self.play(at(Sfx::HitWeight, pos));
                     self.send(Command::Duck {
@@ -325,6 +327,20 @@ impl AudioControl {
                     SurfaceKind::Water => Sfx::ImpactWater,
                 };
                 self.play(at(sfx, pos));
+                let ringing = match surface {
+                    SurfaceKind::Stone => Sounding::Slab,
+                    SurfaceKind::Metal => Sounding::Armour,
+                    SurfaceKind::Crystal => Sounding::Crystal,
+                    SurfaceKind::Grass | SurfaceKind::Dirt | SurfaceKind::Water => return,
+                };
+                let size = self.range(0.7, 1.15);
+                self.strike(Blow {
+                    size,
+                    gain: 0.6,
+                    // Aether is lighter and quicker than anything solid.
+                    contact: 4e-5,
+                    ..Blow::on(ringing, pos)
+                });
             }
             GameEvent::EnemyTelegraph { pos, unblockable } => {
                 let sfx = if unblockable {
@@ -393,6 +409,7 @@ impl AudioControl {
                     secs: 1.2,
                 });
             }
+            GameEvent::Impact { hit, .. } => self.impact(&hit),
             GameEvent::Takedown { pos } => self.play(at(Sfx::Takedown, pos)),
             GameEvent::CombatStart => self.send(Command::Cue(Cue::FightStart)),
             GameEvent::CombatEnd => self.send(Command::Cue(Cue::FightEnd)),
@@ -496,6 +513,104 @@ impl AudioControl {
                 }
             }
         }
+    }
+
+    /// Something heavy hits a surface: both ring, each in its own way.
+    pub fn impact(&mut self, hit: &Impact) {
+        let Impact {
+            pos,
+            thing,
+            surface,
+            speed,
+        } = *hit;
+        // What a fall from a bit less than two metres does counts as one.
+        let force = (speed / 6.0).clamp(0.03, 1.8);
+        let size = self.range(0.92, 1.08);
+        let mut ring = |what: Sounding, gain: f32, contacts: u8, size: f32, delay: f32| {
+            self.strike(Blow {
+                gain: gain * force,
+                contacts,
+                size,
+                delay,
+                contact: contact_time(what, surface, speed),
+                ..Blow::on(what, pos)
+            });
+        };
+        let weight = match thing {
+            Thing::Shield => {
+                ring(Sounding::Shield, 1.0, 5, 1.0, 0.0);
+                ring(Sounding::Ground, 0.7, 1, 1.0, 0.0);
+                1.0
+            }
+            Thing::Trooper => {
+                ring(Sounding::Flesh, 1.0, 2, size, 0.0);
+                ring(Sounding::Armour, 0.65, 3, size, 0.004);
+                // Belt, holster, shoulder: smaller plates that follow.
+                ring(Sounding::Armour, 0.35, 4, size * 0.62, 0.035);
+                0.5
+            }
+            Thing::Guardian => {
+                ring(Sounding::Statue, 1.0, 3, size, 0.0);
+                ring(Sounding::Ground, 0.45, 1, 0.8, 0.0);
+                0.8
+            }
+            Thing::Warden => {
+                ring(Sounding::Colossus, 1.5, 4, 1.0, 0.0);
+                ring(Sounding::Ground, 1.5, 2, 1.1, 0.0);
+                1.0
+            }
+            Thing::Drone => {
+                ring(Sounding::Hull, 1.0, 5, size, 0.0);
+                ring(Sounding::Armour, 0.45, 4, size * 0.7, 0.05);
+                0.6
+            }
+        };
+        let answer = match surface {
+            SurfaceKind::Stone => Sounding::Slab,
+            SurfaceKind::Metal => Sounding::Panel,
+            SurfaceKind::Crystal => Sounding::Crystal,
+            // These do not ring, they give way.
+            SurfaceKind::Grass | SurfaceKind::Dirt => {
+                let gain = (1.8 * weight * force).min(3.0);
+                return self.play(at(Sfx::ImpactSoft, pos).gain(gain).pitch(0.75));
+            }
+            SurfaceKind::Water => {
+                return self.play(at(Sfx::SplashSmall, pos).gain((weight * force).min(1.5)));
+            }
+        };
+        ring(answer, 0.8 * weight, 2, 1.15, 0.0);
+    }
+
+    /// Her blade against something: both ring for as long as they are let.
+    fn cut(&mut self, pos: Vec3, surface: SurfaceKind, gain: f32) {
+        const BLADE_SPEED: f32 = 14.0;
+        let contact = contact_time(Sounding::Blade, surface, BLADE_SPEED);
+        let (blade, body) = match surface {
+            SurfaceKind::Stone => (0.7, Sounding::Statue),
+            SurfaceKind::Metal => (1.0, Sounding::Armour),
+            SurfaceKind::Crystal => (0.8, Sounding::Crystal),
+            SurfaceKind::Grass | SurfaceKind::Dirt | SurfaceKind::Water => (0.4, Sounding::Flesh),
+        };
+        self.strike(Blow {
+            gain: gain * blade,
+            contact,
+            contacts: 2,
+            ..Blow::on(Sounding::Blade, pos)
+        });
+        let size = self.range(0.85, 1.1);
+        self.strike(Blow {
+            gain,
+            size,
+            contact,
+            ..Blow::on(body, pos)
+        });
+    }
+
+    /// Hits it somewhere else every time.
+    fn strike(&mut self, blow: Blow) {
+        self.unit();
+        let seed = self.rng;
+        self.send(Command::Strike(Blow { seed, ..blow }));
     }
 
     fn death(&mut self, pos: Vec3, kind: ActorKind) {

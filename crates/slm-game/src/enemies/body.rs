@@ -3,7 +3,7 @@
 use glam::{Quat, Vec3};
 use rapier3d::math::Pose;
 use rapier3d::prelude::{ColliderBuilder, ColliderHandle};
-use slm_core::events::{GameEvent, SurfaceKind};
+use slm_core::events::{GameEvent, Impact, SurfaceKind, Thing};
 use slm_core::math::{Rng, approach, damp_vec3, flat, wrap_angle, yaw_forward, yaw_of};
 use slm_core::view::{ActorId, ActorKind, ActorView, BodyState, Fx, Loadout, Motion};
 use slm_level::{Patrol, metrics, terrain};
@@ -703,13 +703,10 @@ impl Enemy {
         self.vel.y -= gravity * dt;
         let brake = damp_vec3(flat(self.vel), Vec3::ZERO, 1.2, dt);
         self.vel = brake + Vec3::Y * self.vel.y;
+        let speed = -self.vel.y;
         if self.fly(scene) {
             self.vel = Vec3::ZERO;
-            scene.events.push(GameEvent::Land {
-                pos: self.pos,
-                surface: SurfaceKind::Dirt,
-                impact: 0.35,
-            });
+            self.crash(scene, speed, t::JUGGLED_NOISE);
             if self.kind == ActorKind::Drone {
                 self.stagger = 1.0;
                 self.enter(Act::Open);
@@ -750,6 +747,23 @@ impl Enemy {
         floor.is_some()
     }
 
+    /// Comes down at `speed` where it is.
+    fn crash(&self, scene: &mut Scene, speed: f32, noise: f32) {
+        let Some(thing) = Thing::body(self.kind) else {
+            return;
+        };
+        let physics = scene.physics;
+        let from = self.pos + Vec3::Y * 0.3;
+        let floor = physics.ray(from, Vec3::NEG_Y, 1.5, group::WALKABLE);
+        let hit = Impact {
+            pos: self.pos,
+            thing,
+            surface: floor.map_or(SurfaceKind::Dirt, |f| physics.surface(f.collider, f.point)),
+            speed: speed.max(0.0),
+        };
+        scene.events.push(GameEvent::Impact { hit, noise });
+    }
+
     fn drop_dead(&mut self, scene: &mut Scene) {
         if self.grounded {
             return;
@@ -758,10 +772,12 @@ impl Enemy {
         if self.kind == ActorKind::Drone {
             self.yaw += 9.0 * scene.dt;
         }
-        let wreck = self.pos;
+        let (wreck, speed) = (self.pos, -self.vel.y);
         if self.fly(scene) {
             self.vel = Vec3::ZERO;
+            // Bodies with limbs are heard as they are seen falling: see `slm_anim::Thud`.
             if self.kind == ActorKind::Drone {
+                self.crash(scene, speed, 0.0);
                 scene.events.push(GameEvent::Collapse {
                     pos: wreck,
                     size: 0.5,

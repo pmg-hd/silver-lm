@@ -6,6 +6,7 @@ use glam::Vec3;
 
 use crate::clip::Clip;
 use crate::dsp::{BLOCK, Block, Stereo, cubic, pole};
+use crate::physical::{Blow, Sounding};
 use crate::ring::{Message, WORDS};
 use crate::score::stingers::Cue;
 use crate::sfx::{Bus, Sfx, SfxBank};
@@ -45,6 +46,7 @@ pub enum Place {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Command {
     Play(Shot),
+    Strike(Blow),
     /// Ends the held instances of a sound.
     Release(Sfx),
     Cue(Cue),
@@ -88,6 +90,17 @@ impl Command {
                 m[2] = depth.to_bits();
                 m[3] = secs.to_bits();
             }
+            Command::Strike(blow) => {
+                m[0] = 4 | (blow.what as u32) << 8 | (blow.contacts as u32) << 16;
+                m[1] = blow.seed;
+                m[2] = blow.gain.to_bits();
+                m[3] = blow.size.to_bits();
+                m[4] = blow.pos.x.to_bits();
+                m[5] = blow.pos.y.to_bits();
+                m[6] = blow.pos.z.to_bits();
+                m[7] = blow.delay.to_bits();
+                m[8] = blow.contact.to_bits();
+            }
         }
         m
     }
@@ -118,6 +131,16 @@ impl Command {
                 depth: float(2),
                 secs: float(3),
             },
+            4 => Command::Strike(Blow {
+                what: *Sounding::ALL.get((m[0] >> 8 & 0xFF) as usize)?,
+                contacts: (m[0] >> 16) as u8,
+                seed: m[1],
+                gain: float(2),
+                size: float(3),
+                pos: Vec3::new(float(4), float(5), float(6)),
+                delay: float(7),
+                contact: float(8),
+            }),
             _ => return None,
         })
     }
@@ -529,6 +552,12 @@ mod tests {
                 ..shot
             }),
             Command::Release(Sfx::Quake),
+            Command::Strike(Blow {
+                contacts: 3,
+                seed: 77,
+                delay: 0.1,
+                ..Blow::on(Sounding::Slab, Vec3::new(1.0, 2.0, -3.0))
+            }),
             Command::Cue(Cue::Relic),
             Command::Duck {
                 depth: 0.5,

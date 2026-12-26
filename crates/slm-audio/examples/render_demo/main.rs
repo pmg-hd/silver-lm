@@ -2,7 +2,7 @@
 //! measurements for every area, a tour through the prologue and all effects.
 //!
 //! ```text
-//! cargo run -p slm-audio --example render_demo -- <folder> [areas] [tour] [effects] [steps]
+//! cargo run -p slm-audio --example render_demo -- <folder> [areas] [tour] [effects] [steps] [impacts]
 //! ```
 
 mod report;
@@ -16,7 +16,7 @@ use report::Take;
 use slm_audio::sfx::Sfx;
 use slm_audio::{AudioControl, AudioRenderer};
 use slm_core::audio::{AudioState, MusicArea, UiSound};
-use slm_core::events::{Footfall, GameEvent, PropSound, SurfaceKind};
+use slm_core::events::{Footfall, GameEvent, Impact, PropSound, SurfaceKind, Thing};
 use slm_core::settings::AudioSettings;
 use slm_core::ui_model::Speaker;
 use slm_core::view::ActorKind;
@@ -459,7 +459,7 @@ fn script(pos: Vec3) -> Vec<(f32, GameEvent)> {
 
 /// Every effect once, a second and a half apart, with silence as the only company.
 fn effects(stage: &mut Stage, folder: &std::path::Path) -> Result<()> {
-    let bank = slm_audio::sfx::SfxBank::new(RATE);
+    let bank = slm_audio::sfx::SfxBank::new(RATE, RATE);
     bank.prepare_all(&|| false);
     let (mut left, mut at) = (Vec::new(), Vec::new());
     for &sfx in Sfx::ALL {
@@ -522,6 +522,74 @@ fn steps(stage: &mut Stage, folder: &std::path::Path) -> Result<()> {
     show(&take, folder, "steps", 2.5)
 }
 
+/// Things of every kind falling on every ground, and blades and bullets on every material.
+fn impacts(stage: &mut Stage, folder: &std::path::Path) -> Result<()> {
+    use SurfaceKind::*;
+    let pos = Vec3::new(0.5, 0.0, -4.0);
+    let fall = |thing, surface, speed| GameEvent::Impact {
+        hit: Impact {
+            pos,
+            thing,
+            surface,
+            speed,
+        },
+        noise: 0.0,
+    };
+    let mut list: Vec<(String, GameEvent)> = Vec::new();
+    for surface in [Stone, Metal, Crystal, Dirt] {
+        for heavy in [false, true] {
+            let hit = GameEvent::SwordHit {
+                pos,
+                dir: Vec3::X,
+                surface,
+                heavy,
+            };
+            list.push((format!("blade on {surface:?}, heavy {heavy}"), hit));
+        }
+        let hit = GameEvent::BulletImpact {
+            pos,
+            normal: Vec3::Y,
+            surface,
+        };
+        list.push((format!("bullet on {surface:?}"), hit));
+    }
+    for thing in [
+        Thing::Shield,
+        Thing::Trooper,
+        Thing::Guardian,
+        Thing::Warden,
+        Thing::Drone,
+    ] {
+        for (surface, speed) in [(Stone, 2.0), (Stone, 7.0), (Dirt, 7.0)] {
+            let name = format!("{thing:?} on {surface:?} at {speed} m/s");
+            list.push((name, fall(thing, surface, speed)));
+        }
+    }
+    stage.rest(MusicArea::Title);
+    let settings = AudioSettings {
+        music: 0.0,
+        ..AudioSettings::default()
+    };
+    stage.control.set_settings(&settings);
+    stage.state.area = MusicArea::Ruins;
+    stage.run(3.0, |_, _| {});
+    stage.buffer.clear();
+    const EACH: f32 = 2.0;
+    const TIMES: usize = 3;
+    for (i, (name, _)) in list.iter().enumerate() {
+        println!("{:6.1} s  {name}", i as f32 * EACH * TIMES as f32);
+    }
+    stage.run(list.len() as f32 * EACH * TIMES as f32, |s, t| {
+        let frame = (t * FPS as f32).round() as usize;
+        let each = (EACH * FPS as f32) as usize;
+        if frame.is_multiple_of(each) {
+            s.control.event(&list[frame / each / TIMES].1);
+        }
+    });
+    let take = stage.take();
+    show(&take, folder, "impacts", EACH * TIMES as f32)
+}
+
 fn main() -> Result<()> {
     let mut args = std::env::args().skip(1);
     let folder = PathBuf::from(args.next().unwrap_or_else(|| "audio-demo".into()));
@@ -538,6 +606,9 @@ fn main() -> Result<()> {
     }
     if wants("effects") {
         effects(&mut stage, &folder)?;
+    }
+    if wants("impacts") {
+        impacts(&mut stage, &folder)?;
     }
     if wants("steps") {
         steps(&mut stage, &folder)?;

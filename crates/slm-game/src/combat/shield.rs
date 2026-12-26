@@ -1,6 +1,7 @@
 //! The tower shield of the Warden once the beam has torn it off.
 
 use glam::{Mat4, Quat, Vec3};
+use slm_core::events::{Impact, Thing};
 use slm_core::math::{flat, yaw_forward};
 use slm_core::view::{Fx, PropKind, PropView};
 
@@ -37,9 +38,10 @@ impl TornShield {
         }
     }
 
-    pub fn step(&mut self, physics: &Physics, dt: f32) {
+    /// Returns how it hit the floor if it did.
+    pub fn step(&mut self, physics: &Physics, dt: f32) -> Option<Impact> {
         if self.lying {
-            return;
+            return None;
         }
         self.velocity.y -= GRAVITY * dt;
         self.tilt += self.spin * dt;
@@ -51,7 +53,14 @@ impl TornShield {
             group::WALKABLE,
         );
         self.position += step;
-        if let Some(floor) = floor.filter(|_| self.velocity.y < 0.0) {
+        let floor = floor.filter(|_| self.velocity.y < 0.0);
+        let hit = floor.map(|floor| Impact {
+            pos: floor.point,
+            thing: Thing::Shield,
+            surface: physics.surface(floor.collider, floor.point),
+            speed: -self.velocity.y,
+        });
+        if let Some(floor) = floor {
             self.position.y = floor.point.y + REST;
             if self.velocity.y < -5.0 {
                 // One heavy bounce.
@@ -62,6 +71,7 @@ impl TornShield {
                 self.lying = true;
             }
         }
+        hit
     }
 
     pub fn view(&self) -> PropView {

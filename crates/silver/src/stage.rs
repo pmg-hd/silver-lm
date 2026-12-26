@@ -6,7 +6,7 @@ use std::collections::{HashMap, VecDeque};
 use anyhow::Result;
 use glam::{Mat4, Quat, Vec3};
 use slm_anim::{AnimEnv, Animator, CharacterAsset, ClipLibrary, Sockets};
-use slm_core::events::{Footfall, SurfaceKind};
+use slm_core::events::{Footfall, Impact, SurfaceKind, Thing};
 use slm_core::material::Texture;
 use slm_core::mesh::ModelData;
 use slm_core::scene::{
@@ -114,6 +114,7 @@ pub struct Stage {
     effects: EffectQueue,
     frame: SceneFrame,
     footfalls: Vec<Footfall>,
+    crashes: Vec<Impact>,
     counter: u64,
     breath: f32,
 }
@@ -153,6 +154,7 @@ impl Stage {
             effects: EffectQueue::default(),
             frame: SceneFrame::default(),
             footfalls: Vec::new(),
+            crashes: Vec::new(),
             counter: 0,
             breath: 0.0,
         })
@@ -172,6 +174,11 @@ impl Stage {
         &self.footfalls
     }
 
+    /// Bodies that hit the floor in the last picture.
+    pub fn crashes(&self) -> &[Impact] {
+        &self.crashes
+    }
+
     /// Builds the renderer input for the current view. Returns the rumble requested by events.
     pub fn update(&mut self, game: &Game, time: f32, dt: f32, physics: PhysicsRate) -> Vec<Rumble> {
         let view = game.view();
@@ -188,6 +195,7 @@ impl Stage {
         };
         let sim_dt = dt * view.atmosphere.time_scale;
         self.footfalls.clear();
+        self.crashes.clear();
         let mut bracer = Vec3::ZERO;
         for actor in &view.actors {
             if actor.kind == ActorKind::Drone {
@@ -266,6 +274,18 @@ impl Stage {
                 };
                 self.effects.footfall(&footfall);
                 self.footfalls.push(footfall);
+            }
+        }
+        if let Some(thing) = Thing::body(actor.kind) {
+            for thud in puppet.animator.thuds().into_iter().flatten() {
+                let crash = Impact {
+                    pos: thud.position,
+                    thing,
+                    surface: game.surface_at(thud.position).unwrap_or_default(),
+                    speed: thud.speed,
+                };
+                self.effects.crash(&crash);
+                self.crashes.push(crash);
             }
         }
 

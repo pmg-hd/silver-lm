@@ -6,7 +6,7 @@ use std::cell::Cell;
 use glam::Vec3;
 use slm_audio::{AudioControl, AudioRenderer};
 use slm_core::audio::{AudioState, MusicArea, UiSound};
-use slm_core::events::{Footfall, GameEvent, PropSound, SurfaceKind};
+use slm_core::events::{Footfall, GameEvent, Impact, PropSound, SurfaceKind, Thing};
 use slm_core::settings::AudioSettings;
 use slm_core::ui_model::Speaker;
 use slm_core::view::ActorKind;
@@ -201,6 +201,21 @@ fn every_event() -> Vec<GameEvent> {
             surface,
             heavy: true,
         });
+        for thing in [
+            Thing::Shield,
+            Thing::Trooper,
+            Thing::Guardian,
+            Thing::Warden,
+            Thing::Drone,
+        ] {
+            let hit = slm_core::events::Impact {
+                pos,
+                thing,
+                surface,
+                speed: 5.0,
+            };
+            all.push(GameEvent::Impact { hit, noise: 0.0 });
+        }
         all.push(BulletImpact {
             pos,
             normal: dir,
@@ -279,9 +294,9 @@ fn step(stage: &mut Stage, surface: SurfaceKind, force: f32) -> (f32, f32) {
     (level, bright / TRIES as f32)
 }
 
-#[test]
-fn steps_tell_the_ground_and_the_effort() {
-    let mut stage = Stage::new(&AudioSettings {
+/// A stage without music on which every effect can be heard.
+fn quiet_stage() -> Stage {
+    let stage = Stage::new(&AudioSettings {
         music: 0.0,
         ..AudioSettings::default()
     });
@@ -293,6 +308,52 @@ fn steps_tell_the_ground_and_the_effort() {
         );
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
+    stage
+}
+
+#[test]
+fn falls_tell_how_hard_they_were() {
+    let mut stage = quiet_stage();
+    let mut loudest = |thing, surface, speed| {
+        stage.play(1.5);
+        stage.control.impact(&Impact {
+            pos: Vec3::new(0.0, 0.0, -4.0),
+            thing,
+            surface,
+            speed,
+        });
+        stage.play(0.4);
+        stage.levels.iter().copied().fold(-120.0f32, f32::max)
+    };
+    for thing in [Thing::Shield, Thing::Trooper, Thing::Drone, Thing::Warden] {
+        for surface in [SurfaceKind::Stone, SurfaceKind::Dirt] {
+            let (soft, hard) = (loudest(thing, surface, 2.0), loudest(thing, surface, 9.0));
+            assert!(soft > -52.0, "{thing:?} is lost at {soft:.0} dB");
+            assert!(
+                hard > soft + 5.0,
+                "{thing:?} on {surface:?}: {soft:.0} dB, {hard:.0} dB"
+            );
+        }
+    }
+    // A pause holds what is ringing, and it goes on afterwards.
+    let shield = Impact {
+        pos: Vec3::new(0.0, 0.0, -4.0),
+        thing: Thing::Shield,
+        surface: SurfaceKind::Stone,
+        speed: 8.0,
+    };
+    stage.control.impact(&shield);
+    stage.play(0.1);
+    stage.state.paused = true;
+    stage.play(0.6);
+    assert!(stage.play(1.0) < -75.0);
+    stage.state.paused = false;
+    assert!(stage.play(0.3) > -60.0);
+}
+
+#[test]
+fn steps_tell_the_ground_and_the_effort() {
+    let mut stage = quiet_stage();
     let mut heard = Vec::new();
     for surface in [
         SurfaceKind::Stone,
