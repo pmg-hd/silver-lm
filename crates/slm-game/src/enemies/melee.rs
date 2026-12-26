@@ -92,6 +92,8 @@ pub(super) struct Guardian {
     /// Seconds until it attacks again.
     patience: f32,
     swings: u32,
+    /// Has shown the leaping slam.
+    leapt: bool,
     side: f32,
 }
 
@@ -100,6 +102,7 @@ impl Default for Guardian {
         Self {
             patience: 0.8,
             swings: 0,
+            leapt: false,
             side: 1.0,
         }
     }
@@ -123,6 +126,7 @@ impl Guardian {
         let in_reach = distance < swing.reach * 0.6 + swing.lunge * 0.9 + 0.3;
         if self.patience <= 0.0 && in_reach && !scene.prey.out && scene.tokens.take(me.id) {
             self.swings += 1;
+            self.leapt |= swing.unblockable;
             me.begin(swing);
         }
     }
@@ -133,10 +137,13 @@ impl Guardian {
         if distance > 4.4 && self.swings >= 2 {
             return slam;
         }
+        // Half beaten it changes its tune at once: everybody meets the blow that has to be dodged.
+        let hurt = me.health < me.max_health() * 0.5;
         match self.swings {
             0 | 1 => chop,
+            _ if hurt && !self.leapt => slam,
             2 => slash,
-            n if me.health < me.max_health() * 0.5 && n % 4 == 3 => slam,
+            n if hurt && n % 4 == 3 => slam,
             n if n % 2 == 0 => slash,
             _ => chop,
         }

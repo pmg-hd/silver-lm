@@ -11,10 +11,14 @@ use crate::player::State;
 use crate::sim::Sim;
 
 /// The ring around a parry glyph starts to close this long before the blow.
-const RING: f32 = tuning::PARRY_LEAD + 0.35;
+pub(super) const RING: f32 = tuning::PARRY_LEAD + 0.35;
 /// Seconds of crouching close to an unaware enemy that count as knowing how to hide.
 const SNEAK_LEARNT: f32 = 1.2;
 const SNEAK_RANGE: f32 = 22.0;
+/// Distance at which a soldier can be launched.
+const LAUNCH_RANGE: f32 = 2.8;
+/// Cosine of the angle from the centre of the picture beyond which nobody sees the opponent.
+const OUT_OF_SIGHT: f32 = 0.5;
 
 /// The statue or the Warden, whichever Silver is fighting.
 pub fn opponent(sim: &Sim) -> Option<&Enemy> {
@@ -53,47 +57,68 @@ impl Director {
                 .then(|| Need::beside(Lesson::TakeWeapons).at(altar + Vec3::Y * 0.9));
         }
         if let Some(foe) = opponent(sim) {
-            return self.duel(foe);
+            return self.duel(sim, foe);
         }
         if sim.enemies.status(Encounter::Drones) == Status::Fighting {
             return open(Lesson::Pistols).then(|| Need::beside(Lesson::Pistols));
         }
+        // The soldiers are the ones who do fly when launched.
+        let camp = sim.enemies.status(Encounter::Camp);
+        let mut soldiers = sim.enemies.of(Encounter::Camp);
+        let close = |e: &Enemy| e.alive() && flat(e.pos - feet).length() < LAUNCH_RANGE;
+        if camp == Status::Fighting && open(Lesson::Launcher) && soldiers.any(close) {
+            return Some(Need::beside(Lesson::Launcher));
+        }
         // Watching the camp from a distance is the moment to think of the grass.
-        let camp = sim.enemies.status(Encounter::Camp) == Status::Unaware;
-        let watching = unaware_near(sim).is_some_and(|d| d < SNEAK_RANGE);
-        (camp && watching && open(Lesson::Stealth)).then(|| Need {
-            // Walking up to them is an answer as well.
-            stalled: sim.player.speed() < 1.0,
-            ..Need::beside(Lesson::Stealth)
-        })
+        // Not while the drones are still to come, nor from the middle of the lake.
+        let next = sim.enemies.status(Encounter::Drones) == Status::Defeated
+            || sim.enemies.of(Encounter::Camp).any(|e| !e.distracted);
+        let dry = sim.player.depth <= 0.0;
+        let watching = next && dry && unaware_near(sim).is_some_and(|d| d < SNEAK_RANGE);
+        // Going somewhere is an answer as well, whatever the direction.
+        let waits = sim.player.speed() < 1.0;
+        (camp == Status::Unaware && watching && waits && open(Lesson::Stealth))
+            .then(|| Need::beside(Lesson::Stealth))
     }
 
-    fn duel(&self, foe: &Enemy) -> Option<Need> {
+    /// While a blow is coming, what answers it; between blows, what gets her further.
+    fn duel(&self, sim: &Sim, foe: &Enemy) -> Option<Need> {
         let open = |lesson: Lesson| !self.has_learnt(lesson);
-        let coming = foe.contact_in().filter(|t| *t < RING);
-        let ring = coming.map(|t| (1.0 - t / RING).clamp(0.0, 1.0));
-        let unblockable = matches!(foe.act, Act::Swing(s) if s.unblockable);
-        if unblockable && open(Lesson::Dodge) {
-            return Some(Need {
-                ring,
-                now: coming.is_some(),
-                ..Need::beside(Lesson::Dodge)
-            });
-        }
-        if open(Lesson::Parry) {
-            return Some(Need {
-                ring,
-                now: coming.is_some() && !unblockable,
-                ..Need::beside(Lesson::Parry).at(foe.center() + Vec3::Y * 0.4)
+        if let Some(left) = foe.contact_in().filter(|t| *t < RING) {
+            let unblockable = matches!(foe.act, Act::Swing(s) if s.unblockable);
+            let answer = if unblockable {
+                Need::beside(Lesson::Dodge)
+            } else {
+                Need::beside(Lesson::Parry).at(foe.center() + Vec3::Y * 0.4)
+            };
+            return (!self.knows(answer.topic)).then_some(Need {
+                ring: Some((1.0 - left / RING).clamp(0.0, 1.0)),
+                ..answer
             });
         }
         if foe.shield && !self.knows(Topic::TearShield) {
             return Some(Need::beside(Topic::TearShield).at(foe.center()));
         }
-        [Lesson::LightCombo, Lesson::Launcher]
-            .into_iter()
-            .find(|l| open(*l))
-            .map(Need::beside)
+        if open(Lesson::LightCombo) {
+            return Some(Need::beside(Lesson::LightCombo));
+        }
+        if open(Lesson::Launcher) && foe.is_loose() {
+            return Some(Need::beside(Lesson::Launcher));
+        }
+        // Only for whoever keeps losing sight of it.
+        let toward = (foe.center() - sim.camera.direction().eye).normalize_or_zero();
+        let lost = toward.dot(sim.camera.direction().forward) < OUT_OF_SIGHT;
+        (lost && !self.knows(Topic::LockOn)).then(|| Need::beside(Topic::LockOn))
+    }
+
+    /// The parry is on her mind during the whole duel, not only while the blade falls: its clock
+    /// runs next to that of whatever else would help, and its echo stays.
+    pub(super) fn parry_in_mind(&self, sim: &Sim) -> Option<Need> {
+        let foe = opponent(sim).filter(|_| !self.has_learnt(Lesson::Parry))?;
+        Some(Need {
+            now: false,
+            ..Need::beside(Lesson::Parry).at(foe.center())
+        })
     }
 
     /// The echo keeps to Silver's side and answers every blow in the instant it lands.

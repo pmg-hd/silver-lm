@@ -69,7 +69,7 @@ impl Player {
         }
         if !hit.unblockable {
             let raised = match self.state {
-                State::Guard { fresh } => fresh && self.time <= t::PARRY_WINDOW * assist,
+                State::Guard { fresh, .. } => fresh && self.time <= t::PARRY_WINDOW * assist,
                 State::Deflect => self.time <= t::DEFLECT_GRACE,
                 _ => false,
             };
@@ -80,7 +80,8 @@ impl Player {
                 self.enter(State::Deflect);
                 return Answer::Deflected;
             }
-            if let State::Guard { .. } = self.state {
+            if let State::Guard { met, .. } = &mut self.state {
+                *met = true;
                 self.face_now(-hit.dir);
                 self.unhurt = 0.0;
                 // A block never kills.
@@ -148,7 +149,10 @@ impl Player {
         } else {
             self.stance
         };
-        self.enter(State::Guard { fresh });
+        // Clicks from before the guard were meant for before the guard.
+        ctx.controls.forget(Buttons::LIGHT);
+        ctx.controls.forget(Buttons::HEAVY);
+        self.enter(State::Guard { fresh, met: false });
         *ctx.acts |= PlayerActs::GUARD;
         self.guard_step(ctx);
         true
@@ -241,6 +245,11 @@ impl Player {
 
     // --- Vials --------------------------------------------------------------------------------
 
+    /// Swallowing: weapons wait for this short moment, defence does not.
+    pub(super) fn is_swallowing(&self) -> bool {
+        self.drinking.is_some_and(|time| time < t::DRINK_WORKS)
+    }
+
     /// Drinks on the move; only a fight for her life interrupts it.
     pub(super) fn drink_step(&mut self, ctx: &mut Ctx) {
         let calm = matches!(
@@ -251,15 +260,21 @@ impl Player {
             && calm
             && self.vials > 0
             && self.health < 1.0
-            && ctx.controls.take(Buttons::HEAL)
+            && ctx.controls.take_within(Buttons::HEAL, t::HEAL_BUFFER)
         {
             self.drinking = Some(0.0);
+            // One hand is enough for a vial, not for a vial and two pistols.
+            self.holster();
         }
         let Some(before) = self.drinking else {
             return;
         };
         if !calm || self.guns.raised {
             self.drinking = None;
+            if before < t::DRINK_WORKS {
+                // A dodge or a parry goes first, but the vial is not forgotten.
+                ctx.controls.renew(Buttons::HEAL);
+            }
             return;
         }
         let now = before + ctx.dt;

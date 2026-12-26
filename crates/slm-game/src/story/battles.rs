@@ -24,6 +24,8 @@ const RECALL_Z: f32 = -132.0;
 const DRONES_AFTER: f32 = 2.4;
 /// Whoever crosses this line walks into the camp and may be seen from it.
 const CAMP_LINE: f32 = -145.0;
+/// Where the drones look for her.
+const DRONES_Z: std::ops::Range<f32> = -160.0..-118.0;
 /// Northern edge of the duel ring.
 const RING_EDGE: f32 = -141.0;
 /// The curtain at the entry of the arena hangs just before this `z`.
@@ -75,6 +77,7 @@ impl Story {
 
     fn weapons(&mut self, sim: &mut Sim) {
         if sim.combat.acts.contains(PlayerActs::TAKE_WEAPONS) {
+            self.voice.drop_rest(Cue::ShrineEcho);
             self.voice.cue(Cue::SwordTaken);
         }
         // Whoever walks past the altar is not left without a blade: it answers her.
@@ -99,6 +102,9 @@ impl Story {
                 let near = flat(feet - slm_level::layout().guardian).length() < GUARDIAN_WAKES;
                 if ready && near {
                     sim.enemies.wake(Encounter::Guardian, &mut sim.events);
+                    // Whatever she was hearing or thinking, now there is only the statue.
+                    self.voice.cut(Cue::ShrineEcho);
+                    self.voice.cut(Cue::SwordTaken);
                     self.voice.cue(Cue::GuardianWakes);
                 }
             }
@@ -122,7 +128,7 @@ impl Story {
                 let guardian = sim.enemies.status(Encounter::Guardian) == Status::Defeated;
                 let camp = sim.enemies.status(Encounter::Camp) == Status::Fighting;
                 let rested = self.battles.since_guardian > DRONES_AFTER || z < CAMP_LINE;
-                if guardian && !camp && rested && (-160.0..-118.0).contains(&z) {
+                if guardian && !camp && rested && DRONES_Z.contains(&z) {
                     sim.enemies.spawn(Encounter::Drones, &mut sim.physics);
                     self.voice.cue(Cue::DronesArrive);
                 }
@@ -165,7 +171,7 @@ impl Story {
         if suspects && !self.battles.camp_suspects && status == Status::Unaware {
             self.voice.cue(Cue::TrooperSuspicious);
         }
-        if searches && !self.battles.camp_searches {
+        if searches && !self.battles.camp_searches && self.battles.camp_alerted {
             self.voice.cue(Cue::TrooperLost);
         }
         self.battles.camp_suspects = suspects;
@@ -189,19 +195,28 @@ impl Story {
     /// The duel and the drones happen within earshot of the camp. The wind keeps its patrol out of
     /// them: joining in would spoil both fights and the choice of going in unseen.
     fn secrecy(&mut self, sim: &mut Sim) {
-        // Afterwards she may catch her breath in the ring before choosing how to go in.
-        let line = match sim.enemies.status(Encounter::Drones) {
-            Status::Defeated => RING_EDGE,
-            _ => CAMP_LINE,
+        let z = sim.player.pos.z;
+        let guardian = sim.enemies.status(Encounter::Guardian);
+        let busy = match sim.enemies.status(Encounter::Drones) {
+            Status::Fighting => true,
+            // Afterwards she may catch her breath in the ring before choosing how to go in.
+            Status::Defeated => z >= RING_EDGE,
+            // The drones are still to come, wherever in the garden she waits for them.
+            _ => {
+                let due = matches!(guardian, Status::Fighting | Status::Defeated);
+                z >= CAMP_LINE || due && z > DRONES_Z.start
+            }
         };
-        if sim.player.pos.z < line {
-            return;
-        }
         for i in 0..slm_level::layout().troopers.len() as u32 {
-            if let Some(trooper) = sim.enemies.get_mut(Encounter::Camp.first_id() + i)
-                && !trooper.alert
-            {
-                trooper.awareness = 0.0;
+            let Some(trooper) = sim.enemies.get_mut(Encounter::Camp.first_id() + i) else {
+                continue;
+            };
+            trooper.distracted = busy && !trooper.alert;
+            if trooper.distracted {
+                trooper.searching = false;
+                if z >= CAMP_LINE {
+                    trooper.awareness = 0.0;
+                }
             }
         }
     }

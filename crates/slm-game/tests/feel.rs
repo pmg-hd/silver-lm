@@ -238,6 +238,60 @@ fn momentum_survives_a_chain() {
     );
 }
 
+/// The button that closes a menu or chooses a checkpoint is still down in the first frames of play.
+#[test]
+fn leaving_a_menu_does_not_move_her() {
+    for restart in [false, true] {
+        for button in [Buttons::JUMP, Buttons::DODGE] {
+            let mut pad = arena();
+            let menu = InputFrame::default();
+            for _ in 0..30 {
+                pad.game.update(&menu, 0.0);
+            }
+            if restart {
+                pad.game.restart_checkpoint();
+            }
+            let down = InputFrame {
+                held: button,
+                ..Default::default()
+            };
+            for _ in 0..12 {
+                pad.game.update(&down, FRAME);
+                assert_eq!(pad.motion(), Motion::Ground, "{button:?}, {restart}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_run_is_enough_to_slide() {
+    let mut pad = Pad::at([0.0, 4.0, -198.0], 0.0);
+    pad.stick = FORWARD;
+    pad.wait(0.8);
+    pad.tap(Buttons::CROUCH);
+    assert_eq!(pad.motion(), Motion::Slide);
+}
+
+/// With the crouch as a toggle one press is one slide, not one on every landing.
+#[test]
+fn a_toggled_slide_happens_once() {
+    let mut pad = Pad::at([0.0, 4.0, -196.0], 0.0);
+    let controls = slm_core::settings::ControlSettings {
+        toggle_crouch: true,
+        ..Default::default()
+    };
+    pad.game.set_settings(Default::default(), controls);
+    pad.stick = FORWARD;
+    pad.wait(0.8);
+    pad.tap(Buttons::CROUCH);
+    assert_eq!(pad.motion(), Motion::Slide);
+    pad.tap(Buttons::JUMP);
+    pad.until(1.0, |p| !p.grounded());
+    pad.until(2.0, |p| p.grounded());
+    pad.wait(0.2);
+    assert!(!matches!(pad.motion(), Motion::Slide | Motion::Crouch));
+}
+
 #[test]
 fn stays_low_under_the_slab() {
     // Stops in the middle of the slide slab and tries to stand and jump there.

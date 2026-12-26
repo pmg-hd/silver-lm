@@ -13,6 +13,8 @@ use super::script::{Cue, Exchange, Pick, Priority, ScriptLine, script};
 const BREATH: f32 = 0.35;
 /// How long a comment waits for its turn before it is no longer worth saying.
 const COMMENT_PATIENCE: f32 = 6.0;
+/// The same for a piece of advice she needs right now.
+const ADVICE_PATIENCE: f32 = 20.0;
 /// Barks keep this distance from anything said before.
 const BARK_REST: f32 = 2.5;
 
@@ -29,6 +31,15 @@ struct Turn {
 struct Spoken {
     line: &'static ScriptLine,
     time: f32,
+}
+
+/// Advice for a fight goes before everything that was waiting.
+fn is_advice(cue: Cue) -> bool {
+    use slm_level::Lesson::{Dodge, Parry};
+    matches!(
+        cue,
+        Cue::Echo(Parry) | Cue::Stuck(Parry | Dodge) | Cue::StuckOnShield
+    )
 }
 
 pub struct Voice {
@@ -135,7 +146,23 @@ impl Voice {
         }
     }
 
-    /// True while the exchange of `cue` is being performed or still waiting.
+    /// The moment of `cue` has passed: what was left of it is not said any more. The sentence on
+    /// screen is finished.
+    pub fn drop_rest(&mut self, cue: Cue) {
+        self.waiting.retain(|t| t.exchange.on != cue);
+        self.current.take_if(|t| t.exchange.on == cue);
+    }
+
+    /// Something much bigger happens: not even the sentence on screen matters.
+    pub fn cut(&mut self, cue: Cue) {
+        self.drop_rest(cue);
+        self.line.take_if(|s| {
+            script()
+                .iter()
+                .any(|e| e.on == cue && e.lines.iter().any(|l| std::ptr::eq(l, s.line)))
+        });
+    }
+
     /// Seconds without anybody speaking; zero while a conversation is under way.
     pub fn quiet_for(&self) -> f32 {
         match self.current.is_some() || !self.waiting.is_empty() {
@@ -144,6 +171,7 @@ impl Voice {
         }
     }
 
+    /// True while the exchange of `cue` is being performed or still waiting.
     pub fn pending(&self, cue: Cue) -> bool {
         self.current
             .iter()
@@ -171,8 +199,13 @@ impl Voice {
             *left -= dt;
             *left > 0.0
         });
-        self.waiting
-            .retain(|t| t.exchange.priority == Priority::Story || t.waited < COMMENT_PATIENCE);
+        self.waiting.retain(|t| {
+            let patience = match is_advice(t.exchange.on) {
+                true => ADVICE_PATIENCE,
+                false => COMMENT_PATIENCE,
+            };
+            t.exchange.priority == Priority::Story || t.waited < patience
+        });
 
         if let Some(spoken) = &mut self.line {
             spoken.time += dt;
@@ -199,7 +232,7 @@ impl Voice {
                 .iter()
                 .enumerate()
                 .max_by(|(_, a), (_, b)| {
-                    let rank = |t: &Turn| (t.exchange.priority, t.waited);
+                    let rank = |t: &Turn| (is_advice(t.exchange.on), t.exchange.priority, t.waited);
                     rank(a).partial_cmp(&rank(b)).expect("times are finite")
                 })
                 .map(|(i, _)| i);

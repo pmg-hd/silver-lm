@@ -4,7 +4,7 @@ use glam::Vec2;
 use sdl3::event::Event;
 use sdl3::gamepad::{Axis, Button, Gamepad, GamepadType};
 use sdl3::joystick::JoystickId;
-use sdl3::keyboard::Scancode;
+use sdl3::keyboard::{Keycode, Mod, Scancode};
 use sdl3::mouse::MouseButton;
 use slm_core::input::{Buttons, InputDevice, InputFrame, Pointer};
 use slm_core::settings::ControlSettings;
@@ -57,12 +57,9 @@ const PAD: &[(Button, Buttons)] = &[
     (Button::DPadRight, Buttons::UI_RIGHT),
 ];
 
-/// Buttons whose toggle behaviour can be enabled in the options.
-#[derive(Default)]
-struct Toggles {
-    sprint: bool,
-    crouch: bool,
-}
+/// Keys that belong to the system: pressing them is not an answer to "press any key".
+const SYSTEM_KEYS: [Scancode; 5] =
+    [Scancode::LAlt, Scancode::RAlt, Scancode::LGui, Scancode::RGui, Scancode::PrintScreen];
 
 #[derive(Default)]
 pub struct InputMapper {
@@ -75,9 +72,16 @@ pub struct InputMapper {
     held: Buttons,
     /// Presses shorter than one frame are still reported.
     tapped: Buttons,
-    toggles: Toggles,
+    /// Pressed since the last menu opened.
+    menu_presses: Buttons,
+    /// Buttons that already did their job in a menu and stay silent until they are released.
+    swallowed: Buttons,
+    /// Any key or button at all went down, bound to something or not.
+    any: bool,
     pointer: Pointer,
     device: InputDevice,
+    /// Pad that produced the last input, if a pad did.
+    active_pad: Option<JoystickId>,
     /// Pixels per window coordinate (high density displays).
     pub pixel_density: f32,
 }
@@ -92,6 +96,39 @@ impl InputMapper {
         self.pads.push(pad);
     }
 
+    /// Forgets a pad. Returns true when it was the one being played with.
+    pub fn disconnect(&mut self, which: JoystickId) -> bool {
+        self.pads.retain(|p| p.id().is_ok_and(|id| id != which));
+        if self.pads.is_empty() {
+            self.device = InputDevice::KeyboardMouse;
+        }
+        self.active_pad.take_if(|id| *id == which).is_some()
+    }
+
+    /// Call when the game gives way to a menu and back. The button that closed the menu must not
+    /// reach Silver, while whatever was held before it opened, a crouch for example, goes on.
+    pub fn menu(&mut self, open: bool) {
+        if !open {
+            self.swallowed = self.held & self.menu_presses;
+        }
+        self.menu_presses = Buttons::empty();
+    }
+
+    /// True once after any key or button went down.
+    pub fn take_any(&mut self) -> bool {
+        std::mem::take(&mut self.any)
+    }
+
+    fn use_keyboard(&mut self) {
+        self.device = InputDevice::KeyboardMouse;
+        self.active_pad = None;
+    }
+
+    fn use_pad(&mut self, id: JoystickId) {
+        self.device = self.pad_family(id);
+        self.active_pad = Some(id);
+    }
+
     pub fn handle(&mut self, event: &Event) {
         match *event {
             Event::KeyDown { scancode: Some(code), repeat: false, .. } => {
@@ -99,7 +136,8 @@ impl InputMapper {
                     self.keys.push(code);
                 }
                 self.tapped |= key_buttons(code);
-                self.device = InputDevice::KeyboardMouse;
+                self.any |= !SYSTEM_KEYS.contains(&code);
+                self.use_keyboard();
             }
             Event::KeyUp { scancode: Some(code), .. } => self.keys.retain(|k| *k != code),
             Event::MouseMotion { x, y, xrel, yrel, .. } => {
@@ -107,11 +145,12 @@ impl InputMapper {
                 self.pointer.position = Vec2::new(x, y) * self.pixel_density;
                 self.pointer.moved = true;
                 if xrel.abs() + yrel.abs() > 2.0 {
-                    self.device = InputDevice::KeyboardMouse;
+                    self.use_keyboard();
                 }
             }
             Event::MouseButtonDown { mouse_btn, .. } => {
-                self.device = InputDevice::KeyboardMouse;
+                self.any = true;
+                self.use_keyboard();
                 match mouse_btn {
                     MouseButton::Left => {
                         self.mouse_left = true;
@@ -141,14 +180,10 @@ impl InputMapper {
             Event::MouseWheel { y, .. } => self.pointer.wheel += y,
             Event::GamepadButtonDown { which, button, .. } => {
                 self.tapped |= pad_buttons(button);
-                self.device = self.pad_family(which);
+                self.any = true;
+                self.use_pad(which);
             }
-            Event::GamepadAxisMotion { which, value, .. } if value.unsigned_abs() > 12_000 => {
-                self.device = self.pad_family(which);
-            }
-            Event::GamepadRemoved { which, .. } => {
-                self.pads.retain(|p| p.id().is_ok_and(|id| id != which));
-            }
+            Event::GamepadAxisMotion { which, value, .. } if value.unsigned_abs() > 12_000 => self.use_pad(which),
             _ => {}
         }
     }
@@ -159,7 +194,6 @@ impl InputMapper {
         self.mouse_left = false;
         self.mouse_right = false;
         self.mouse_middle = false;
-        self.toggles = Toggles::default();
     }
 
     /// Consumes the events gathered since the previous call.
@@ -208,29 +242,14 @@ impl InputMapper {
         move_axis = move_axis.clamp_length_max(1.0);
 
         // A press and release between two frames still counts: held now, released next frame.
+        self.swallowed &= held - self.tapped;
         held |= self.tapped;
-        let pressed = (held - self.held) | self.tapped;
+        let pressed = ((held - self.held) | self.tapped) - self.swallowed;
         let released = self.held - held;
+        self.menu_presses |= pressed;
         self.held = held;
         self.tapped = Buttons::empty();
-
-        if controls.toggle_sprint {
-            if pressed.contains(Buttons::DODGE) {
-                self.toggles.sprint = !self.toggles.sprint;
-            }
-            if move_axis.length() < 0.1 {
-                self.toggles.sprint = false;
-            }
-            if self.toggles.sprint {
-                held |= Buttons::DODGE;
-            }
-        }
-        if controls.toggle_crouch {
-            if pressed.contains(Buttons::CROUCH) {
-                self.toggles.crouch = !self.toggles.crouch;
-            }
-            held.set(Buttons::CROUCH, self.toggles.crouch);
-        }
+        held -= self.swallowed;
 
         self.pointer.down = self.mouse_left;
         let pointer = self.pointer;
@@ -254,6 +273,28 @@ impl InputMapper {
             _ => InputDevice::XboxPad,
         }
     }
+}
+
+/// What this keyboard has printed on the keys that prompts mention, by their QWERTY letter.
+/// Input goes by position, so on an AZERTY keyboard the key of `Q` says `A`.
+pub fn key_names() -> impl Iterator<Item = (&'static str, String)> {
+    const LETTERS: [(Scancode, &str); 10] = [
+        (Scancode::Q, "Q"),
+        (Scancode::W, "W"),
+        (Scancode::E, "E"),
+        (Scancode::R, "R"),
+        (Scancode::A, "A"),
+        (Scancode::S, "S"),
+        (Scancode::D, "D"),
+        (Scancode::F, "F"),
+        (Scancode::C, "C"),
+        (Scancode::V, "V"),
+    ];
+    LETTERS.into_iter().filter_map(|(code, letter)| {
+        // As for a key event: layouts without Latin letters, which print both, count as QWERTY.
+        let name = Keycode::from_scancode(code, Mod::NOMOD, true)?.name();
+        Some((letter, name))
+    })
 }
 
 fn key_buttons(code: Scancode) -> Buttons {
@@ -309,5 +350,85 @@ mod tests {
         assert!(m.frame(&controls, 0.016).0.pressed(Buttons::PARRY));
         let (second, _) = m.frame(&controls, 0.016);
         assert!(second.held(Buttons::PARRY) && !second.pressed(Buttons::PARRY));
+    }
+
+    #[test]
+    fn the_button_that_closed_a_menu_does_not_reach_the_game() {
+        let controls = ControlSettings::default();
+        for button in [Scancode::Space, Scancode::LShift, Scancode::Backspace] {
+            let logical = key_buttons(button);
+            let mut m = InputMapper::new();
+            m.keys.push(button);
+            m.tapped = logical;
+            assert!(m.frame(&controls, 0.016).0.pressed(logical));
+            m.menu(false);
+            for _ in 0..5 {
+                let (frame, _) = m.frame(&controls, 0.016);
+                assert!(!frame.held(logical) && !frame.pressed(logical));
+            }
+            m.keys.clear();
+            m.frame(&controls, 0.016);
+            m.keys.push(button);
+            m.tapped = logical;
+            let (again, _) = m.frame(&controls, 0.016);
+            assert!(again.held(logical) && again.pressed(logical));
+        }
+    }
+
+    #[test]
+    fn what_was_held_before_the_menu_goes_on() {
+        let controls = ControlSettings::default();
+        let mut m = InputMapper::new();
+        m.keys.push(Scancode::C);
+        m.tapped = Buttons::CROUCH;
+        m.frame(&controls, 0.016);
+        m.menu(true);
+        m.frame(&controls, 0.016);
+        m.menu(false);
+        assert!(m.frame(&controls, 0.016).0.held(Buttons::CROUCH));
+    }
+
+    #[test]
+    fn a_new_press_right_after_a_menu_counts() {
+        let controls = ControlSettings::default();
+        let mut m = InputMapper::new();
+        m.mouse_left = true;
+        m.tapped = Buttons::LIGHT;
+        m.frame(&controls, 0.016);
+        m.menu(false);
+        // Released and clicked again within one frame.
+        m.tapped = Buttons::LIGHT;
+        let (frame, _) = m.frame(&controls, 0.016);
+        assert!(frame.pressed(Buttons::LIGHT) && frame.held(Buttons::LIGHT));
+    }
+
+    /// Toggling is the simulation's business; a second latch here would disagree with it.
+    #[test]
+    fn toggle_options_do_not_change_what_is_held() {
+        let controls = ControlSettings { toggle_crouch: true, toggle_sprint: true, ..Default::default() };
+        let both = Buttons::CROUCH | Buttons::DODGE;
+        let mut m = InputMapper::new();
+        m.tapped = both;
+        assert!(m.frame(&controls, 0.016).0.pressed(both));
+        assert!(!m.frame(&controls, 0.016).0.held(both));
+    }
+
+    #[test]
+    fn unbound_keys_count_as_any_key_but_system_keys_do_not() {
+        let press = |scancode| Event::KeyDown {
+            timestamp: 0,
+            window_id: 0,
+            keycode: None,
+            scancode: Some(scancode),
+            keymod: Mod::NOMOD,
+            repeat: false,
+            which: 0,
+            raw: 0,
+        };
+        let mut m = InputMapper::new();
+        m.handle(&press(Scancode::J));
+        assert!(m.take_any() && !m.take_any());
+        m.handle(&press(Scancode::LAlt));
+        assert!(!m.take_any());
     }
 }

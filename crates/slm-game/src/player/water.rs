@@ -45,6 +45,7 @@ impl Player {
         let dt = ctx.dt;
         self.stance = Stance::STAND;
         if ctx.controls.take(Buttons::CROUCH) {
+            ctx.controls.go_low();
             self.vel.y = -3.4;
             self.enter(State::Dive { deliberate: true });
             return self.dive_step(ctx, true);
@@ -98,7 +99,7 @@ impl Player {
         let tilt = ctx.view.pitch + 0.1;
         let pitch = tilt.signum() * (tilt.abs() - 0.2).max(0.0) * 1.2;
         let forward = look_dir(ctx.view.yaw, pitch);
-        deliberate |= ctx.controls.held(Buttons::CROUCH) || (stick.y > 0.5 && pitch < -0.35);
+        deliberate |= ctx.controls.crouch() || (stick.y > 0.5 && pitch < -0.35);
         self.state = State::Dive { deliberate };
         let right = yaw_forward(ctx.view.yaw - std::f32::consts::FRAC_PI_2);
         let mut wish = if stick.length() > 0.12 {
@@ -106,7 +107,10 @@ impl Player {
         } else {
             Vec3::ZERO
         };
-        if ctx.controls.held(Buttons::CROUCH) {
+        if ctx.controls.pressed(Buttons::JUMP) {
+            ctx.controls.stand_up();
+        }
+        if ctx.controls.crouch() {
             wish.y -= 0.9;
         }
         if ctx.controls.held(Buttons::JUMP) {
@@ -136,7 +140,7 @@ impl Player {
         self.stroke_step(ctx, 1.25);
 
         let hips = self.depth - 0.9;
-        let rising = self.vel.y > -0.4 && !ctx.controls.held(Buttons::CROUCH);
+        let rising = self.vel.y > -0.4 && !ctx.controls.crouch();
         if hips < 0.55 && rising && self.time > 0.35 {
             self.enter(State::Swim);
         } else {

@@ -69,6 +69,8 @@ pub enum Cue {
     Hurt,
     /// Back on solid ground after a fall.
     Fall,
+    /// Back in the fight after being beaten.
+    Defeat,
     /// The bridge fell with her on it.
     BridgeFall,
     /// An echo starts to show a move.
@@ -233,6 +235,44 @@ mod tests {
             keys.extend(exchange.lines.into_iter().map(|l| l.key));
         }
         keys
+    }
+
+    /// The last step of the hint ladder is a thought of Silver, except for looking around, which the
+    /// glyph says better. A defeat never passes in silence either.
+    #[test]
+    fn every_hint_has_its_words() {
+        use slm_level::Lesson::*;
+        let script = load().unwrap();
+        let mut cues = vec![Cue::Defeat, Cue::StuckOnShield];
+        cues.extend(
+            [
+                Move,
+                Vault,
+                Jump,
+                Slide,
+                WallRun,
+                Climb,
+                Swing,
+                TakeWeapons,
+                LightCombo,
+                Parry,
+                Dodge,
+                Launcher,
+                Pistols,
+                Stealth,
+                Pull,
+                Dive,
+                Heal,
+                Zip,
+            ]
+            .map(Cue::Stuck),
+        );
+        for cue in cues {
+            assert!(
+                script.iter().any(|e| e.on == cue),
+                "nothing said on {cue:?}"
+            );
+        }
     }
 
     #[test]

@@ -500,6 +500,8 @@ fn build() -> Layout {
     ];
 
     let slab = |z0: f32, z1: f32, y: f32| Zone::new(Vec3::new(-8.0, y - 1.0, z1), Vec3::new(8.0, y + 5.0, z0));
+    // The garden has no single path: its checkpoints span the island, from the lake to the grass.
+    let garden = |z0: f32, z1: f32| Zone::new(Vec3::new(-36.0, -8.0, z1), Vec3::new(36.0, 30.0, z0));
     let point = |id, zone, spawn: [f32; 3]| Checkpoint { id, zone, spawn: spawn.into(), yaw: 0.0 };
     let checkpoints = vec![
         point(CheckpointId::Pod, slab(6.0, -8.0, 0.0), [0.0, 0.35, 2.2]),
@@ -507,9 +509,9 @@ fn build() -> Layout {
         point(CheckpointId::SlideSlab, slab(-37.4, -46.0, -0.3), [0.0, -0.3, -39.0]),
         point(CheckpointId::WallRunExit, slab(-57.4, -66.0, -0.3), [0.0, -0.3, -59.0]),
         point(CheckpointId::UpperTerrace, slab(-67.0, -80.0, 2.9), [0.0, 2.9, -69.0]),
-        point(CheckpointId::GardenEdge, slab(-107.0, -114.0, 2.1), [0.0, 2.1, -110.0]),
-        point(CheckpointId::Shrine, slab(-119.0, -126.0, 2.8), [0.0, 3.0, -120.6]),
-        point(CheckpointId::Camp, slab(-141.0, -146.0, 2.6), [0.0, terrain::height(0.0, -143.0), -143.0]),
+        point(CheckpointId::GardenEdge, garden(-107.0, -119.0), [0.0, 2.1, -110.0]),
+        point(CheckpointId::Shrine, garden(-119.0, -141.0), [0.0, 3.0, -120.6]),
+        point(CheckpointId::Camp, garden(-141.0, -184.0), [0.0, terrain::height(0.0, -143.0), -143.0]),
         point(CheckpointId::Hall, slab(-185.0, -193.0, 4.0), [0.0, 4.0, -187.0]),
         point(CheckpointId::EscapeStart, slab(-230.0, -239.0, 4.0), [0.0, 4.0, -234.0]),
         point(CheckpointId::EscapeMiddle, slab(-275.0, -280.0, 4.0), [0.0, 4.0, -276.5]),
@@ -674,6 +676,20 @@ mod tests {
         }
         let bottom = terrain::height(w.center.x, w.center.y);
         assert!(w.level - bottom > 5.0);
+    }
+
+    #[test]
+    fn no_way_through_the_garden_misses_its_checkpoints() {
+        let l = layout();
+        for (z, id) in [(-112.0, CheckpointId::GardenEdge), (-124.0, CheckpointId::Shrine), (-150.0, CheckpointId::Camp)] {
+            let zone = &l.checkpoints.iter().find(|c| c.id == id).unwrap().zone;
+            for x in -36..=36 {
+                let x = x as f32;
+                if terrain::inside(x, z) {
+                    assert!(zone.contains(Vec3::new(x, terrain::height(x, z), z)), "{id:?} at {x}");
+                }
+            }
+        }
     }
 
     #[test]

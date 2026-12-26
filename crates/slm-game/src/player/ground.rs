@@ -18,8 +18,8 @@ const DODGE_SPEED: f32 = 12.8;
 /// Untouchable from the first instant; generous on purpose.
 const DODGE_SAFE: f32 = 0.3;
 const ROLL_TIME: f32 = 0.52;
-/// Speed from which crouching turns into a slide.
-const SLIDE_FROM: f32 = 6.0;
+/// Speed from which crouching turns into a slide: a full run is enough.
+const SLIDE_FROM: f32 = 5.0;
 /// Horizontal speed above the target bleeds off this fast (m/s²) so momentum survives a chain.
 const MOMENTUM_BLEED: f32 = 8.0;
 
@@ -467,8 +467,9 @@ impl Player {
         self.stride = 0.35;
         let along = wish.dot(self.vel) > 0.3 * speed * wish.length() && wish.length() > 0.3;
         let heavy = fall > 14.0;
-        if speed > SLIDE_FROM && ctx.controls.held(Buttons::CROUCH) && along {
+        if speed > SLIDE_FROM && ctx.controls.crouch() && along {
             ctx.controls.take(Buttons::CROUCH);
+            ctx.controls.stand_up();
             self.start_slide(ctx, false);
         } else if along && (heavy || (fall > 10.8 && speed > 6.2)) {
             let dir = self.vel.normalize();

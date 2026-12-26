@@ -15,7 +15,7 @@ use slm_game::bot::Bot;
 use slm_render::Renderer;
 use slm_ui::{Screen, Ui, UiPaint, UiUpdate};
 
-use crate::audio;
+use crate::{audio, preferences};
 use crate::stage::{self, Content, Stage};
 
 #[derive(Clone, Debug)]
@@ -76,12 +76,11 @@ pub fn run(mut settings: Settings, options: &Options) -> Result<()> {
         game.begin();
     }
     if let Some(name) = &options.checkpoint {
-        let Some(checkpoint) = slm_level::layout().checkpoints.iter().find(|c| format!("{:?}", c.id).eq_ignore_ascii_case(name))
-        else {
+        let Some(checkpoint) = preferences::checkpoint(name) else {
             let known: Vec<_> = slm_level::layout().checkpoints.iter().map(|c| format!("{:?}", c.id)).collect();
             bail!("unknown checkpoint {name}; known: {}", known.join(", "));
         };
-        game.debug_teleport(checkpoint.id);
+        game.debug_teleport(checkpoint);
     }
 
     let dt = 1.0 / options.fps as f32;
@@ -113,6 +112,7 @@ pub fn run(mut settings: Settings, options: &Options) -> Result<()> {
         ui.update(UiUpdate {
             input: &InputFrame::default(),
             pointer: Pointer::default(),
+            any_key: false,
             device: InputDevice::KeyboardMouse,
             settings: &mut settings,
             hud: &game.view().hud,
@@ -137,7 +137,7 @@ pub fn run(mut settings: Settings, options: &Options) -> Result<()> {
             continue;
         }
         let index = i - skip;
-        let keep = options.every > 0 && index % options.every == 0;
+        let keep = options.every > 0 && index.is_multiple_of(options.every);
         if keep || encoder.is_some() {
             let image = renderer.capture()?;
             if keep {

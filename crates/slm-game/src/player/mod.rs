@@ -102,6 +102,8 @@ pub enum State {
     /// Guard up. Only a guard raised from rest can be a perfect parry.
     Guard {
         fresh: bool,
+        /// It has already stopped a blow, so there is nothing left to wait for.
+        met: bool,
     },
     /// A perfect parry just happened.
     Deflect,
@@ -407,11 +409,14 @@ impl Player {
             State::Plunge { landed: true } => {
                 Cancel::DODGE | Cancel::GUARD | after(tuning::PLUNGE.chain, Cancel::all())
             }
-            State::Guard { .. } => {
+            // An attack never lowers a guard that is still waiting for its blow.
+            State::Guard { met, .. } => {
+                let answer = if met { Cancel::ATTACK } else { Cancel::empty() };
                 Cancel::DODGE
                     | Cancel::JUMP
-                    | after(0.1, Cancel::ATTACK | Cancel::GRAPPLE)
-                    | after(tuning::GUARD_MIN, Cancel::GUARD)
+                    | answer
+                    | after(0.1, Cancel::GRAPPLE)
+                    | after(tuning::GUARD_MIN, Cancel::GUARD | Cancel::ATTACK)
             }
             State::Deflect => Cancel::all(),
             State::Hurt => after(0.12, Cancel::DODGE | Cancel::GUARD) | after(0.24, Cancel::all()),

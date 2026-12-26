@@ -96,7 +96,7 @@ impl Player {
         if self.try_altar(ctx) {
             return true;
         }
-        if !self.arms.sword || self.depth > 0.9 || self.guns.raised {
+        if !self.arms.sword || self.depth > 0.9 || !self.frees_hands(ctx) {
             return false;
         }
         if !self.grounded() {
@@ -138,7 +138,7 @@ impl Player {
     }
 
     pub(super) fn try_air_attack(&mut self, ctx: &mut Ctx) -> bool {
-        if !self.arms.sword || self.guns.raised || self.depth > 0.0 {
+        if !self.arms.sword || self.depth > 0.0 || !self.frees_hands(ctx) {
             return false;
         }
         if ctx.controls.peek(Buttons::HEAVY, t::ATTACK_BUFFER) && self.height(ctx) > PLUNGE_HEIGHT {

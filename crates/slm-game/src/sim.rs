@@ -8,10 +8,10 @@ use slm_core::view::Atmosphere;
 use slm_level::{CheckpointId, kill_height, terrain};
 
 use crate::camera::{Camera, CameraAsk};
-use crate::director::Director;
 use crate::combat::tuning::DOWN_TIME;
 use crate::combat::{self, Combat};
-use crate::enemies::{Encounter, Enemies, Soren};
+use crate::director::Director;
+use crate::enemies::{Encounter, Enemies, Soren, Status};
 use crate::grapple::{Candidate, HookKind, Target};
 use crate::input::Controls;
 use crate::level::{LevelState, Pickup, Place};
@@ -20,6 +20,9 @@ use crate::player::{Arms, Ctx, Player, State, depth_at};
 use crate::rescue::{Rescue, Spot};
 use crate::story::Story;
 use crate::{DebugFlags, STEP};
+
+/// Closer than this to the waking statue she is still in its duel, metres.
+const DUEL_RANGE: f32 = 12.0;
 
 pub struct Sim {
     pub physics: Physics,
@@ -117,6 +120,7 @@ impl Sim {
         self.player.wake();
         self.camera.begin();
         self.controls.flush();
+        self.controls.pause();
     }
 
     pub fn step(&mut self) {
@@ -197,6 +201,8 @@ impl Sim {
                 target: Target::Foe(e.id),
                 kind: HookKind::Foe(action),
                 position,
+                // The strap of a shield is within reach even when she is hacking at it.
+                near: if e.shield { 0.4 } else { Candidate::NEAR },
             })
         }));
         hooks
@@ -223,7 +229,13 @@ impl Sim {
             Some(ColliderKind::Dynamic(id)) => Some(id),
             _ => None,
         });
-        if under.is_some() && self.level.reach_checkpoint(feet) {
+        // The camp begins inside the ring of the duel: a step back is not a way past the statue.
+        let duelling = self.enemies.status(Encounter::Guardian) == Status::Fighting
+            && self
+                .enemies
+                .of(Encounter::Guardian)
+                .any(|e| e.alive() && e.pos.distance(feet) < DUEL_RANGE);
+        if under.is_some() && !duelling && self.level.reach_checkpoint(feet) {
             self.events.push(GameEvent::Checkpoint);
         }
 
@@ -380,6 +392,8 @@ impl Sim {
         self.defeated = false;
         self.player.health = 1.0;
         self.put_back(spot, Some(spot.yaw));
+        // Chosen in a menu, with a button that also means something here.
+        self.controls.pause();
         self.camera.cut_to_play();
         self.begun = true;
     }

@@ -18,8 +18,10 @@ The tutorial must respect the player. Hard rules:
 5. **Glyphs teach last.** Only if the player still struggles a small floating button glyph appears
    in the world next to the obstacle. One or two words are added only after even longer.
 6. **Whoever already knows is never told.** Performing a move at any moment, even far from its
-   lesson, marks it as learnt and cancels its hints for good.
-7. **Failure is cheap.** Falling returns Silver to the last solid ground in under a second.
+   lesson, marks it as learnt and cancels its hints for good. What counts is the move working: a
+   swing that ends in the chasm, or a dodge that was only the start of a sprint, teaches nothing.
+7. **Failure is cheap.** Falling returns Silver to the last solid ground in under a second. A lost
+   fight gives back the vials drunk in it, and the last checkpoint is saved for *Continue*.
 
 ### Adaptive hint ladder
 
@@ -35,7 +37,13 @@ making progress (idle, bouncing against the obstacle, falling and retrying add e
 
 Combat lessons follow the same ladder: the guardian's blade glints exactly one parry-lead before
 each swing; an echo stands beside Silver and parries in sync with it until she does it herself;
-only then a closing ring glyph appears on the attack.
+only then a closing ring glyph appears on the attack. Three situations do not follow the ladder:
+
+* Badly hurt with a vial at hand, the glyph of the vial comes after 2 s.
+* A blow with a red glint cannot be parried. The guardian's leaping slam is the first one; the clock
+  of its hint only runs during such blows and is much shorter, above all after a failed parry.
+* While the Warden carries his shield, tearing it off comes before parrying, and every cut that
+  bounces off it counts as hesitation.
 
 Options → Gameplay → Hints: *Adaptive* (default), *Echoes only*, *Off*.
 
@@ -48,14 +56,14 @@ Options → Gameplay → Hints: *Adaptive* (default), *Echoes only*, *Off*.
 | 2 | Corridor | Collapsed blocks | Vault | Knee-high rubble, running into it is enough |
 | 3 | Causeway | First view of Aetheris; the Meridian flickers | Jump, slide, wall run, climb | Safe gap, leaning slab, glowing glyph wall, ledge |
 | 4 | Chasm | — | Swing | A crystal ring that answers to her bracer |
-| 5 | Shrine | Silver takes back her sword and pistols; a guardian no longer recognises her | Combo, parry, dodge, launcher | One slow, honest opponent |
+| 5 | Shrine | Silver takes back her sword and pistols; a guardian no longer recognises her | Combo, parry, dodge, launcher | One slow, honest opponent. His slam glints red: dodge it |
 | 6 | Garden | Two Syndicate drones find her | Pistols, soft lock, air combo | Enemies out of sword reach |
 | 7 | Camp | Troopers are drilling the garden | Stealth in tall grass, takedowns, cover | Tall grass flanks the camp; frontal attack is equally valid |
 | 7b | Lake (optional) | A sunken relic keeps a memory of the Order | Swim, dive, wetness | Something glows under the water |
 | 8 | Gate | The counterweight still works | Pull | Same ring language as the swing |
 | 9 | Temple | The Dawn Warden guards the regulator core | Shield tear, everything in combat | Three phases, each asks for one thing learnt |
 | 10 | Temple | Soren Halberg thanks her for opening the way, takes the data and blows the supports | — | Dialogue plays while the player keeps control |
-| 11 | Fracture | The bridge falls | — | Every traversal move at speed, no hints |
+| 11 | Fracture | The bridge falls | — | Every traversal move at speed; no hints, except the glyph of an obstacle that caused three falls in a row |
 | 12 | Balcony | Aurelia on the horizon. Title card | — | — |
 
 ## Controls
@@ -81,5 +89,7 @@ Wall running, vaulting, ledge grabbing and landing rolls are contextual: they ne
 
 Lines are short, spoken while playing, and never block. Keys live in
 `assets/locales/<lang>/story.json`. Spanish is neutral (no voseo, no regionalisms).
+There are no recorded voices, so subtitles carry the story; they are larger on small screens, and
+Options → Gameplay offers two bigger sizes and a dark background.
 Tone: Silver is calm, dry and warm; she has slept for decades and hides how lost she feels.
 Soren is courteous, precise and tired; he never shouts.

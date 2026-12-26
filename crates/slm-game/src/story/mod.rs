@@ -120,6 +120,8 @@ pub struct Story {
     blast: Option<Blast>,
     escape: Option<Escape>,
     battles: Battles,
+    /// She was beaten, not just clumsy, and is not back on her feet yet.
+    beaten: bool,
     /// 0..1 cinematic bars.
     letterbox: f32,
     /// Slow part of the fracture, without tremors.
@@ -201,6 +203,7 @@ impl Story {
         let mut fell = false;
         for event in &sim.events[first..] {
             match event {
+                GameEvent::PlayerDown { .. } => self.beaten = true,
                 GameEvent::PlayerRespawn { .. } => fell = true,
                 GameEvent::Parry { perfect: true, .. } => {
                     self.voice.cue(Cue::PerfectParry);
@@ -227,11 +230,18 @@ impl Story {
             }
         }
         if fell {
-            self.voice
-                .cue(if escaping { Cue::BridgeFall } else { Cue::Fall });
+            self.voice.cue(match std::mem::take(&mut self.beaten) {
+                true => Cue::Defeat,
+                false if escaping => Cue::BridgeFall,
+                false => Cue::Fall,
+            });
             if let Some(escape) = &mut self.escape {
-                escape.restart(sim.player.pos);
+                let falls = escape.restart(sim.player.pos);
+                sim.level.ease_bridge(0.12 * (falls - 1).min(5) as f32);
             }
+        }
+        if sim.player.health > 0.0 {
+            self.beaten = false;
         }
         let breathing = !matches!(sim.player.state, State::Dive { .. });
         if breathing && self.voice.has_told(Cue::Relic) {

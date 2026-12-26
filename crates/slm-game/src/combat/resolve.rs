@@ -11,7 +11,7 @@ use super::tuning as t;
 use super::{PlayerActs, Strike, StrikeKind};
 use crate::enemies::{Blow, Effect, Enemy, Lift, Source, Wound};
 use crate::grapple::HookAction;
-use crate::player::{Answer, Incoming};
+use crate::player::{Answer, Incoming, State};
 use crate::sim::Sim;
 
 /// Extra reach around a dodging Silver in which a bullet counts as a near miss.
@@ -92,24 +92,31 @@ fn cut(sim: &mut Sim, strike: &Strike, id: ActorId) {
     if effect == Effect::None {
         return;
     }
-    let heavy = strike.cut.hitstop >= 0.08;
     let blocked = effect == Effect::Blocked;
+    // Metal on a raised guard: heard, seen and felt as the wrong moment.
+    let caught = blocked || effect == Effect::Guarded;
+    let heavy = strike.cut.hitstop >= 0.08 && !caught;
     sim.events.push(GameEvent::SwordHit {
         pos: point,
         dir: strike.dir,
-        surface: if blocked {
+        surface: if caught {
             SurfaceKind::Metal
         } else {
             surface(kind)
         },
-        heavy: heavy && !blocked,
+        heavy,
     });
     let last_blow = matches!(effect, Effect::Killed | Effect::Broken);
-    let weight = if last_blow { 1.5 } else { 1.0 };
+    let weight = match effect {
+        _ if last_blow => 1.5,
+        Effect::Guarded => 0.6,
+        _ => 1.0,
+    };
     sim.combat.tempo.hit(strike.cut.hitstop * weight);
     sim.camera
         .shake(if heavy || last_blow { 0.34 } else { 0.16 });
     if blocked {
+        sim.combat.acts |= PlayerActs::BOUNCED;
         sim.player.bounce();
         return;
     }
@@ -209,15 +216,21 @@ pub fn blow(sim: &mut Sim, blow: &Blow) {
         knocks: blow.swing.knocks,
     };
     let answer = meet(sim, &hit, blow.from + Vec3::Y * 1.2);
-    if answer == Answer::Deflected
-        && let Some(enemy) = sim.enemies.get_mut(blow.owner)
-    {
-        enemy.parried(&mut sim.events);
+    let Some(enemy) = sim.enemies.get_mut(blow.owner) else {
+        return;
+    };
+    match answer {
+        Answer::Deflected => {
+            enemy.parried(&mut sim.events);
+        }
+        Answer::Blocked => enemy.blocked(&mut sim.events),
+        _ => {}
     }
 }
 
 /// Silver's answer to an attack and everything that follows from it on her side.
 fn meet(sim: &mut Sim, hit: &Incoming, from: Vec3) -> Answer {
+    let guarding = matches!(sim.player.state, State::Guard { .. });
     let answer = sim
         .player
         .receive(hit, sim.gameplay.timing_assist, sim.debug.immortal);
@@ -251,6 +264,9 @@ fn meet(sim: &mut Sim, hit: &Incoming, from: Vec3) -> Answer {
         }
         Answer::Hurt { amount } => {
             sim.combat.acts |= PlayerActs::HURT;
+            if guarding {
+                sim.combat.acts |= PlayerActs::GUARD_FAILED;
+            }
             sim.events
                 .push(GameEvent::PlayerHurt { pos: chest, amount });
             sim.combat.tempo.hit(0.07);

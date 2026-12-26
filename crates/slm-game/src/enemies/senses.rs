@@ -44,7 +44,12 @@ impl Enemy {
         let eyes = self.eyes();
         let to = prey.center - eyes;
         let distance = to.length();
-        if prey.out || distance > t::SIGHT_RANGE {
+        let range = if self.distracted {
+            t::DISTRACTED_SIGHT
+        } else {
+            t::SIGHT_RANGE
+        };
+        if prey.out || distance > range {
             return 0.0;
         }
         let angle = flat(to).angle_between(self.facing());
@@ -103,7 +108,7 @@ impl Enemy {
         }
         for noise in scene.noises {
             let distance = self.pos.distance(noise.position);
-            if distance > noise.reach || scene.prey.out {
+            if self.distracted || distance > noise.reach || scene.prey.out {
                 continue;
             }
             // A noise alone makes it look, it takes a gunshot to be sure.

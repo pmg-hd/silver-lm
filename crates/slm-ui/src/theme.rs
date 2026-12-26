@@ -29,3 +29,30 @@ pub const SECTION: Style = Style::new(Family::Strong, 17.0).tracking(0.16);
 pub const SMALL: Style = Style::new(Family::Body, 19.0).tracking(0.02);
 pub const SUBTITLE: Style = Style::new(Family::Body, 34.0).leading(1.32);
 pub const SPEAKER: Style = Style::new(Family::Strong, 24.0).tracking(0.06);
+
+/// Enlarges text read while playing on small screens and windows, where the type scale alone
+/// would leave it too small. `scale` is the number of pixels per unit, `wish` the size the player
+/// asked for in the options.
+pub fn legible(style: Style, scale: f32, wish: f32) -> Style {
+    /// Smallest comfortable subtitle, in pixels.
+    const PIXELS: f32 = 28.0;
+    let factor = (PIXELS / (SUBTITLE.size * scale.max(1e-3))).clamp(1.0, 1.35);
+    Style {
+        size: style.size * factor * wish,
+        ..style
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn subtitles_grow_only_on_small_screens() {
+        assert_eq!(legible(SUBTITLE, 1.0, 1.0).size, SUBTITLE.size);
+        assert_eq!(legible(SUBTITLE, 2.0, 1.0).size, SUBTITLE.size);
+        assert!((legible(SUBTITLE, 720.0 / 1080.0, 1.0).size * 720.0 / 1080.0 - 28.0).abs() < 0.01);
+        assert!(legible(SUBTITLE, 0.1, 1.0).size < SUBTITLE.size * 1.4);
+        assert_eq!(legible(SUBTITLE, 1.0, 1.5).size, SUBTITLE.size * 1.5);
+    }
+}

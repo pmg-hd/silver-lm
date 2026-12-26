@@ -105,6 +105,8 @@ pub enum Effect {
     None,
     /// Stopped by a shield.
     Blocked,
+    /// Mostly caught by a raised guard.
+    Guarded,
     Hurt,
     /// The guard broke with this hit.
     Broken,
@@ -178,6 +180,8 @@ pub struct Enemy {
     pub low: bool,
     /// Looking around for whatever made it suspicious.
     pub searching: bool,
+    /// Something else has its attention: deaf, and blind beyond a few steps. Set by the story.
+    pub distracted: bool,
 
     pub(super) home: Home,
     /// Last place where it saw or heard Silver.
@@ -242,6 +246,7 @@ impl Enemy {
             aim: None,
             low: false,
             searching: false,
+            distracted: false,
             home,
             clue: Vec3::ZERO,
             clue_age: f32::MAX,
@@ -533,8 +538,15 @@ impl Enemy {
                     self.pos =
                         motor::unstick(scene.physics, self.stance(), self.pos, group::WALKABLE);
                     // Arrives off balance: whatever she does next connects.
-                    self.stagger = 1.0;
-                    self.enter(Act::Open);
+                    if self.kind == ActorKind::Trooper {
+                        self.stagger = self.stagger.max(t::TROOPER_DRAGGED_STAGGER);
+                        self.enter(Act::Reel {
+                            seconds: t::TROOPER_DRAGGED,
+                        });
+                    } else {
+                        self.stagger = 1.0;
+                        self.enter(Act::Open);
+                    }
                 }
             }
             // The takedown decides; this is only a way out if she was interrupted.
@@ -824,7 +836,13 @@ impl Enemy {
             } else {
                 toughness * bonus
             };
-        self.flash = 1.0;
+        let heavy = matches!(self.kind, ActorKind::Guardian | ActorKind::Warden);
+        let blade = matches!(
+            wound.source,
+            Source::Blade | Source::Launcher | Source::Plunge
+        );
+        let guarded = heavy && blade && !self.exposed();
+        self.flash = if guarded { 0.45 } else { 1.0 };
         self.health -= damage;
         if self.shield {
             // The first phase only ends when the shield comes off.
@@ -844,15 +862,8 @@ impl Enemy {
         if !was_open && !self.is_juggled() {
             self.stagger = (self.stagger + wound.stagger * poise).min(1.0);
         }
-        let heavy = matches!(self.kind, ActorKind::Guardian | ActorKind::Warden);
-        // Stone only leaves the ground when its guard is down.
-        let loose = match self.kind {
-            ActorKind::Warden => false,
-            ActorKind::Guardian => was_open || self.stagger >= 1.0 || self.recovering(),
-            _ => true,
-        };
         match wound.lift {
-            Lift::Up(speed) if loose => {
+            Lift::Up(speed) if self.is_loose() || self.stagger >= 1.0 && !self.is_boss() => {
                 self.throw(Vec3::Y * speed);
                 return Effect::Hurt;
             }
@@ -880,7 +891,25 @@ impl Enemy {
         } else if heavy && wound.source == Source::Plunge && !was_open && !self.is_attacking() {
             self.enter(Act::Reel { seconds: 0.45 });
         }
-        Effect::Hurt
+        if guarded {
+            Effect::Guarded
+        } else {
+            Effect::Hurt
+        }
+    }
+
+    fn is_boss(&self) -> bool {
+        self.kind == ActorKind::Warden
+    }
+
+    /// The launcher would throw it up right now. Stone only leaves the ground when its guard is
+    /// down, the Warden never does.
+    pub fn is_loose(&self) -> bool {
+        match self.kind {
+            ActorKind::Warden => false,
+            ActorKind::Guardian => self.is_open() || self.recovering(),
+            _ => self.alive(),
+        }
     }
 
     /// Cannot defend itself: parried, off balance, or its own attack is spent.
@@ -916,19 +945,35 @@ impl Enemy {
         events.push(GameEvent::EnemyStagger { pos: self.center() });
     }
 
+    /// Silver caught its blow late. It keeps its feet, but that costs strength too.
+    pub fn blocked(&mut self, events: &mut Vec<GameEvent>) {
+        if !self.alive() || self.is_open() {
+            return;
+        }
+        self.unhurt = 0.0;
+        self.stagger = (self.stagger + self.parry_share() * t::BLOCK_STAGGER).min(1.0);
+        if self.stagger >= 1.0 {
+            self.break_guard(events);
+        }
+    }
+
+    /// Stagger of a perfect parry.
+    fn parry_share(&self) -> f32 {
+        match self.kind {
+            ActorKind::Guardian => t::GUARDIAN_PARRIED,
+            ActorKind::Warden => t::WARDEN_PARRIED,
+            _ => 1.0,
+        }
+    }
+
     /// Silver threw its blow aside. Returns true when that broke the guard.
     pub fn parried(&mut self, events: &mut Vec<GameEvent>) -> bool {
         if !self.alive() || self.is_open() {
             return false;
         }
-        let share = match self.kind {
-            ActorKind::Guardian => t::GUARDIAN_PARRIED,
-            ActorKind::Warden => t::WARDEN_PARRIED,
-            _ => 1.0,
-        };
         self.unhurt = 0.0;
         self.flash = 0.6;
-        self.stagger = (self.stagger + share).min(1.0);
+        self.stagger = (self.stagger + self.parry_share()).min(1.0);
         if self.stagger >= 1.0 {
             self.break_guard(events);
             return true;
@@ -950,7 +995,6 @@ impl Enemy {
         self.enter(Act::Hauled { from: self.pos, to });
     }
 
-    /// The beam tears the shield off. Returns where it was.
     /// The beam pulls at the shield. The first pulls only drag it aside; the last one tears it off
     /// and returns where it was.
     pub fn pull_shield(&mut self, events: &mut Vec<GameEvent>) -> Option<Vec3> {

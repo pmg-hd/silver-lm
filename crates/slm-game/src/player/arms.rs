@@ -126,7 +126,7 @@ impl Player {
         let dt = ctx.dt;
         let held = ctx.controls.held(Buttons::AIM);
         let trigger = ctx.controls.held(Buttons::FIRE);
-        let able = self.arms.pistols && self.can_shoot();
+        let able = self.arms.pistols && self.can_shoot() && !self.is_swallowing();
         let guns = &mut self.guns;
         for recoil in &mut guns.recoil {
             *recoil += dt;
@@ -201,6 +201,32 @@ impl Player {
         self.guns.left = !left;
         self.guns.rest = t::SHOT_INTERVAL;
         self.guns.spread = (self.guns.spread + 0.16).min(1.0);
+    }
+
+    /// Whether her hands can take the sword. Pistols that are only up because they fired a moment ago
+    /// make way at once for whoever asks for a cut; aiming on purpose does not.
+    pub(super) fn frees_hands(&mut self, ctx: &Ctx) -> bool {
+        if self.is_swallowing() || self.guns.aiming {
+            return false;
+        }
+        if self.guns.raised {
+            let asked = [Buttons::LIGHT, Buttons::HEAVY, Buttons::INTERACT]
+                .into_iter()
+                .any(|b| ctx.controls.peek(b, t::ATTACK_BUFFER));
+            if !asked {
+                return false;
+            }
+            self.holster();
+        }
+        true
+    }
+
+    /// Lowers the pistols at once.
+    pub(super) fn holster(&mut self) {
+        self.guns.hip = 0.0;
+        self.guns.raised = false;
+        self.guns.aiming = false;
+        self.guns.target = None;
     }
 
     /// Gravity in the air: shooting holds her up for a moment.

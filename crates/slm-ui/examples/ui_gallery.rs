@@ -14,7 +14,7 @@ use glam::camera::rh::{proj::directx, view};
 use glam::{Mat4, Vec2, Vec3};
 use slm_core::i18n::{Language, Localizer};
 use slm_core::input::{Buttons, InputDevice, InputFrame, Pointer};
-use slm_core::settings::Settings;
+use slm_core::settings::{Settings, SubtitleSize};
 use slm_core::ui_model::*;
 use slm_ui::{Screen, Ui, UiPaint, UiUpdate};
 use wgpu::util::DeviceExt;
@@ -164,6 +164,7 @@ impl Stage {
         let commands = self.ui.update(UiUpdate {
             input: &input,
             pointer: self.pointer,
+            any_key: false,
             device: self.device_kind,
             settings: &mut self.settings,
             hud: &self.hud,
@@ -597,6 +598,11 @@ fn hud(stage: &mut Stage, tag: &str) -> Result<()> {
     };
     stage.wait(1.5);
     stage.shot(&format!("{tag}_hud_water"))?;
+    stage.settings.gameplay.subtitle_size = SubtitleSize::ExtraLarge;
+    stage.settings.gameplay.subtitle_background = true;
+    stage.wait(0.1);
+    stage.shot(&format!("{tag}_hud_large_subtitles"))?;
+    stage.settings.gameplay = Default::default();
 
     // Cards and letterbox.
     let card = |key, sub, time| {

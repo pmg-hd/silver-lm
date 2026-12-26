@@ -31,6 +31,7 @@ mkdir -p "$out"
 cp "${CARGO_TARGET_DIR:-target}/$target/release/$binary" "$out/"
 cp -r assets "$out/assets"
 cp LICENSE ASSETS_LICENSE.md "$out/"
+tools/third_party_licences.py "$target" > "$out/THIRD_PARTY_LICENSES.txt"
 
 if [ "$platform" = linux ]; then
     tar -C dist -czf "dist/$name.tar.gz" "$name"

@@ -50,7 +50,7 @@ pub fn create(sample_rate: u32, settings: &AudioSettings) -> (AudioControl, Audi
     let (outbox, inbox) = ring::channel(QUEUE);
     let loader = render_in_background(sounds.clone(), score.clone());
     let renderer = AudioRenderer::new(sample_rate, shared.clone(), sounds, score, inbox);
-    (AudioControl::new(shared, outbox, loader), renderer)
+    (AudioControl::new(shared, outbox, loader, settings), renderer)
 }
 
 /// Uses threads of its own, so that rendering never holds up the game's use of the global pool.

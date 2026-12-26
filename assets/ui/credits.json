@@ -88,9 +88,38 @@
           "licence": "MIT / Apache-2.0"
         },
         {
+          "name": "bitflags, log, pollster",
+          "by": "The Rust Project Developers, Joshua Barretto",
+          "licence": "MIT / Apache-2.0"
+        },
+        {
+          "name": "anyhow",
+          "by": "David Tolnay",
+          "licence": "MIT / Apache-2.0"
+        },
+        {
+          "name": "bytemuck",
+          "by": "Lokathor",
+          "licence": "zlib / MIT / Apache-2.0"
+        },
+        {
+          "name": "env_logger",
+          "by": "Rust CLI working group",
+          "licence": "MIT / Apache-2.0"
+        },
+        {
+          "name": "raw-window-handle",
+          "by": "Osspial and contributors",
+          "licence": "MIT / Apache-2.0 / zlib"
+        },
+        {
           "name": "Rust",
           "by": "The Rust Project",
           "licence": "MIT / Apache-2.0"
+        },
+        {
+          "name": "THIRD_PARTY_LICENSES.txt",
+          "role": "credits.role.libraries"
         }
       ]
     },

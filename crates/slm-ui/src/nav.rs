@@ -11,11 +11,17 @@ const NEXT_REPEAT: f32 = 0.085;
 struct Repeater {
     held: bool,
     timer: f32,
+    /// Already down when the screen opened: ignored until it is released.
+    spent: bool,
 }
 
 impl Repeater {
     /// `pressed` catches taps shorter than a frame.
     fn step(&mut self, held: bool, pressed: bool, dt: f32) -> bool {
+        if self.spent && held && !pressed {
+            return false;
+        }
+        self.spent = false;
         if pressed || (held && !self.held) {
             self.held = held;
             self.timer = FIRST_REPEAT;
@@ -66,6 +72,13 @@ pub struct Nav {
 }
 
 impl Nav {
+    /// A new screen opened: whoever was running keeps running without moving its focus.
+    pub fn enter_screen(&mut self) {
+        for direction in &mut self.directions {
+            direction.spent = true;
+        }
+    }
+
     pub fn read(
         &mut self,
         input: &InputFrame,
@@ -154,6 +167,26 @@ mod tests {
             }
         }
         assert!((6..=10).contains(&moves), "{moves}");
+    }
+
+    #[test]
+    fn a_direction_held_from_before_waits_for_a_new_press() {
+        let mut nav = Nav::default();
+        let step = |nav: &mut Nav, held, pressed| {
+            let input = frame(held, pressed);
+            nav.read(&input, Pointer::default(), InputDevice::KeyboardMouse, 1.0, 0.1)
+                .down
+        };
+        let (none, down) = (Buttons::empty(), Buttons::UI_DOWN);
+        step(&mut nav, down, down);
+        nav.enter_screen();
+        assert!((0..20).all(|_| !step(&mut nav, down, none)));
+        assert!(!step(&mut nav, none, none));
+        assert!(step(&mut nav, down, down));
+        // Nothing was held: the first press acts at once.
+        step(&mut nav, none, none);
+        nav.enter_screen();
+        assert!(step(&mut nav, down, down));
     }
 
     #[test]

@@ -199,8 +199,10 @@ fn a_parry_is_judged_by_its_timing() {
         (0.02, true, false),
         (0.10, true, false),
         (0.15, true, false),
-        (0.19, false, true),
-        (0.28, false, true),
+        (0.20, true, false),
+        (0.25, false, true),
+        // On the very glint.
+        (0.42, false, true),
         (0.60, false, false),
     ] {
         let mut pad = awake_duel(2.5);
@@ -221,6 +223,8 @@ fn a_parry_is_judged_by_its_timing() {
             assert!(matches!(guardian(&pad.sim).act, Act::Reel { .. }));
         } else if blocked {
             assert!(lost > 0.0 && lost < 0.06, "{lost}");
+            // Worth less than the real thing, but not nothing.
+            assert!((0.1..0.3).contains(&guardian(&pad.sim).stagger));
         } else {
             assert!(lost > 0.1, "{lost}");
         }
@@ -231,10 +235,10 @@ fn a_parry_is_judged_by_its_timing() {
 fn timing_assist_widens_the_window() {
     let mut pad = awake_duel(2.5);
     pad.sim.gameplay.timing_assist = 2.0;
-    wait_for_contact(&mut pad, 0.27);
+    wait_for_contact(&mut pad, 0.36);
     pad.acts = PlayerActs::empty();
     pad.tap(Buttons::PARRY);
-    pad.wait(0.32);
+    pad.wait(0.4);
     assert!(pad.acts.contains(PlayerActs::PARRY_PERFECT));
 }
 
@@ -632,7 +636,7 @@ fn light_enemies_come_on_the_beam() {
     pad.wait(0.1);
     pad.hold(Buttons::GRAPPLE, 0.2);
     pad.until(2.0, "the trooper pulled in", |sim| {
-        sim.enemies.get(id).unwrap().is_open()
+        matches!(sim.enemies.get(id).unwrap().act, Act::Reel { .. })
     });
     let gap = pad
         .sim
@@ -643,6 +647,173 @@ fn light_enemies_come_on_the_beam() {
         .distance(pad.sim.player.pos);
     assert!(gap < 2.2, "{gap}");
     assert!(pad.acts.contains(PlayerActs::GRAPPLE_FOE));
+}
+
+/// The beam brings a soldier close; it does not win the fight.
+#[test]
+fn a_pulled_soldier_takes_more_than_one_cut() {
+    let (mut pad, id) = lone_trooper(12.0);
+    pad.wait(0.1);
+    pad.hold(Buttons::GRAPPLE, 0.2);
+    pad.until(2.0, "the trooper pulled in", |sim| {
+        matches!(sim.enemies.get(id).unwrap().act, Act::Reel { .. })
+    });
+    pad.tap(Buttons::LIGHT);
+    pad.wait(0.3);
+    assert!(pad.acts.contains(PlayerActs::HIT) && !pad.acts.contains(PlayerActs::TAKEDOWN));
+    assert!(pad.sim.enemies.get(id).unwrap().alive());
+}
+
+// --- What a hurried player does -----------------------------------------------------------------
+
+/// Two clicks and then a parry: the clicks must never lower the guard before the blow lands.
+#[test]
+fn mashing_before_a_parry_does_not_spoil_it() {
+    for lead in [0.12, 0.15, 0.2, 0.25, 0.35] {
+        for gap in [0.03, 0.06, 0.09, 0.13, 0.18] {
+            let mut pad = awake_duel(2.5);
+            wait_for_contact(&mut pad, lead + gap + 0.12);
+            pad.tap(Buttons::LIGHT);
+            pad.wait(0.12 - 2.0 * STEP);
+            pad.tap(Buttons::LIGHT);
+            pad.wait(gap - 2.0 * STEP);
+            pad.acts = PlayerActs::empty();
+            pad.tap(Buttons::PARRY);
+            pad.wait(lead + 0.05);
+            assert!(!pad.acts.contains(PlayerActs::HURT), "{lead} s, {gap} s");
+        }
+    }
+}
+
+#[test]
+fn the_sword_answers_at_once_after_shooting() {
+    for pause in [0.02, 0.1, 0.3, 0.45] {
+        for button in [Buttons::LIGHT, Buttons::HEAVY] {
+            let mut pad = Pad::new(clear_field());
+            pad.hold(Buttons::AIM | Buttons::FIRE, 0.4);
+            pad.wait(pause);
+            pad.tap(button);
+            pad.wait(0.05);
+            let swings = matches!(pad.sim.player.state, State::Attack(_));
+            assert!(swings, "{button:?} {pause} s later: {:?}", pad.motion());
+        }
+    }
+}
+
+#[test]
+fn the_vial_is_remembered_and_not_spilt() {
+    // Asked for in the middle of a cut or a dodge.
+    for button in [Buttons::LIGHT, Buttons::DODGE] {
+        for moment in [0.02, 0.1, 0.2] {
+            let mut pad = Pad::new(clear_field());
+            (pad.sim.player.health, pad.sim.player.vials) = (0.3, 1);
+            pad.tap(button);
+            pad.wait(moment);
+            pad.tap(Buttons::HEAL);
+            pad.wait(1.4);
+            assert_eq!(pad.sim.player.vials, 0, "{button:?} {moment}");
+        }
+    }
+    // Clicking on while she drinks.
+    let mut pad = Pad::new(clear_field());
+    (pad.sim.player.health, pad.sim.player.vials) = (0.3, 1);
+    pad.tap(Buttons::HEAL);
+    for _ in 0..8 {
+        pad.wait(0.08);
+        pad.tap(Buttons::LIGHT);
+    }
+    assert_eq!(pad.sim.player.vials, 0);
+    assert!(pad.sim.player.health > 0.5);
+}
+
+/// The pistols make way for the vial, and a press does not lie in wait until they are lowered.
+#[test]
+fn the_vial_works_while_aiming() {
+    let mut pad = Pad::new(clear_field());
+    (pad.sim.player.health, pad.sim.player.vials) = (0.3, 1);
+    pad.hold(Buttons::AIM, 0.8);
+    assert!(pad.sim.player.guns.aiming);
+    pad.hold(Buttons::AIM | Buttons::HEAL, 0.05);
+    pad.hold(Buttons::AIM, 0.8);
+    assert_eq!(pad.sim.player.vials, 0);
+    assert!(pad.sim.player.guns.aiming, "and then she goes on aiming");
+}
+
+#[test]
+fn a_raised_guard_sounds_different_from_a_hit() {
+    let metal = |pad: &Pad| {
+        pad.count(|e| {
+            matches!(
+                e,
+                GameEvent::SwordHit {
+                    surface: slm_core::events::SurfaceKind::Metal,
+                    ..
+                }
+            )
+        })
+    };
+    let cut = |open: bool| {
+        let mut pad = awake_duel(1.8);
+        pad.wait(1.75);
+        let id = Encounter::Guardian.first_id();
+        pad.sim.enemies.get_mut(id).unwrap().act = match open {
+            true => Act::Reel { seconds: 1.0 },
+            false => Act::Free,
+        };
+        pad.sim.events.clear();
+        pad.tap(Buttons::LIGHT);
+        pad.wait(0.2);
+        assert!(pad.acts.contains(PlayerActs::HIT));
+        metal(&pad)
+    };
+    assert_eq!((cut(false), cut(true)), (1, 0));
+}
+
+#[test]
+fn the_lock_outlives_a_takedown_and_a_defeat() {
+    let mut pad = awake_duel(2.5);
+    // Already while the statue rises.
+    pad.wait(0.1);
+    pad.tap(Buttons::LOCK_ON);
+    let id = Encounter::Guardian.first_id();
+    assert_eq!(pad.sim.combat.lock, Some(id));
+    pad.wait(1.75);
+    pad.sim.enemies.get_mut(id).unwrap().act = Act::Open;
+    pad.tap(Buttons::LIGHT);
+    pad.until(1.0, "the takedown", |sim| {
+        matches!(guardian(sim).act, Act::Seized)
+    });
+    pad.wait(1.5);
+    assert!(guardian(&pad.sim).alive());
+    assert_eq!(pad.sim.combat.lock, Some(id));
+
+    let mut pad = arena(4.0);
+    pad.wait(0.1);
+    pad.tap(Buttons::LOCK_ON);
+    assert!(pad.sim.combat.lock.is_some());
+    pad.sim.player.health = 0.0;
+    pad.wait(6.0);
+    assert!(pad.sim.player.health > 0.0 && pad.sim.combat.lock.is_some());
+}
+
+#[test]
+fn a_defeat_gives_the_vials_back() {
+    let mut pad = arena(9.0);
+    pad.wait(0.5);
+    (pad.sim.player.health, pad.sim.player.vials) = (0.3, 2);
+    pad.tap(Buttons::HEAL);
+    pad.wait(1.0);
+    assert_eq!(pad.sim.player.vials, 1);
+    let beaten = |pad: &mut Pad| {
+        pad.sim.player.health = 0.0;
+        pad.until(8.0, "a new attempt", |sim| sim.player.health > 0.0);
+    };
+    beaten(&mut pad);
+    assert_eq!(pad.sim.player.vials, 2);
+    // Whoever arrives without any gets one for the Warden.
+    pad.sim.player.vials = 0;
+    beaten(&mut pad);
+    assert_eq!(pad.sim.player.vials, 1);
 }
 
 // --- Stealth ------------------------------------------------------------------------------------

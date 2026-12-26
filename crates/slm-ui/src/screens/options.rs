@@ -6,7 +6,7 @@ use slm_core::i18n::Language;
 use slm_core::input::{Buttons, InputDevice};
 use slm_core::settings::{
     AntiAliasing, AudioSettings, ControlSettings, GameplaySettings, GraphicsSettings, HintMode,
-    PhysicsRate, Preset, Quality, Settings,
+    PhysicsRate, Preset, Quality, Settings, SubtitleSize,
 };
 
 use crate::UiCommand;
@@ -76,6 +76,8 @@ enum Opt {
     ToggleCrouch,
     Hints,
     Subtitles,
+    SubtitleSize,
+    SubtitleBackground,
     TimingAssist,
     CameraShake,
 }
@@ -162,6 +164,8 @@ const GAMEPLAY: &[Row] = &[
     Row::Option(Opt::TimingAssist, "options.timing_assist"),
     Row::Section("options.section.presentation"),
     Row::Option(Opt::Subtitles, "options.subtitles"),
+    Row::Option(Opt::SubtitleSize, "options.subtitle_size"),
+    Row::Option(Opt::SubtitleBackground, "options.subtitle_background"),
     Row::Option(Opt::CameraShake, "options.camera_shake"),
 ];
 
@@ -217,6 +221,11 @@ const HINT_KEYS: &[&str] = &[
     "options.hints.adaptive",
     "options.hints.echoes",
     "options.hints.off",
+];
+const SUBTITLE_SIZE_KEYS: &[&str] = &[
+    "ui.normal",
+    "options.subtitle_size.large",
+    "options.subtitle_size.extra",
 ];
 const REFLECTION_HELP: &[&str] = &[
     "options.reflections.low",
@@ -354,6 +363,12 @@ fn field(settings: &mut Settings, opt: Opt) -> Field<'_> {
             set: Box::new(|i| p.hints = HINTS[i]),
         },
         Opt::Subtitles => Field::Toggle(&mut p.subtitles),
+        Opt::SubtitleSize => Field::Choice {
+            index: position(&SubtitleSize::ALL, &p.subtitle_size),
+            keys: SUBTITLE_SIZE_KEYS,
+            set: Box::new(|i| p.subtitle_size = SubtitleSize::ALL[i]),
+        },
+        Opt::SubtitleBackground => Field::Toggle(&mut p.subtitle_background),
         Opt::TimingAssist => Field::Slider {
             value: &mut p.timing_assist,
             from: 1.0,

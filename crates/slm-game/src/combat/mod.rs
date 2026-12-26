@@ -85,6 +85,10 @@ bitflags! {
         const HIT           = 1 << 22;
         const KILL          = 1 << 23;
         const HURT          = 1 << 24;
+        /// A blow that cannot be parried went through her guard.
+        const GUARD_FAILED  = 1 << 25;
+        /// Her blade bounced off a shield.
+        const BOUNCED       = 1 << 26;
     }
 }
 
@@ -129,6 +133,8 @@ pub struct Combat {
     /// Where pain came from, with its remaining life 0..1.
     pains: Vec<(Vec3, f32)>,
     calm: f32,
+    /// Vials emptied in the current fight. A defeat gives them back.
+    drunk: u8,
     shield: Option<TornShield>,
 }
 
@@ -233,6 +239,7 @@ fn mood(sim: &mut Sim, dt: f32) {
         combat.calm += dt;
         if combat.fighting && combat.calm > tuning::COMBAT_TAIL {
             combat.fighting = false;
+            combat.drunk = 0;
             sim.events.push(GameEvent::CombatEnd);
         }
     }
@@ -263,12 +270,15 @@ fn mood(sim: &mut Sim, dt: f32) {
         *life -= dt / 1.4;
         *life > 0.0
     });
+    if combat.fighting && combat.acts.contains(PlayerActs::HEAL) {
+        combat.drunk += 1;
+    }
     let safe = !combat.fighting;
     sim.player.mend(safe, dt);
 }
 
 fn lock_on(sim: &mut Sim) {
-    let foes = aim::foes(&sim.enemies, sim.combat.lock);
+    let foes = aim::lockable(&sim.enemies, sim.combat.lock);
     let view = sim.camera.direction();
     let flick = sim.camera.take_flick();
     let combat = &mut sim.combat;
@@ -309,15 +319,23 @@ fn camera(sim: &Sim) -> CameraAsk {
     }
 }
 
-/// Back to a checkpoint after a defeat: the fight starts again where it stood.
+/// Back to a checkpoint after a defeat: the fight starts again where it stood, and never with less
+/// to win it than the time before. The Warden's hall always leaves her a vial.
 pub fn retry(sim: &mut Sim) {
+    let lock = sim.combat.lock;
+    let boss = sim.enemies.status(Encounter::Warden) == Status::Fighting;
     sim.combat.clear();
+    // The view stays on whoever she was fighting.
+    sim.combat.lock = lock;
+    let vials = sim.player.vials + std::mem::take(&mut sim.combat.drunk);
+    sim.player.vials = vials.max(u8::from(boss));
     sim.enemies.retry(&mut sim.physics);
 }
 
 /// From the pause menu: everything not yet won starts from the beginning.
 pub fn restart(sim: &mut Sim) {
     sim.combat.clear();
+    sim.player.vials += std::mem::take(&mut sim.combat.drunk);
     sim.combat.forget_shield();
     for encounter in Encounter::ALL {
         match sim.enemies.status(encounter) {

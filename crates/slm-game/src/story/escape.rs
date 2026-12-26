@@ -23,6 +23,9 @@ const FASTEST: f32 = 12.5;
 /// After a fall the front waits this far behind her, for this long.
 const HEADSTART: f32 = 11.0;
 const MERCY: f32 = 1.6;
+/// Every further fall in the same stretch makes it wait this much longer, up to a limit.
+const MORE_MERCY: f32 = 0.6;
+const MOST_FALLS: u32 = 6;
 /// Metres of front between two pieces of debris.
 const STRIDE: f32 = 3.2;
 
@@ -32,6 +35,10 @@ pub struct Escape {
     speed: f32,
     mercy: f32,
     next_debris: f32,
+    /// Falls in a row that put her back in the same place.
+    falls: u32,
+    /// Where the last fall put her back.
+    back: f32,
     rng: Rng,
 }
 
@@ -42,16 +49,22 @@ impl Escape {
             speed: SLOWEST,
             mercy: MERCY,
             next_debris: START,
+            falls: 0,
+            back: f32::INFINITY,
             rng: Rng::new(0xF4A_C70),
         }
     }
 
-    /// She fell and stands on the bridge again.
-    pub fn restart(&mut self, feet: Vec3) {
+    /// She fell and stands on the bridge again. Returns how often in a row that happened here.
+    pub fn restart(&mut self, feet: Vec3) -> u32 {
+        let again = (feet.z - self.back).abs() < 3.0;
+        self.falls = if again { self.falls + 1 } else { 1 };
+        self.back = feet.z;
         self.front = (feet.z + HEADSTART).min(START);
         self.next_debris = self.front;
         self.speed = SLOWEST;
-        self.mercy = MERCY;
+        self.mercy = MERCY + MORE_MERCY * (self.falls.min(MOST_FALLS) - 1) as f32;
+        self.falls
     }
 
     /// Metres between Silver and the front; negative while the front is still ahead of her.

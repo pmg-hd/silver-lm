@@ -11,6 +11,8 @@ pub enum Topic {
     Lesson(Lesson),
     /// The Warden only opens up once the grapple has torn its shield off.
     TearShield,
+    /// Keeping the camera on one opponent.
+    LockOn,
 }
 
 impl From<Lesson> for Topic {
@@ -25,6 +27,7 @@ impl Topic {
         match self {
             Topic::Lesson(lesson) => 1 + lesson as u32,
             Topic::TearShield => 100,
+            Topic::LockOn => 101,
         }
     }
 }
@@ -37,12 +40,60 @@ pub struct Ladder {
     pub word: f32,
 }
 
-/// The ladder of every lesson, traversal and combat.
+/// The ladder of every lesson that can wait for her to find out alone.
 pub const LADDER: Ladder = Ladder {
     echo: 2.5,
     glyph: 9.0,
     word: 18.0,
 };
+
+/// Bleeding with a vial in the pocket is no time for riddles.
+const URGENT: Ladder = Ladder {
+    echo: f32::INFINITY,
+    glyph: 2.0,
+    word: 8.0,
+};
+
+/// Counts only seconds of a falling slam: about two of them.
+const SLAM: Ladder = Ladder {
+    echo: f32::INFINITY,
+    glyph: 1.0,
+    word: 2.5,
+};
+
+pub fn ladder(topic: Topic) -> Ladder {
+    match topic {
+        Topic::Lesson(Lesson::Heal) => URGENT,
+        Topic::Lesson(Lesson::Dodge) => SLAM,
+        _ => LADDER,
+    }
+}
+
+/// An obstacle of the collapsing bridge. Nobody gets hints there until it has thrown her off a few
+/// times.
+pub struct Hurdle {
+    pub lesson: Lesson,
+    /// Between these `z` it is the next thing to get past.
+    pub from: f32,
+    pub until: f32,
+    pub anchor: Vec3,
+}
+
+pub fn hurdles() -> [Hurdle; 4] {
+    let hurdle = |lesson, from, until, anchor| Hurdle {
+        lesson,
+        from,
+        until,
+        anchor,
+    };
+    let ring = slm_level::layout().grapples[2].position;
+    [
+        hurdle(Lesson::Jump, -240.0, -252.2, Vec3::new(0.0, 5.0, -252.0)),
+        hurdle(Lesson::Slide, -255.0, -261.6, Vec3::new(0.0, 4.6, -260.0)),
+        hurdle(Lesson::WallRun, -261.6, -274.0, Vec3::new(2.0, 5.4, -264.5)),
+        hurdle(Lesson::Swing, -274.0, -305.0, ring),
+    ]
+}
 
 /// A lesson tied to a place.
 #[derive(Clone, Debug)]
@@ -105,13 +156,14 @@ pub fn glyph(topic: Topic) -> (PromptGlyph, &'static str) {
     let lesson = match topic {
         Topic::Lesson(lesson) => lesson,
         Topic::TearShield => return (Press(Buttons::GRAPPLE), "hint.pull"),
+        Topic::LockOn => return (Press(Buttons::LOCK_ON), "bind.lock_on"),
     };
     match lesson {
         Lesson::Look => (Look, "hint.look"),
         Lesson::Move => (Move, "hint.move"),
         Lesson::Vault => (Move, "hint.vault"),
         Lesson::Jump => (Press(Buttons::JUMP), "hint.jump"),
-        Lesson::Slide => (Combo(Buttons::DODGE, Buttons::CROUCH), "hint.slide"),
+        Lesson::Slide => (Press(Buttons::CROUCH), "hint.slide"),
         Lesson::WallRun => (Press(Buttons::JUMP), "hint.wall_run"),
         Lesson::Climb => (Press(Buttons::JUMP), "hint.climb"),
         Lesson::Swing => (Combo(Buttons::JUMP, Buttons::GRAPPLE), "hint.swing"),

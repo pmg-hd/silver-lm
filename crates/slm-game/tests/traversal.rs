@@ -97,7 +97,7 @@ fn ruins_from_the_pod_to_the_garden() {
         "climbs to the terrace"
     );
     assert!(run.saw(|m| *m == Motion::Swing), "swings over the chasm");
-    assert_eq!(game.sim().level.checkpoint, CheckpointId::UpperTerrace);
+    assert_eq!(game.sim().level.checkpoint, CheckpointId::GardenEdge);
 }
 
 #[test]

@@ -1,7 +1,7 @@
 {
   "hint.look": "Look",
   "hint.move": "Move",
-  "hint.vault": "Run over",
+  "hint.vault": "Vault",
   "hint.jump": "Jump",
   "hint.slide": "Slide",
   "hint.wall_run": "Wall run",
@@ -27,7 +27,7 @@
   "line.sanctum.watch": "The watch should have changed by now.",
   "line.sanctum.sisters": "Sisters? …Sleeping in, I suppose.",
   "line.vista": "The sky is still in its place. That's something.",
-  "line.flicker": "The Meridian… It never used to blink.",
+  "line.flicker": "The Meridian holds up the sky. It never used to blink.",
   "line.chasm": "There was a bridge here yesterday. …My yesterday.",
   "line.garden": "Nobody has cut this grass in decades. It suits the place.",
   "line.shrine.blade": "Leave her blade where she will look first.",
@@ -44,9 +44,9 @@
   "line.camp.clear": "Next time, knock.",
   "line.soaked": "Cold. …Very cold.",
   "line.relic.inside": "If anyone finds this: the temple fell from the inside.",
-  "line.relic.nap": "We hid the last of us. We told her it was only a nap.",
+  "line.relic.nap": "We hid the last Valkyrie. We told her it was only a nap.",
   "line.relic.answer": "…Some nap.",
-  "line.gate": "Closed. We never used to close it.",
+  "line.gate": "Closed. We swore to guard the core in there.",
   "line.gate.works": "It still works. Better than I do.",
   "line.hall": "So quiet. We used to sing in here.",
   "line.warden": "Dawn Warden. You taught me to hold a sword.",
@@ -118,5 +118,10 @@
   "line.think.heal": "I have a vial. Being stubborn won't close a wound.",
   "line.think.zip": "One more ring, up there.",
   "line.think.shield": "That shield hangs from one strap. One firm pull.",
-  "line.think.dive": "Something is shining down there."
+  "line.think.dive": "Something is shining down there.",
+  "line.think.dodge": "Red. Not one to catch. Move.",
+  "line.think.attack": "The sword is not for show. Swing it.",
+  "line.think.launch": "Up. Nobody parries in the air.",
+  "line.defeat.watch": "Get up. The watch isn't over.",
+  "line.defeat.learnt": "I know how that one starts now."
 }

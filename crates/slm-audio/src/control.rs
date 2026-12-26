@@ -22,6 +22,8 @@ use crate::voices::{Command, Place, Shot};
 const CHAIN_SECS: f32 = 3.5;
 /// Checkpoints closer together than this share one chime.
 const CHIME_SECS: f32 = 12.0;
+/// Pause between examples of the effects volume.
+const SAMPLE_SECS: f32 = 0.35;
 /// Head of the theme, in semitones above the ring of the first parry.
 const CHAIN: [f32; 6] = [0.0, 2.0, 7.0, 9.0, 12.0, 14.0];
 
@@ -49,6 +51,8 @@ pub struct AudioControl {
     chain: usize,
     since_perfect: f32,
     since_chime: f32,
+    since_sample: f32,
+    effects_volume: f32,
     /// Seconds until the place makes a small sound of its own.
     next_life: f32,
 }
@@ -117,8 +121,15 @@ impl Ask {
 }
 
 impl AudioControl {
-    pub(crate) fn new(shared: Arc<Shared>, outbox: Sender, loader: Loader) -> Self {
+    pub(crate) fn new(
+        shared: Arc<Shared>,
+        outbox: Sender,
+        loader: Loader,
+        settings: &AudioSettings,
+    ) -> Self {
         Self {
+            effects_volume: settings.effects,
+            since_sample: f32::INFINITY,
             shared,
             outbox,
             loader,
@@ -147,6 +158,7 @@ impl AudioControl {
         self.state = *state;
         self.since_perfect += dt;
         self.since_chime += dt;
+        self.since_sample += dt;
         if !state.paused {
             self.next_life -= dt;
             if self.next_life <= 0.0 {
@@ -155,8 +167,20 @@ impl AudioControl {
         }
     }
 
-    pub fn set_settings(&mut self, settings: &AudioSettings) {
+    /// Returns true when the volume of the effects is among what changed.
+    pub fn set_settings(&mut self, settings: &AudioSettings) -> bool {
         self.shared.publish_volumes(settings);
+        std::mem::replace(&mut self.effects_volume, settings.effects) != settings.effects
+    }
+
+    /// A cut on metal, so that the volume of the effects can be judged from the menu. Dragging the
+    /// slider does not pile them up.
+    pub fn sample_effects(&mut self) {
+        if self.since_sample > SAMPLE_SECS {
+            self.since_sample = 0.0;
+            self.play(inside(Sfx::SwingFirst).exact());
+            self.play(inside(Sfx::HitMetal).after(0.12).exact());
+        }
     }
 
     pub fn ui(&mut self, sound: UiSound) {
@@ -548,5 +572,31 @@ fn step_on(surface: SurfaceKind) -> Sfx {
         SurfaceKind::Water => Sfx::StepWater,
         SurfaceKind::Metal => Sfx::StepMetal,
         SurfaceKind::Crystal => Sfx::StepCrystal,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_effects_slider_asks_for_an_example() {
+        let mut settings = AudioSettings::default();
+        let shared = Arc::new(Shared::new(&settings));
+        let (outbox, mut inbox) = crate::ring::channel(16);
+        let loader = Loader {
+            thread: None,
+            abandon: Arc::default(),
+        };
+        let mut control = AudioControl::new(shared, outbox, loader, &settings);
+        settings.music = 0.2;
+        assert!(!control.set_settings(&settings));
+        settings.effects = 0.3;
+        assert!(control.set_settings(&settings) && !control.set_settings(&settings));
+
+        let mut heard = || std::iter::from_fn(|| inbox.receive()).count();
+        control.sample_effects();
+        control.sample_effects();
+        assert_eq!(heard(), 2, "one cut, not one for every step of the slider");
     }
 }

@@ -363,6 +363,8 @@ pub struct Canvas {
     pub scale: f32,
     /// Aligns text baselines to pixels. Off for things that follow the moving world.
     pub snap: bool,
+    /// What the player's keyboard has printed on a key, where it differs from the usual name.
+    pub key_names: std::collections::BTreeMap<&'static str, String>,
     state: Saved,
 }
 
@@ -375,6 +377,7 @@ impl Canvas {
             size: Vec2::new(1920.0, 1080.0),
             scale: 1.0,
             snap: true,
+            key_names: Default::default(),
             state: Saved {
                 offset: Vec2::ZERO,
                 alpha: 1.0,

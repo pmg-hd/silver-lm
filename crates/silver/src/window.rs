@@ -3,12 +3,13 @@
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use sdl3::event::{Event, WindowEvent};
 use sdl3::GamepadSubsystem;
 use sdl3::joystick::JoystickId;
 use sdl3::video::Window;
 use slm_audio::{AudioControl, AudioRenderer};
+use slm_core::events::GameEvent;
 use slm_core::i18n::Localizer;
 use slm_core::input::{Buttons, InputFrame};
 use slm_core::scene::SceneFrame;
@@ -18,12 +19,16 @@ use slm_game::Game;
 use slm_render::Renderer;
 use slm_ui::{Screen, Ui, UiCommand, UiPaint, UiUpdate};
 
-use crate::input::InputMapper;
+use crate::access_keys::AccessKeys;
+use crate::failure::Failure;
+use crate::input::{self, InputMapper};
 use crate::stage::{self, Content, Stage};
 use crate::{audio, preferences};
 
 /// Longest step the simulation accepts after a stall.
 const MAX_FRAME: f32 = 0.1;
+/// Settings are written once they have been left alone this long, not on every step of a slider.
+const SETTLE: Duration = Duration::from_millis(800);
 
 struct Loaded {
     content: Content,
@@ -37,39 +42,75 @@ struct Session {
     audio: AudioControl,
 }
 
+/// Largest 16:9 window, up to 1600x900, that fits the desktop with room for the frame.
+fn opening_size(video: &sdl3::VideoSubsystem) -> (u32, u32) {
+    let usable = video.get_primary_display().and_then(|d| d.get_usable_bounds());
+    let room = usable.map_or(1600, |area| {
+        let inner = (area.width() * 95 / 100, area.height() * 92 / 100);
+        inner.0.min(inner.1 * 16 / 9)
+    });
+    let width = room.clamp(960, 1600);
+    (width, width * 9 / 16)
+}
+
+/// Settings that changed and are not on disk yet.
+#[derive(Default)]
+struct Unsaved(Option<Instant>);
+
+impl Unsaved {
+    fn save_after(&mut self, wait: Duration, settings: &Settings) {
+        if self.0.take_if(|changed| changed.elapsed() >= wait).is_some() {
+            preferences::save(settings);
+        }
+    }
+}
+
+fn pause_if_playing(ui: &mut Ui) {
+    if ui.screen() == Screen::Playing {
+        ui.show(Screen::Pause);
+    }
+}
+
 pub fn run(mut settings: Settings) -> Result<()> {
+    let assets = slm_core::assets::root();
+    ensure!(assets.join("locales").is_dir(), anyhow::anyhow!("no assets in {}", assets.display()).context(Failure::Files));
     let sdl = sdl3::init()?;
     let video = sdl.video()?;
     let pads = sdl.gamepad()?;
     // The title is the product name, identical in every language.
+    let (width, height) = opening_size(&video);
     let mut window = video
-        .window("Silver and the Last Meridian", 1600, 900)
+        .window("Silver and the Last Meridian", width, height)
         .position_centered()
         .resizable()
         .high_pixel_density()
         .build()
         .context("creating the window")?;
-    window.set_minimum_size(960, 540)?;
+    window.set_minimum_size(width.min(960), height.min(540))?;
     if let Err(e) = set_icon(&mut window) {
         log::warn!("window icon: {e:#}");
     }
     window.set_fullscreen(settings.graphics.fullscreen)?;
 
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
-    let handles = window.as_window_handles().map_err(|e| anyhow::anyhow!("window handle: {e}"))?;
     // SAFETY: `renderer` (which owns the surface) is dropped before `window`: it is declared later.
     let surface = unsafe {
         use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
+        let handles = window.as_window_handles().map_err(|e| anyhow::anyhow!("window handle: {e}"))?;
         instance.create_surface_unsafe(wgpu::SurfaceTargetUnsafe::RawHandle {
             raw_display_handle: Some(handles.display_handle()?.as_raw()),
             raw_window_handle: handles.window_handle()?.as_raw(),
         })?
     };
-    drop(handles);
-    let mut renderer = Renderer::windowed(&instance, surface, window.size_in_pixels(), &settings.graphics)?;
+    let mut renderer = Renderer::windowed(&instance, surface, window.size_in_pixels(), &settings.graphics)
+        .context(Failure::Graphics)?;
     log::info!("rendering on {}", renderer.adapter_name());
-    let text = Localizer::load(settings.language)?;
-    let mut ui = Ui::new(renderer.device(), renderer.queue(), renderer.output_format(), text)?;
+    let text = Localizer::load(settings.language).context(Failure::Files)?;
+    let mut ui =
+        Ui::new(renderer.device(), renderer.queue(), renderer.output_format(), text).context(Failure::Files)?;
+    ui.set_key_names(input::key_names());
+    let mut progress = preferences::load_progress();
+    ui.offer_continue(progress.is_some());
     ui.show(Screen::Loading);
 
     let loading = load_in_background(settings);
@@ -81,22 +122,37 @@ pub fn run(mut settings: Settings) -> Result<()> {
     let mut last = started;
     let mut fullscreen = settings.graphics.fullscreen;
     let idle_hud = HudModel::default();
+    let mut unsaved = Unsaved::default();
+    let mut was_playing = false;
+    let mut access_keys = AccessKeys::default();
+    access_keys.focus(true);
 
     loop {
         for event in events.poll_iter() {
             input.handle(&event);
             match event {
-                Event::Quit { .. } => return Ok(()),
+                Event::Quit { .. } => {
+                    unsaved.save_after(Duration::ZERO, &settings);
+                    return Ok(());
+                }
                 Event::GamepadAdded { which, .. } => connect(&pads, which, &mut input),
+                // The pad ran out of battery: wait for its player.
+                Event::GamepadRemoved { which, .. } if input.disconnect(which) => {
+                    input.release_all();
+                    pause_if_playing(&mut ui);
+                }
+                Event::Unknown { type_, .. } if type_ == sdl3::sys::events::SDL_EVENT_KEYMAP_CHANGED.0 => {
+                    ui.set_key_names(input::key_names());
+                }
                 Event::Window { win_event: WindowEvent::PixelSizeChanged(w, h), .. } => {
                     renderer.resize((w.max(1) as u32, h.max(1) as u32));
                 }
                 Event::Window { win_event: WindowEvent::FocusLost, .. } => {
+                    access_keys.focus(false);
                     input.release_all();
-                    if ui.screen() == Screen::Playing {
-                        ui.show(Screen::Pause);
-                    }
+                    pause_if_playing(&mut ui);
                 }
+                Event::Window { win_event: WindowEvent::FocusGained, .. } => access_keys.focus(true),
                 _ => {}
             }
         }
@@ -130,8 +186,12 @@ pub fn run(mut settings: Settings) -> Result<()> {
             }
         }
 
-        let (frame_input, pointer) = input.frame(&settings.controls, dt);
         let playing = ui.screen() == Screen::Playing;
+        if playing != was_playing {
+            input.menu(!playing);
+        }
+        was_playing = playing;
+        let (frame_input, pointer) = input.frame(&settings.controls, dt);
         sdl.mouse().set_relative_mouse_mode(&window, playing);
 
         let size = window.size_in_pixels();
@@ -152,9 +212,15 @@ pub fn run(mut settings: Settings) -> Result<()> {
             let view = s.game.view();
             for event in &view.events {
                 s.audio.event(event);
+                if *event == GameEvent::Checkpoint {
+                    let reached = s.game.sim().level.checkpoint;
+                    progress = Some(reached);
+                    preferences::save_progress(reached);
+                    ui.offer_continue(true);
+                }
             }
             let mut state = view.audio;
-            state.paused = !running;
+            state.paused = !running && !ui.adjusting_audio();
             s.audio.update(&state, dt);
             for r in s.stage.update(&s.game, time, step, settings.graphics.hair_physics) {
                 if settings.controls.rumble {
@@ -163,6 +229,9 @@ pub fn run(mut settings: Settings) -> Result<()> {
             }
             if playing && s.game.finished() {
                 ui.show(Screen::Credits);
+                progress = None;
+                preferences::clear_progress();
+                ui.offer_continue(false);
             }
         }
         let empty = SceneFrame { time, dt, ..SceneFrame::default() };
@@ -173,6 +242,7 @@ pub fn run(mut settings: Settings) -> Result<()> {
         let commands = ui.update(UiUpdate {
             input: &frame_input,
             pointer,
+            any_key: input.take_any(),
             device: frame_input.device,
             settings: &mut settings,
             hud,
@@ -199,7 +269,7 @@ pub fn run(mut settings: Settings) -> Result<()> {
         for command in commands {
             match command {
                 UiCommand::Quit => {
-                    preferences::save(&settings);
+                    unsaved.save_after(Duration::ZERO, &settings);
                     return Ok(());
                 }
                 UiCommand::SettingsChanged => {
@@ -209,10 +279,12 @@ pub fn run(mut settings: Settings) -> Result<()> {
                         window.set_fullscreen(fullscreen)?;
                     }
                     if let Some(s) = &mut session {
-                        s.audio.set_settings(&settings.audio);
+                        if s.audio.set_settings(&settings.audio) {
+                            s.audio.sample_effects();
+                        }
                         s.game.set_settings(settings.gameplay, settings.controls);
                     }
-                    preferences::save(&settings);
+                    unsaved = Unsaved(Some(Instant::now()));
                 }
                 UiCommand::Sound(sound) => {
                     if let Some(s) = &mut session {
@@ -222,6 +294,13 @@ pub fn run(mut settings: Settings) -> Result<()> {
                 UiCommand::NewGame => {
                     if let Some(s) = &mut session {
                         s.game.begin();
+                    }
+                    ui.show(Screen::Playing);
+                }
+                UiCommand::Continue => {
+                    if let (Some(s), Some(checkpoint)) = (&mut session, progress) {
+                        s.game.debug_teleport(checkpoint);
+                        s.stage.reset();
                     }
                     ui.show(Screen::Playing);
                 }
@@ -241,6 +320,7 @@ pub fn run(mut settings: Settings) -> Result<()> {
                 }
             }
         }
+        unsaved.save_after(SETTLE, &settings);
     }
 }
 
@@ -248,7 +328,7 @@ fn load_in_background(settings: Settings) -> Receiver<Result<Loaded>> {
     let (send, receive) = channel();
     std::thread::spawn(move || {
         let audio = std::thread::spawn(move || slm_audio::create(audio::SAMPLE_RATE, &settings.audio));
-        let loaded = Content::load().and_then(|content| {
+        let loaded = Content::load().context(Failure::Files).and_then(|content| {
             let audio = audio.join().map_err(|_| anyhow::anyhow!("audio preparation panicked"))?;
             Ok(Loaded { content, audio })
         });

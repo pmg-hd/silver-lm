@@ -16,6 +16,7 @@ raw-window-handle = "0.6"
 rayon.workspace = true
 ron.workspace = true
 sdl3.workspace = true
+serde_json.workspace = true
 slm-anim.workspace = true
 slm-audio.workspace = true
 slm-core.workspace = true

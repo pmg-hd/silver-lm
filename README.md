@@ -38,6 +38,12 @@ The full design is in [docs/PROLOGUE.md](docs/PROLOGUE.md).
 
 Vaulting, wall running, ledge grabbing and landing rolls are contextual and need no button.
 
+## Download
+
+Every push to `main` is tested and published as the
+[nightly build](https://github.com/pmg-hd/silver-lm/releases/tag/nightly) for Windows and Linux. Extract it and run
+`silver.exe` or `./silver`.
+
 ## Building
 
 Requirements: a recent stable Rust (developed with 1.100), a C/C++ compiler and CMake (SDL3 is built from source and linked
@@ -61,6 +67,10 @@ Create a distributable folder in `dist/` (add `windows` to cross-compile with mi
 tools/package.sh linux
 ```
 
+Settings, the last checkpoint and the log of the last run (`silver.log`) are kept in the user's data
+folder: `~/.local/share/Silver/SilverAndTheLastMeridian` on Linux,
+`%APPDATA%\Silver\SilverAndTheLastMeridian` on Windows.
+
 Useful options: `--lang en|es|ja`, `--preset low|medium|high|ultra`, `--help` for the rest.
 
 ## Development
@@ -83,4 +93,5 @@ cargo run --release -p silver -- --headless --seconds 20 --video preview.mp4
 ## Licences
 
 Code and original assets: [MIT](LICENSE). Third-party assets and their licences are listed in
-[ASSETS_LICENSE.md](ASSETS_LICENSE.md).
+[ASSETS_LICENSE.md](ASSETS_LICENSE.md). Packages also carry the licence texts of every library, collected by
+`tools/third_party_licences.py`.

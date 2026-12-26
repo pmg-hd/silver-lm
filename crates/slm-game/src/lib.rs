@@ -88,10 +88,18 @@ impl Game {
     /// Advances by `real_dt` seconds (any frame rate) and returns the interpolated view.
     /// `view.events` holds every event since the previous call.
     pub fn update(&mut self, input: &InputFrame, real_dt: f32) -> &GameView {
-        self.sim.controls.frame(input);
+        if real_dt > 0.0 {
+            self.sim.controls.frame(input);
+        } else {
+            self.sim.controls.pause();
+        }
         self.sim.camera.look(input.look.x, input.look.y);
         self.sim.director.looked(input.look);
-        self.accumulator += self.sim.combat.tempo.spend(real_dt.clamp(0.0, LONGEST_FRAME));
+        self.accumulator += self
+            .sim
+            .combat
+            .tempo
+            .spend(real_dt.clamp(0.0, LONGEST_FRAME));
         while self.accumulator >= STEP {
             self.accumulator -= STEP;
             self.sim.step();
@@ -179,6 +187,10 @@ impl Game {
 
     pub fn debug_flags(&mut self) -> &mut DebugFlags {
         &mut self.sim.debug
+    }
+
+    pub fn debug_give_vials(&mut self, vials: u8) {
+        self.sim.player.vials = vials;
     }
 
     /// The level as if this fight had already been won.

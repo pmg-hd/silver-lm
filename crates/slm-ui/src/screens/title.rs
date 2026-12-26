@@ -17,17 +17,22 @@ pub struct Title {
     menu: Menu,
     lift: Spring,
     reveal: f32,
+    /// A prologue left half way can be continued.
+    resumable: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Choice {
+    Continue,
     Begin,
     Options,
     Credits,
     Quit,
 }
 
-const ENTRIES: [(&str, Choice); 4] = [
+/// The first one is only there when there is something to continue.
+const ENTRIES: [(&str, Choice); 5] = [
+    ("title.continue", Choice::Continue),
     ("title.begin", Choice::Begin),
     ("title.options", Choice::Options),
     ("title.credits", Choice::Credits),
@@ -42,11 +47,19 @@ impl Default for Title {
             menu: Menu::new("title", MenuLook::Centered),
             lift: Spring::default(),
             reveal: 0.0,
+            resumable: false,
         }
     }
 }
 
 impl Title {
+    pub fn offer_continue(&mut self, available: bool) {
+        if self.resumable != available {
+            self.resumable = available;
+            self.menu.focus = 0;
+        }
+    }
+
     pub fn enter(&mut self) {
         // Coming back from another screen goes straight to the menu.
         if self.revealed {
@@ -136,8 +149,11 @@ impl Title {
         if click_used {
             cx.intent = Default::default();
         }
-        let keys = ENTRIES.map(|(key, _)| key);
-        let top = Vec2::new(center, size.y * 0.645) + drift * 0.4;
+        let entries = &ENTRIES[usize::from(!self.resumable)..];
+        let keys: Vec<&str> = entries.iter().map(|(key, _)| *key).collect();
+        // One more entry needs its room above the footer.
+        let start = if self.resumable { 0.61 } else { 0.645 };
+        let top = Vec2::new(center, size.y * start) + drift * 0.4;
         let chosen = self.menu.run(cx, &keys, top, 1);
         let footer = smooth(0.3, 1.0, cx.age);
         cx.age = age;
@@ -150,6 +166,6 @@ impl Title {
             Align::Center,
             Ink::from(MUTED.fade(0.75 * footer)).halo(0.5),
         );
-        chosen.map(|i| ENTRIES[i].1)
+        chosen.map(|i| entries[i].1)
     }
 }

@@ -50,7 +50,13 @@ fn key_style(h: f32) -> Style {
     Style::new(Family::Strong, h * 0.46)
 }
 
-fn key_width(canvas: &mut Canvas, label: &str, h: f32) -> f32 {
+/// Text on the key cap of this keyboard.
+fn printed(canvas: &Canvas, key: &'static str) -> String {
+    canvas.key_names.get(key).cloned().unwrap_or_else(|| key.into())
+}
+
+fn key_width(canvas: &mut Canvas, key: &'static str, h: f32) -> f32 {
+    let label = &printed(canvas, key);
     (canvas.measure(label, key_style(h)) + h * 0.62).max(h)
 }
 
@@ -110,8 +116,8 @@ fn line(h: f32) -> f32 {
     (h * 0.045).max(1.5)
 }
 
-fn draw_key(canvas: &mut Canvas, label: &str, at: Vec2, h: f32) {
-    let w = key_width(canvas, label, h);
+fn draw_key(canvas: &mut Canvas, key: &'static str, at: Vec2, h: f32) {
+    let w = key_width(canvas, key, h);
     let outer = Rect::centered(at, Vec2::new(w, h));
     let radius = h * 0.22;
     // The lip below the cap is what makes it read as a key and not as a box.
@@ -123,6 +129,7 @@ fn draw_key(canvas: &mut Canvas, label: &str, at: Vec2, h: f32) {
             .gradient(FACE.mix(SILVER, 0.16), FACE, Vec2::Y)
             .border(line(h), PEARL.fade(0.92)),
     );
+    let label = &printed(canvas, key);
     canvas.text(label, key_style(h), cap.center(), Align::Center, PEARL);
 }
 
@@ -338,5 +345,20 @@ fn draw_menu(canvas: &mut Canvas, at: Vec2, h: f32, sony: bool) {
         canvas.add(
             Shape::line(at + y - Vec2::X * half, at + y + Vec2::X * half, line(h)).fill(PEARL),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::text::FontSet;
+
+    #[test]
+    fn keys_show_what_is_printed_on_them() {
+        let mut canvas = Canvas::new(FontSet::load().unwrap());
+        assert_eq!(printed(&canvas, "Q"), "Q");
+        canvas.key_names.insert("Q", "A".into());
+        assert_eq!(printed(&canvas, "Q"), "A");
+        assert_eq!(printed(&canvas, "Space"), "Space");
     }
 }

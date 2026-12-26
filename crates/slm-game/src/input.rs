@@ -30,6 +30,8 @@ pub struct Controls {
     /// Edges that arrived on frames too short to contain a step.
     waiting_pressed: Buttons,
     waiting_released: Buttons,
+    /// The game was frozen by a menu since the last frame.
+    paused: bool,
 }
 
 impl Controls {
@@ -48,13 +50,33 @@ impl Controls {
             stick_rest: 0.0,
             waiting_pressed: Buttons::empty(),
             waiting_released: Buttons::empty(),
+            paused: false,
         }
+    }
+
+    /// A menu is open: nothing that happens to the buttons meanwhile is meant for Silver.
+    pub fn pause(&mut self) {
+        self.paused = true;
     }
 
     /// Takes the input of a rendered frame.
     pub fn frame(&mut self, input: &InputFrame) {
         // Edges are also derived from the held state so a source that only reports it works.
-        self.waiting_pressed |= input.pressed | (input.held - self.held);
+        let mut fresh = input.held - self.held;
+        if std::mem::take(&mut self.paused) {
+            // Still down from closing the menu: it was not pressed for the game.
+            fresh = Buttons::empty();
+        }
+        let mut pressed = input.pressed | fresh;
+        // On a mouse the trigger and the sword are one button: letting go of the aim first does not
+        // press it again.
+        if input.device == InputDevice::KeyboardMouse
+            && self.held(Buttons::FIRE)
+            && !input.held(Buttons::FIRE)
+        {
+            pressed -= Buttons::LIGHT;
+        }
+        self.waiting_pressed |= pressed;
         self.waiting_released |= input.released | (self.held - input.held);
         self.held = input.held;
         self.stick = input.move_axis.clamp_length_max(1.0);
@@ -123,6 +145,11 @@ impl Controls {
         }
     }
 
+    /// Starts a toggled crouch, whatever it was before: diving goes down with every press.
+    pub fn go_low(&mut self) {
+        self.crouch_latch = self.settings.toggle_crouch;
+    }
+
     /// Leaves a toggled crouch, e.g. when a move ends standing up.
     pub fn stand_up(&mut self) {
         self.crouch_latch = false;
@@ -143,6 +170,16 @@ impl Controls {
 
     pub fn peek(&self, button: Buttons, window: f32) -> bool {
         self.age[index(button)] <= window
+    }
+
+    /// Forgets a buffered press.
+    pub fn forget(&mut self, button: Buttons) {
+        self.age[index(button)] = f32::INFINITY;
+    }
+
+    /// Takes a press back: what it asked for was interrupted and is still wanted.
+    pub fn renew(&mut self, button: Buttons) {
+        self.age[index(button)] = 0.0;
     }
 
     /// Forgets every buffered press (respawn, scripted moments).
@@ -239,5 +276,60 @@ mod tests {
         c.frame(&run);
         c.step(0.0, DT);
         assert!(!c.sprint());
+    }
+
+    #[test]
+    fn closing_a_menu_presses_nothing() {
+        for button in [Buttons::JUMP, Buttons::DODGE, Buttons::LIGHT] {
+            let mut c = Controls::new(ControlSettings::default());
+            c.pause();
+            let down = InputFrame {
+                held: button,
+                ..Default::default()
+            };
+            for _ in 0..12 {
+                c.frame(&down);
+                c.step(0.0, DT);
+                assert!(!c.peek(button, BUFFER), "{button:?}");
+            }
+            c.frame(&InputFrame::default());
+            c.step(0.0, DT);
+            c.frame(&down);
+            c.step(0.0, DT);
+            assert!(c.pressed(button), "the next press counts");
+        }
+    }
+
+    #[test]
+    fn a_toggled_crouch_survives_the_menu() {
+        let mut c = Controls::new(ControlSettings {
+            toggle_crouch: true,
+            ..Default::default()
+        });
+        let down = InputFrame {
+            held: Buttons::CROUCH,
+            ..Default::default()
+        };
+        c.frame(&down);
+        c.step(0.0, DT);
+        assert!(c.crouch());
+        c.pause();
+        c.frame(&down);
+        c.step(0.0, DT);
+        assert!(c.crouch());
+    }
+
+    #[test]
+    fn letting_go_of_the_aim_first_does_not_swing_the_sword() {
+        let mut c = Controls::new(ControlSettings::default());
+        for held in [Buttons::AIM | Buttons::FIRE, Buttons::LIGHT] {
+            c.frame(&InputFrame {
+                held,
+                pressed: held,
+                ..Default::default()
+            });
+            c.step(0.0, DT);
+        }
+        assert!(!c.peek(Buttons::LIGHT, BUFFER));
     }
 }

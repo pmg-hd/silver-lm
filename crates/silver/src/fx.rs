@@ -201,6 +201,13 @@ impl EffectQueue {
                 self.burst(FxKind::AetherBurst, pos + Vec3::Y, Vec3::Y, 1.2);
                 rumble(0.6, 0.4, 0.2)
             }
+            // The opening for a takedown has to be seen and felt, not only heard.
+            EnemyStagger { pos } => {
+                self.burst(FxKind::AetherBurst, pos, Vec3::Y, 1.3);
+                self.burst(FxKind::StoneChips, pos, Vec3::Y, 0.8);
+                self.flash(pos, AETHER, 6.0, 0.3);
+                rumble(0.6, 0.5, 0.22)
+            }
             Prop { pos, sound } => match sound {
                 PropSound::ChargeExplosion => {
                     self.burst(FxKind::Explosion, pos, Vec3::Y, 2.2);
@@ -244,7 +251,7 @@ impl EffectQueue {
                 rumble(0.6, 0.3, 0.3)
             }
             SlideEnd { .. } | Climb { .. } | GrappleFire { .. } | SwordSwing { .. } | EnemyAlert { .. }
-            | EnemyStagger { .. } | Line { .. } => None,
+            | Line { .. } => None,
         }
     }
 }

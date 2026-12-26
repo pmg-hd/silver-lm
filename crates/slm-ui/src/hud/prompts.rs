@@ -133,7 +133,11 @@ fn draw(cx: &mut HudCx<'_>, live: &Live, at: Vec2, towards: Vec2, grow: f32, lab
         .label
         .filter(|_| label > 0.01)
         .map(|key| cx.text.get(key));
-    let style = Style::new(Family::Strong, 24.0).tracking(0.02);
+    let style = legible(
+        Style::new(Family::Strong, 24.0).tracking(0.02),
+        cx.canvas.scale,
+        cx.subtitle_size,
+    );
 
     // Breathes a little so it is noticed at the edge of the eye, never enough to nag.
     let float = Vec2::new(0.0, (cx.time * 2.4).sin() * 2.5);

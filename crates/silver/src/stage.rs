@@ -183,11 +183,11 @@ impl Stage {
         for actor in &view.actors {
             if actor.kind == ActorKind::Drone {
                 self.push_drone(actor, time);
-            } else if let Some(sockets) = self.push_humanoid(game, view, actor, time, sim_dt, physics) {
-                if actor.kind == ActorKind::Silver {
-                    bracer = sockets.hand_right.w_axis.truncate();
-                    self.push_diving_breath(actor, &sockets, sim_dt);
-                }
+            } else if let Some(sockets) = self.push_humanoid(game, view, actor, time, sim_dt, physics)
+                && actor.kind == ActorKind::Silver
+            {
+                bracer = sockets.hand_right.w_axis.truncate();
+                self.push_diving_breath(actor, &sockets, sim_dt);
             }
         }
         let counter = self.counter;

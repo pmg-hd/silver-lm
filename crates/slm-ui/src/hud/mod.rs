@@ -69,6 +69,9 @@ pub struct HudCx<'a> {
     pub view: View,
     pub device: InputDevice,
     pub subtitles: bool,
+    /// Factor chosen by the player for subtitles and the words of prompts.
+    pub subtitle_size: f32,
+    pub subtitle_background: bool,
     pub time: f32,
     pub dt: f32,
     pub logo_aspect: f32,

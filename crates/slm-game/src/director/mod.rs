@@ -12,7 +12,7 @@ mod lessons;
 use std::collections::BTreeSet;
 
 use glam::{Vec2, Vec3};
-use slm_core::events::GameEvent;
+use slm_core::events::{GameEvent, PropSound};
 use slm_core::math::{approach, flat, yaw_of};
 use slm_core::settings::HintMode;
 use slm_core::ui_model::{Prompt, PromptAnchor};
@@ -21,7 +21,7 @@ use slm_level::Lesson;
 
 pub use echo::{Echo, Pose};
 pub use lessons::{LADDER, Ladder, Topic};
-use lessons::{Site, glyph, sites};
+use lessons::{Site, glyph, hurdles, ladder, sites};
 
 use crate::combat::PlayerActs;
 use crate::level::Pickup;
@@ -35,6 +35,16 @@ const REPEAT: f32 = 6.0;
 const LINGER: f32 = 1.2;
 /// Falling and coming back counts as this much hesitation.
 const FALL_PENALTY: f32 = 3.0;
+/// So does hacking at a shield that does not give.
+const BOUNCE_PENALTY: f32 = 2.0;
+/// Falls in the same stretch of the collapsing bridge before the obstacle ahead gets its glyph.
+const BRIDGE_FALLS: u32 = 3;
+/// Metres before the obstacle where that glyph appears.
+const HURDLE_SIGHT: f32 = 9.0;
+/// Late blocks that are worth one perfect parry as proof that she has got it.
+const BLOCKS_LEARNT: u32 = 3;
+/// Metres a swing or a wall run has to carry her before it counts.
+const CARRIED: f32 = 5.0;
 /// Progress slower than this is not progress, m/s.
 const CRAWL: f32 = 0.5;
 /// Camera motion after which looking around needs no explanation, radians.
@@ -62,6 +72,8 @@ struct Need {
     ring: Option<f32>,
     /// The glyph only makes sense in this very moment (an incoming blow).
     now: bool,
+    /// Enough has gone wrong already: no waiting for the ladder.
+    at_once: bool,
 }
 
 impl Need {
@@ -72,6 +84,7 @@ impl Need {
             anchor: PromptAnchor::BesidePlayer,
             ring: None,
             now: true,
+            at_once: false,
         }
     }
 
@@ -108,6 +121,12 @@ pub struct Director {
     sneaked: f32,
     /// Lesson of the last site she stood in, to blame a fall on.
     last_site: Option<Lesson>,
+    /// A swing or a wall run that has not reached the other side yet, and where it began.
+    attempt: Option<(Lesson, Vec3)>,
+    /// Blows blocked late so far.
+    blocks: u32,
+    /// Falls from the collapsing bridge in a row, and where the last one put her back.
+    bridge_falls: (u32, f32),
     /// Moments for the story to comment on.
     pub cues: Vec<Cue>,
 }
@@ -127,6 +146,9 @@ impl Default for Director {
             walked: 0.0,
             sneaked: 0.0,
             last_site: None,
+            attempt: None,
+            blocks: 0,
+            bridge_falls: (0, 0.0),
             cues: Vec::new(),
         }
     }
@@ -191,11 +213,25 @@ impl Director {
         let need = self.need(sim).filter(|_| mode != HintMode::Off);
         let hesitation = need.map_or(0.0, |need| self.wait(need, sim.player.pos, dt));
 
-        self.step_echo(sim, need, hesitation, dt);
+        let parry = self.parry_in_mind(sim).filter(|_| mode != HintMode::Off);
+        match parry {
+            Some(parry) if need.is_none_or(|n| n.topic != parry.topic) => {
+                let hesitation = self.wait(parry, sim.player.pos, dt);
+                self.step_echo(sim, Some(parry), hesitation, dt);
+            }
+            _ => self.step_echo(sim, need, hesitation, dt),
+        }
 
-        let stuck = mode == HintMode::Adaptive && hesitation >= LADDER.glyph;
-        let glyph = need.filter(|n| stuck && n.now);
-        let word = hesitation >= LADDER.word;
+        let steps = need.map_or(LADDER, |n| ladder(n.topic));
+        let glyph = need.filter(|n| {
+            let stuck = hesitation >= steps.glyph || n.at_once;
+            mode == HintMode::Adaptive && stuck && n.now
+        });
+        let word = hesitation >= steps.word || glyph.is_some_and(|n| n.at_once);
+        // One hint at a time: a new one does not wait for the old one to fade.
+        if let Some(need) = glyph {
+            self.shown.retain(|s| s.topic == need.topic);
+        }
         for shown in &mut self.shown {
             let wanted = glyph.is_some_and(|n| n.topic == shown.topic);
             shown.alpha = approach(shown.alpha, if wanted { 1.0 } else { 0.0 }, dt / 0.25);
@@ -217,10 +253,11 @@ impl Director {
             let clock = self.clock(need.topic, sim.player.pos.z);
             if word && !clock.spoken {
                 clock.spoken = true;
-                self.cues.push(match need.topic {
-                    Topic::Lesson(lesson) => Cue::Stuck(lesson),
-                    Topic::TearShield => Cue::StuckOnShield,
-                });
+                match need.topic {
+                    Topic::Lesson(lesson) => self.cues.push(Cue::Stuck(lesson)),
+                    Topic::TearShield => self.cues.push(Cue::StuckOnShield),
+                    Topic::LockOn => {}
+                }
             }
         }
     }
@@ -231,11 +268,10 @@ impl Director {
         match sim.player.state {
             State::Vault(_) => done.push(Lesson::Vault),
             State::Slide(_) => done.push(Lesson::Slide),
-            State::WallRun(_) => done.push(Lesson::WallRun),
+            State::WallRun(_) => self.attempts(Lesson::WallRun, sim.player.pos),
             State::Climb(_) => done.push(Lesson::Climb),
-            State::Swing(_) => done.push(Lesson::Swing),
+            State::Swing(_) => self.attempts(Lesson::Swing, sim.player.pos),
             State::Zip(_) => done.push(Lesson::Zip),
-            State::Pull(_) => done.push(Lesson::Pull),
             State::Dive { deliberate: true } => done.push(Lesson::Dive),
             State::Ground if sim.controls.stick != Vec2::ZERO => {
                 self.walked += sim.player.speed() * dt;
@@ -245,16 +281,45 @@ impl Director {
         let acts = sim.combat.acts;
         for (act, lesson) in [
             (PlayerActs::TAKE_WEAPONS, Lesson::TakeWeapons),
-            (PlayerActs::PARRY_OK, Lesson::Parry),
-            (PlayerActs::DODGE, Lesson::Dodge),
-            (PlayerActs::LAUNCHER, Lesson::Launcher),
+            (PlayerActs::PARRY_PERFECT, Lesson::Parry),
+            (PlayerActs::DODGE_OK, Lesson::Dodge),
+            (PlayerActs::LAUNCH_OK, Lesson::Launcher),
             (PlayerActs::SHOOT, Lesson::Pistols),
-            (PlayerActs::TAKEDOWN, Lesson::Stealth),
+            (PlayerActs::STEALTH_KILL, Lesson::Stealth),
             (PlayerActs::HEAL, Lesson::Heal),
         ] {
             if acts.intersects(act) {
                 done.push(lesson);
             }
+        }
+        // The same button sprints: only a dodge away from somebody's blow says anything.
+        let threat = sim
+            .enemies
+            .next_contact()
+            .is_some_and(|(_, t)| t < duel::RING);
+        if acts.contains(PlayerActs::DODGE) && threat {
+            done.push(Lesson::Dodge);
+        }
+        if acts.contains(PlayerActs::PARRY_OK) {
+            self.blocks += 1;
+            if self.blocks >= BLOCKS_LEARNT {
+                done.push(Lesson::Parry);
+            }
+        }
+        let z = sim.player.pos.z;
+        if acts.contains(PlayerActs::BOUNCED) && !self.knows(Topic::TearShield) {
+            self.clock(Topic::TearShield, z).time += BOUNCE_PENALTY;
+        }
+        if acts.contains(PlayerActs::GUARD_FAILED) && !self.has_learnt(Lesson::Dodge) {
+            // She did what she was taught and it was wrong: say so now, not at the third time.
+            let clock = self.clock(Lesson::Dodge.into(), z);
+            clock.time += FALL_PENALTY;
+            if !std::mem::replace(&mut clock.spoken, true) {
+                self.cues.push(Cue::Stuck(Lesson::Dodge));
+            }
+        }
+        if sim.combat.lock.is_some() {
+            self.learn(Topic::LockOn, &mut sim.events);
         }
         // The shield takes several pulls; whoever has given one knows what to do.
         let pulls = acts.contains(PlayerActs::GRAPPLE_FOE)
@@ -271,7 +336,28 @@ impl Director {
                 GameEvent::Jump { .. } => done.push(Lesson::Jump),
                 GameEvent::SwordSwing { combo: 1.., .. } => done.push(Lesson::LightCombo),
                 GameEvent::PlayerRespawn { .. } => fell = true,
+                GameEvent::Prop {
+                    sound: PropSound::GateGrind,
+                    ..
+                } => done.push(Lesson::Pull),
                 _ => {}
+            }
+        }
+        if fell {
+            self.attempt = None;
+            if sim.level.escape_time().is_some() {
+                let (falls, z) = self.bridge_falls;
+                let back = sim.player.pos.z;
+                let again = (back - z).abs() < 3.0;
+                self.bridge_falls = (if again { falls + 1 } else { 1 }, back);
+            }
+        }
+        let steady = sim.player.grounded() && !sim.rescue.active();
+        if let Some((lesson, start)) = self.attempt.filter(|_| steady) {
+            // Only what takes her somewhere is a move she knows.
+            self.attempt = None;
+            if flat(sim.player.pos - start).length() > CARRIED {
+                done.push(lesson);
             }
         }
         if self.walked > MOVE_LEARNT {
@@ -288,18 +374,52 @@ impl Director {
         }
     }
 
+    fn attempts(&mut self, lesson: Lesson, feet: Vec3) {
+        if self.attempt.is_none_or(|(l, _)| l != lesson) {
+            self.attempt = Some((lesson, feet));
+        }
+    }
+
+    /// The glyph of the obstacle that keeps throwing her off the bridge.
+    fn hurdle(&self, sim: &Sim) -> Option<Need> {
+        let z = sim.player.pos.z;
+        if sim.level.escape_time().is_none() || self.bridge_falls.0 < BRIDGE_FALLS {
+            return None;
+        }
+        let ahead = hurdles()
+            .into_iter()
+            .find(|h| (h.until..h.from).contains(&z) && z - h.anchor.z < HURDLE_SIGHT)?;
+        Some(Need {
+            at_once: true,
+            ..Need::beside(ahead.lesson).at(ahead.anchor)
+        })
+    }
+
     /// The one thing worth helping with at this moment.
     fn need(&mut self, sim: &mut Sim) -> Option<Need> {
         if !sim.has_begun() || matches!(sim.player.state, State::Wake { .. }) {
             return None;
         }
         let feet = sim.player.pos;
-        if let Some(need) = self.fight(sim) {
+        let open = |lesson| !self.has_learnt(lesson);
+        let threat = sim
+            .enemies
+            .next_contact()
+            .is_some_and(|(_, t)| t < duel::RING);
+        let hurt = (0.0..0.45).contains(&sim.player.health) && sim.player.vials > 0;
+        if open(Lesson::Heal) && hurt && !threat {
+            return Some(Need::beside(Lesson::Heal));
+        }
+        // The way out of a fight is worth knowing in the middle of it.
+        let gate = |s: &Site| s.lesson == Lesson::Pull && s.zone.contains(feet);
+        let duelling = duel::opponent(sim).and_then(|foe| foe.contact_in());
+        let answering = duelling.is_some_and(|t| t < duel::RING);
+        let at_gate = open(Lesson::Pull) && !answering && self.sites.iter().any(gate);
+        if !at_gate && let Some(need) = self.fight(sim) {
             return Some(need);
         }
-        let open = |lesson| !self.has_learnt(lesson);
-        if open(Lesson::Heal) && sim.player.health < 0.45 && sim.player.vials > 0 {
-            return Some(Need::beside(Lesson::Heal));
+        if let Some(need) = self.hurdle(sim) {
+            return Some(need);
         }
         if open(Lesson::Dive) && matches!(sim.player.state, State::Swim) {
             let relic = slm_level::layout().relic;
@@ -311,7 +431,7 @@ impl Director {
             let close = flat(relic - feet).length() < 9.0;
             return (left && close).then_some(Need::beside(Lesson::Dive));
         }
-        if sim.combat.fighting {
+        if sim.combat.fighting && !at_gate {
             return None;
         }
         let site = self.sites.iter().find(|s| {
@@ -326,6 +446,7 @@ impl Director {
             anchor: site.anchor,
             ring: None,
             now: true,
+            at_once: false,
         };
         self.last_site = Some(lesson);
         Some(need)
@@ -373,7 +494,8 @@ impl Director {
             }
             self.echo = Some(echo).filter(|e| !e.is_gone());
         }
-        let Some(need) = need.filter(|_| hesitation >= LADDER.echo && self.echo.is_none()) else {
+        let Some(need) = need.filter(|n| hesitation >= ladder(n.topic).echo && self.echo.is_none())
+        else {
             return;
         };
         let Topic::Lesson(lesson) = need.topic else {

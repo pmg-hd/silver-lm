@@ -54,6 +54,12 @@ pub struct Candidate {
     pub target: Target,
     pub kind: HookKind,
     pub position: Vec3,
+    /// Closer than this there is nothing to pull at, metres.
+    pub near: f32,
+}
+
+impl Candidate {
+    pub const NEAR: f32 = 2.5;
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -102,7 +108,7 @@ impl Grapple {
         for &hook in hooks {
             let distance = hand.distance(hook.position);
             let angle = (hook.position - view.eye).angle_between(view.forward);
-            if distance > HINT_RANGE || angle > cone || distance < 2.5 {
+            if distance > HINT_RANGE || angle > cone || distance < hook.near {
                 continue;
             }
             let score = angle / cone + 0.35 * distance / metrics::GRAPPLE_RANGE;

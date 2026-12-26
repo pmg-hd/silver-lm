@@ -269,7 +269,8 @@ fn the_echo_parries_in_time() {
                 parry_at = t;
             }
         }
-        if let Some(prompt) = view.hud.prompts.first() {
+        let parry = PromptGlyph::Press(Buttons::PARRY);
+        if let Some(prompt) = view.hud.prompts.iter().find(|p| p.glyph == parry) {
             glyph_at.get_or_insert(t);
             assert!(
                 prompt.ring.is_some(),
@@ -288,4 +289,183 @@ fn the_echo_parries_in_time() {
         "first the example, then the button"
     );
     assert!(blows >= 3 && answered == blows, "{answered} of {blows}");
+}
+
+/// First second in which each glyph appears while `play` is at the controls.
+fn glyphs(
+    game: &mut Game,
+    seconds: f32,
+    mut play: impl FnMut(&Game, f32) -> InputFrame,
+) -> Vec<(PromptGlyph, f32)> {
+    let mut seen: Vec<(PromptGlyph, f32)> = Vec::new();
+    for i in 0..(seconds / FRAME) as usize {
+        let now = i as f32 * FRAME;
+        let input = play(game, now);
+        let view = game.update(&input, FRAME);
+        for prompt in &view.hud.prompts {
+            if seen.iter().all(|(g, _)| *g != prompt.glyph) {
+                seen.push((prompt.glyph, now));
+            }
+        }
+    }
+    seen
+}
+
+fn when(seen: &[(PromptGlyph, f32)], button: Buttons) -> Option<f32> {
+    let press = PromptGlyph::Press(button);
+    seen.iter().find(|(g, _)| *g == press).map(|(_, t)| *t)
+}
+
+fn arena() -> Game {
+    let mut game = game(HintMode::Adaptive);
+    game.debug_teleport(slm_level::CheckpointId::Hall);
+    game.debug_place(Vec3::new(0.0, 4.0, -203.0), 0.0);
+    game
+}
+
+fn idle(_: &Game, _: f32) -> InputFrame {
+    InputFrame::default()
+}
+
+/// Whoever has never parried still learns what the shield wants.
+#[test]
+fn the_shield_is_explained_without_a_parry() {
+    let mut game = arena();
+    game.debug_flags().immortal = true;
+    let seen = glyphs(&mut game, 25.0, idle);
+    let shield = when(&seen, Buttons::GRAPPLE).expect("a hint for the shield");
+    assert!(shield < 20.0, "{seen:?}");
+    assert!(!game.sim().director.has_learnt(Lesson::Parry));
+}
+
+#[test]
+fn a_vial_is_offered_in_the_middle_of_a_duel() {
+    let mut game = game(HintMode::Adaptive);
+    game.begin();
+    game.debug_place(slm_level::terrain::point(0.0, -133.5), 0.0);
+    game.debug_give_vials(1);
+    let seen = glyphs(&mut game, 60.0, idle);
+    assert!(when(&seen, Buttons::HEAL).is_some(), "{seen:?}");
+}
+
+#[test]
+fn sprinting_does_not_teach_to_dodge() {
+    let mut game = game(HintMode::Adaptive);
+    game.debug_place(Vec3::new(0.0, 0.0, -26.0), 0.0);
+    let sprint = InputFrame {
+        move_axis: Vec2::Y,
+        held: Buttons::DODGE,
+        ..Default::default()
+    };
+    glyphs(&mut game, 0.6, |_, _| sprint);
+    assert!(!game.sim().director.has_learnt(Lesson::Dodge));
+}
+
+/// Taking the statue down says nothing about hiding in the grass.
+#[test]
+fn beating_the_guardian_does_not_teach_stealth() {
+    let mut game = game(HintMode::Adaptive);
+    game.begin();
+    game.debug_place(slm_level::terrain::point(0.0, -133.5), 0.0);
+    game.debug_flags().immortal = true;
+    let mut takedowns = 0;
+    glyphs(&mut game, 60.0, |game, now| {
+        let sim = game.sim();
+        let left = sim.enemies.next_contact().map(|(_, left)| left);
+        takedowns += u32::from(matches!(
+            sim.player.state,
+            slm_game::player::State::Takedown(_)
+        ));
+        let held = match left {
+            Some(left) if left < 0.1 => Buttons::PARRY,
+            Some(left) if left < 0.5 => Buttons::empty(),
+            _ if now % 0.2 < 0.1 => Buttons::LIGHT,
+            _ => Buttons::empty(),
+        };
+        InputFrame {
+            held,
+            ..Default::default()
+        }
+    });
+    assert!(takedowns > 0);
+    assert!(!game.sim().director.has_learnt(Lesson::Stealth));
+}
+
+/// Touching the wall and falling is an attempt, not a lesson learnt: help comes back.
+#[test]
+fn a_failed_attempt_is_not_a_lesson_learnt() {
+    let mut game = game(HintMode::Adaptive);
+    game.debug_place(Vec3::new(1.0, -0.3, -43.4), 0.0);
+    game.update(&InputFrame::default(), FRAME);
+    let (mut touched, mut fell) = (false, false);
+    glyphs(&mut game, 8.0, |game, _| {
+        let sim = game.sim();
+        let running = matches!(sim.player.state, slm_game::player::State::WallRun(_));
+        touched |= running;
+        fell |= game
+            .view()
+            .events
+            .iter()
+            .any(|e| matches!(e, GameEvent::PlayerRespawn { .. }) && touched);
+        let jump = sim.player.pos.z < -45.6;
+        InputFrame {
+            move_axis: match touched {
+                true => Vec2::ZERO,
+                false => Vec2::new(0.25, 1.0),
+            },
+            held: match jump && !touched {
+                true => Buttons::DODGE | Buttons::JUMP,
+                false if !touched => Buttons::DODGE,
+                false => Buttons::empty(),
+            },
+            ..Default::default()
+        }
+    });
+    assert!(touched && fell);
+    assert!(!game.sim().director.has_learnt(Lesson::WallRun));
+    assert!(game.sim().director.hesitation(Lesson::WallRun) >= 3.0);
+}
+
+/// The escape gives no hints, until somebody has fallen three times in the same place.
+#[test]
+fn the_bridge_relents_after_three_falls() {
+    let mut game = game(HintMode::Adaptive);
+    game.debug_teleport(slm_level::CheckpointId::EscapeStart);
+    game.update(&InputFrame::default(), FRAME);
+    let (mut falls, mut early) = (0, 0);
+    let mut hint = None;
+    for i in 0..(90.0 / FRAME) as usize {
+        // Runs on and never jumps.
+        let input = InputFrame {
+            move_axis: Vec2::Y,
+            ..Default::default()
+        };
+        let view = game.update(&input, FRAME);
+        let back = |e: &&GameEvent| matches!(e, GameEvent::PlayerRespawn { .. });
+        falls += view.events.iter().filter(back).count();
+        if let Some(prompt) = view.hud.prompts.first() {
+            early += usize::from(falls < 3);
+            hint.get_or_insert((i, prompt.glyph));
+        }
+    }
+    assert_eq!(early, 0);
+    assert!(falls >= 3 && hint.is_some_and(|(_, g)| g == PromptGlyph::Press(Buttons::JUMP)));
+}
+
+/// The gate is the way out of a fight nobody has to win.
+#[test]
+fn the_gate_is_explained_under_fire() {
+    let mut game = game(HintMode::Adaptive);
+    game.debug_teleport(slm_level::CheckpointId::Camp);
+    game.debug_place(Vec3::new(0.0, 4.0, -178.0), 0.0);
+    game.debug_flags().immortal = true;
+    let mut fought = false;
+    let seen = glyphs(&mut game, 25.0, |game, _| {
+        fought |= game.sim().combat.fighting;
+        InputFrame::default()
+    });
+    assert!(
+        fought && when(&seen, Buttons::GRAPPLE).is_some(),
+        "{seen:?}"
+    );
 }

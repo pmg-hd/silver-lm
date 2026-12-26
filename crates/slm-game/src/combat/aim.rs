@@ -34,12 +34,9 @@ pub struct Foe {
 }
 
 impl Foe {
-    fn new(e: &Enemy, lock: Option<ActorId>) -> Option<Self> {
-        if !e.alive() || matches!(e.act, Act::Dormant | Act::Rising | Act::Seized) {
-            return None;
-        }
+    fn new(e: &Enemy, lock: Option<ActorId>) -> Self {
         let stance = e.stance();
-        Some(Self {
+        Self {
             id: e.id,
             kind: e.kind,
             feet: if e.kind == ActorKind::Drone {
@@ -58,7 +55,7 @@ impl Foe {
             unaware: e.unaware(),
             alert: e.alert,
             locked: lock == Some(e.id),
-        })
+        }
     }
 
     /// Distance between the skin of the enemy and the axis of a body at `from`, on the ground.
@@ -72,8 +69,22 @@ impl Foe {
     }
 }
 
+/// Everybody a cut or a bullet can be meant for.
 pub fn foes(enemies: &Enemies, lock: Option<ActorId>) -> Vec<Foe> {
-    enemies.iter().filter_map(|e| Foe::new(e, lock)).collect()
+    enemies
+        .iter()
+        .filter(|e| e.alive() && !matches!(e.act, Act::Dormant | Act::Rising | Act::Seized))
+        .map(|e| Foe::new(e, lock))
+        .collect()
+}
+
+/// Everybody the view can be locked on: a statue counts from the moment it stirs.
+pub fn lockable(enemies: &Enemies, lock: Option<ActorId>) -> Vec<Foe> {
+    enemies
+        .iter()
+        .filter(|e| e.alive() && !matches!(e.act, Act::Dormant))
+        .map(|e| Foe::new(e, lock))
+        .collect()
 }
 
 /// Most relevant enemy for a cut that starts at `feet`. The stick decides if it is tilted, then

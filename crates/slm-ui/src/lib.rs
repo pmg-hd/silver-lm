@@ -52,6 +52,8 @@ pub enum Screen {
 pub enum UiCommand {
     /// Start the prologue.
     NewGame,
+    /// Go on from the saved checkpoint.
+    Continue,
     Resume,
     RestartCheckpoint,
     BackToTitle,
@@ -64,6 +66,8 @@ pub enum UiCommand {
 pub struct UiUpdate<'a> {
     pub input: &'a InputFrame,
     pub pointer: Pointer,
+    /// Any key or button went down, even one without a use.
+    pub any_key: bool,
     pub device: InputDevice,
     pub settings: &'a mut Settings,
     pub hud: &'a HudModel,
@@ -175,6 +179,7 @@ impl Ui {
         });
         self.age = 0.0;
         self.confirm = None;
+        self.nav.enter_screen();
         let returning = matches!(old, Screen::Options | Screen::Credits) && screen == self.origin;
         match screen {
             Screen::Title => self.title.enter(),
@@ -189,6 +194,30 @@ impl Ui {
             }
             _ => {}
         }
+    }
+
+    /// Whether the title offers to continue a prologue left half way.
+    pub fn offer_continue(&mut self, available: bool) {
+        self.title.offer_continue(available);
+    }
+
+    /// Volumes are being adjusted: the mix should sound as it does during play.
+    pub fn adjusting_audio(&self) -> bool {
+        self.screen == Screen::Options && self.options.tab == options::Tab::Audio
+    }
+
+    /// Text printed on keys, by the name `slm_core::settings::binding` gives them. Names the
+    /// fonts cannot write keep that one.
+    pub fn set_key_names(&mut self, names: impl IntoIterator<Item = (&'static str, String)>) {
+        self.canvas.key_names = names
+            .into_iter()
+            .filter(|(_, name)| {
+                !name.trim().is_empty()
+                    && name
+                        .chars()
+                        .all(|c| self.canvas.fonts.resolve(Family::Strong, c).is_some())
+            })
+            .collect();
     }
 
     pub fn set_loading(&mut self, progress: f32) {
@@ -208,6 +237,7 @@ impl Ui {
         self.canvas.begin(ctx.size);
         let scale = self.canvas.scale;
         let mut intent = self.nav.read(ctx.input, ctx.pointer, ctx.device, scale, dt);
+        intent.any |= ctx.any_key;
         // The press that opened a screen must not act on it as well.
         if self.age == 0.0 {
             let Intent { cursor, .. } = intent;
@@ -312,6 +342,8 @@ impl Ui {
             },
             device: ctx.device,
             subtitles: ctx.settings.gameplay.subtitles,
+            subtitle_size: ctx.settings.gameplay.subtitle_size.factor(),
+            subtitle_background: ctx.settings.gameplay.subtitle_background,
             time: self.time,
             dt,
             logo_aspect: self.gpu.logo_aspect(),
@@ -379,6 +411,12 @@ impl Ui {
                     self.hud.reset();
                     Some(Screen::Playing)
                 }
+                Some(title::Choice::Continue) => {
+                    cx.sound(UiSound::StartGame);
+                    cx.out.push(UiCommand::Continue);
+                    self.hud.reset();
+                    Some(Screen::Playing)
+                }
                 Some(title::Choice::Options) => forward(&mut cx, Screen::Options),
                 Some(title::Choice::Credits) => forward(&mut cx, Screen::Credits),
                 Some(title::Choice::Quit) => {
@@ -404,9 +442,11 @@ impl Ui {
                     }
                     Some(pause::Choice::Restart) => {
                         cx.sound(UiSound::Accept);
-                        cx.out.push(UiCommand::RestartCheckpoint);
-                        self.hud.reset();
-                        Some(Screen::Playing)
+                        self.confirm = Some(Confirm::new(
+                            "confirm.restart",
+                            UiCommand::RestartCheckpoint,
+                        ));
+                        None
                     }
                     Some(pause::Choice::Options) => forward(&mut cx, Screen::Options),
                     Some(pause::Choice::Title) => {
@@ -427,7 +467,14 @@ impl Ui {
                         Some(Answer::Go(command)) => {
                             self.confirm = None;
                             cx.out.push(command);
-                            (command == UiCommand::BackToTitle).then_some(Screen::Title)
+                            match command {
+                                UiCommand::BackToTitle => Some(Screen::Title),
+                                UiCommand::RestartCheckpoint => {
+                                    self.hud.reset();
+                                    Some(Screen::Playing)
+                                }
+                                _ => None,
+                            }
                         }
                         Some(Answer::Pending) | None => None,
                     },
@@ -504,10 +551,10 @@ mod tests {
     #[test]
     fn every_key_in_the_code_exists_and_every_key_is_used() {
         let mut code = String::new();
-        sources(
-            &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
-            &mut code,
-        );
+        let here = Path::new(env!("CARGO_MANIFEST_DIR"));
+        sources(&here.join("src"), &mut code);
+        // The application words its own error messages.
+        sources(&here.join("../silver/src"), &mut code);
         let mut used: BTreeSet<String> = code
             .split('"')
             .filter(|s| {

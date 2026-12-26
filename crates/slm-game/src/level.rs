@@ -266,6 +266,13 @@ impl LevelState {
         }
     }
 
+    /// Gives every slab that still stands `more` seconds, for whoever keeps falling.
+    pub fn ease_bridge(&mut self, more: f32) {
+        for slab in &mut self.slabs {
+            slab.fuse += more;
+        }
+    }
+
     pub fn slab_is_firm(&self, index: u8) -> bool {
         self.slabs
             .iter()
@@ -456,6 +463,7 @@ impl LevelState {
                     target: Target::Point(i),
                     kind: HookKind::Level(point.kind),
                     position,
+                    near: Candidate::NEAR,
                 })
             })
     }
@@ -597,7 +605,11 @@ impl Slab {
                 )
             }
             SlabState::Falling { time, .. } => {
-                let roll = if self.index.is_multiple_of(2) { 0.32 } else { -0.27 };
+                let roll = if self.index.is_multiple_of(2) {
+                    0.32
+                } else {
+                    -0.27
+                };
                 (Vec3::ZERO, Vec3::new(0.21, 0.05, roll) * time * time)
             }
             _ => (Vec3::ZERO, Vec3::ZERO),

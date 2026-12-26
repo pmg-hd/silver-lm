@@ -52,22 +52,37 @@ fn draw_subtitle(cx: &mut HudCx<'_>, subtitle: Subtitle) {
     }
     let size = cx.canvas.size;
     let width = (size.x - 860.0).clamp(640.0, 1120.0);
-    let block = cx.canvas.layout(cx.text.get(subtitle.key), SUBTITLE, width);
-    let bottom = size.y - (super::bar_height(cx) + 32.0).max(86.0);
+    let scale = cx.canvas.scale;
+    let [words, speaker] = [SUBTITLE, SPEAKER].map(|s| legible(s, scale, cx.subtitle_size));
+    let block = cx.canvas.layout(cx.text.get(subtitle.key), words, width);
+    // Large text and its panel would reach the health bar, so they go above it.
+    let raised = cx.subtitle_size > 1.0 || cx.subtitle_background;
+    let floor = if raised { 134.0 } else { 86.0 };
+    let bottom = size.y - (super::bar_height(cx) + 32.0).max(floor);
     let top = bottom - block.height;
     let center = size.x * 0.5;
     let saved = cx.canvas.push(Vec2::ZERO, alpha);
-    let shade = Rect {
-        min: Vec2::new(center - block.width * 0.5 - 26.0, top - 30.0),
-        max: Vec2::new(center + block.width * 0.5 + 26.0, bottom + 4.0),
-    };
-    cx.canvas
-        .add(Shape::round(shade, 40.0).soft(46.0).fill(BLACK.fade(0.48)));
     let color = speaker_color(subtitle.speaker);
     let name = cx.text.get(subtitle.speaker.name_key());
-    let at = Vec2::new(center, top - 20.0);
+    if cx.subtitle_background {
+        let half = block.width.max(cx.canvas.measure(name, speaker)) * 0.5 + 26.0;
+        let panel = Rect {
+            min: Vec2::new(center - half, top - speaker.size * 1.65),
+            max: Vec2::new(center + half, bottom + 14.0),
+        };
+        cx.canvas
+            .add(Shape::round(panel, 14.0).fill(BLACK.fade(0.86)));
+    } else {
+        let shade = Rect {
+            min: Vec2::new(center - block.width * 0.5 - 26.0, top - 30.0),
+            max: Vec2::new(center + block.width * 0.5 + 26.0, bottom + 4.0),
+        };
+        cx.canvas
+            .add(Shape::round(shade, 40.0).soft(46.0).fill(BLACK.fade(0.48)));
+    }
+    let at = Vec2::new(center, top - speaker.size * 0.83);
     cx.canvas
-        .text(name, SPEAKER, at, Align::Center, Ink::from(color).halo(1.0));
+        .text(name, speaker, at, Align::Center, Ink::from(color).halo(1.0));
     // Echoes are memories: their words keep a trace of their colour.
     let ink = if subtitle.speaker == Speaker::Echo {
         PEARL.mix(LAVENDER, 0.35)

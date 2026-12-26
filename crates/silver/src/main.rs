@@ -3,13 +3,17 @@
 // Release builds on Windows do not open a console next to the game window.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod access_keys;
 mod audio;
+mod failure;
 mod fx;
 mod headless;
 mod input;
 mod preferences;
 mod stage;
 mod window;
+
+use std::process::ExitCode;
 
 use anyhow::{Context, Result, bail};
 use slm_core::i18n::Language;
@@ -38,12 +42,16 @@ Headless options:
   --seed <N>                 Bot seed
 ";
 
-fn main() -> Result<()> {
-    env_logger::Builder::from_env(
-        env_logger::Env::default().default_filter_or("info,wgpu_core=warn,wgpu_hal=error,naga=warn"),
-    )
-    .init();
+fn start_log(file: Option<Box<dyn std::io::Write + Send>>) {
+    let filter = env_logger::Env::default().default_filter_or("info,wgpu_core=warn,wgpu_hal=error,naga=warn");
+    let mut builder = env_logger::Builder::from_env(filter);
+    if let Some(file) = file {
+        builder.target(env_logger::Target::Pipe(file));
+    }
+    builder.init();
+}
 
+fn main() -> Result<ExitCode> {
     let mut args = std::env::args().skip(1);
     let mut language = None;
     let mut preset = None;
@@ -54,7 +62,7 @@ fn main() -> Result<()> {
         match arg.as_str() {
             "--help" | "-h" => {
                 print!("{HELP}");
-                return Ok(());
+                return Ok(ExitCode::SUCCESS);
             }
             "--lang" => language = Some(Language::from_locale(&value()?)),
             "--preset" => {
@@ -85,6 +93,7 @@ fn main() -> Result<()> {
         }
     }
 
+    start_log(if headless { None } else { failure::log_file() });
     // Captures must not depend on whatever the user configured on this machine.
     let mut settings = if headless { Settings::default() } else { preferences::load() };
     if let Some(language) = language {
@@ -93,5 +102,16 @@ fn main() -> Result<()> {
     if let Some(preset) = preset {
         settings.graphics = GraphicsSettings { fullscreen: settings.graphics.fullscreen, ..GraphicsSettings::preset(preset) };
     }
-    if headless { headless::run(settings, &options) } else { window::run(settings) }
+    if headless {
+        headless::run(settings, &options)?;
+        return Ok(ExitCode::SUCCESS);
+    }
+    failure::watch_panics(settings.language);
+    Ok(match window::run(settings) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            failure::report(&error, settings.language);
+            ExitCode::FAILURE
+        }
+    })
 }

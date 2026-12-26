@@ -39,6 +39,13 @@ others through plain data defined in `slm-core`.
 * Third-party assets are only accepted when compatible with MIT and are listed in
   `ASSETS_LICENSE.md`.
 
+## Files written for the player
+
+`silver::preferences` owns one folder per user (`SLM_CONFIG_DIR` overrides it): `settings.ron`,
+`progress.txt` with the last checkpoint, and `silver.log` of the last run. A value that cannot be
+read costs only itself, and the original stays as `settings.ron.bad`. Errors that end the game are
+shown in a message box, worded in the locale files compiled into the program (`silver::failure`).
+
 ## Frame
 
 1. SDL3 events become one `InputFrame` (and a `Pointer` for menus).

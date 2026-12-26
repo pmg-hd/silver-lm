@@ -10,16 +10,18 @@ use std::f32::consts::{FRAC_PI_2, PI};
 /// notice, decide and press with the perfect window still open.
 pub const PARRY_LEAD: f32 = 0.42;
 /// Raising the guard this long before contact is a perfect parry. Scaled by the timing assist.
-pub const PARRY_WINDOW: f32 = 0.16;
+pub const PARRY_WINDOW: f32 = 0.22;
 /// A second tap within this time of lowering the guard only blocks: mashing is not reading.
 pub const PARRY_REST: f32 = 0.16;
-/// A tap keeps the guard up at least this long.
-pub const GUARD_MIN: f32 = 0.30;
+/// A tap keeps the guard up at least this long: answering the very glint is always a block.
+pub const GUARD_MIN: f32 = 0.45;
 /// After a perfect parry everything else arriving within this time is deflected too (bursts).
 pub const DEFLECT_GRACE: f32 = 0.38;
 pub const DEFLECT_TIME: f32 = 0.42;
 /// Damage that goes through a late block.
 pub const BLOCK_LEAK: f32 = 0.2;
+/// Share of the stagger of a perfect parry that a late block is worth.
+pub const BLOCK_STAGGER: f32 = 0.4;
 /// Time to answer a perfect parry with the strongest cut.
 pub const RIPOSTE_TIME: f32 = 0.9;
 pub const RIPOSTE_BONUS: f32 = 1.8;
@@ -48,6 +50,8 @@ pub const VIAL_HEALTH: f32 = 0.55;
 pub const DRINK_TIME: f32 = 1.1;
 /// Moment of [`DRINK_TIME`] at which the vial works. Interrupted earlier, it is not spent.
 pub const DRINK_WORKS: f32 = 0.55;
+/// A press of the vial waits this long for the end of a cut or a dodge.
+pub const HEAL_BUFFER: f32 = 0.6;
 
 // --- Silver's sword -----------------------------------------------------------------------------
 
@@ -216,12 +220,13 @@ pub const GUARDIAN_WALK: f32 = 1.9;
 pub const GUARDIAN_BULLETS: f32 = 0.45;
 /// Seconds it watches her between attacks, `[min, max]`.
 pub const GUARDIAN_PATIENCE: [f32; 2] = [0.9, 1.6];
-/// Slow overhead chop, wide slash, leaping slam.
+/// Slow overhead chop, wide slash, and a leaping slam that cannot be parried: here, against one
+/// slow opponent, is where the red glint is met for the first time.
 #[rustfmt::skip]
 pub const GUARDIAN_SWINGS: [Swing; 3] = [
     Swing { contact: 1.15, recovery: 1.15, damage: 0.22, half_arc: 0.6, ..SWING },
     Swing { variant: 1, contact: 0.95, recovery: 1.0, damage: 0.19, half_arc: 1.5, ..SWING },
-    Swing { variant: 2, contact: 1.2, recovery: 1.35, damage: 0.28, reach: 3.2, half_arc: 1.0, lunge: 5.0, knocks: true, ..SWING },
+    Swing { variant: 2, contact: 1.2, recovery: 1.35, damage: 0.2, reach: 3.2, half_arc: 1.0, lunge: 5.0, unblockable: true, knocks: true, ..SWING },
 ];
 
 pub const WARDEN_HEALTH: f32 = 2200.0;
@@ -268,6 +273,10 @@ pub const TROOPER_HEALTH: f32 = 62.0;
 pub const TROOPER_WALK: f32 = 1.4;
 pub const TROOPER_RUN: f32 = 4.2;
 pub const TROOPER_STAGGER_TIME: f32 = 2.2;
+/// Pulled in by the beam: off balance for a moment, half way to a broken guard. The rest is work
+/// for the sword.
+pub const TROOPER_DRAGGED: f32 = 0.8;
+pub const TROOPER_DRAGGED_STAGGER: f32 = 0.5;
 /// Rifle up, barrel glowing, before the first round.
 pub const TROOPER_WINDUP: f32 = 0.75;
 pub const TROOPER_BURST: u8 = 3;
@@ -307,6 +316,8 @@ pub const SIGHT_HALF_ANGLE: f32 = 0.95;
 /// Out of the corner of the eye, only when close.
 pub const PERIPHERAL_HALF_ANGLE: f32 = FRAC_PI_2 * 1.15;
 pub const PERIPHERAL_RANGE: f32 = 6.0;
+/// The same for a patrol the story keeps out of somebody else's fight.
+pub const DISTRACTED_SIGHT: f32 = 4.0;
 /// Seconds of plain sight to be recognised right in front and at the limit of sight.
 pub const SEEN_NEAR: f32 = 0.4;
 pub const SEEN_FAR: f32 = 3.2;

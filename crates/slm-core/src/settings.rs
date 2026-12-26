@@ -176,11 +176,35 @@ pub enum HintMode {
     Off,
 }
 
+/// Size of the text read while playing.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SubtitleSize {
+    #[default]
+    Normal,
+    Large,
+    ExtraLarge,
+}
+
+impl SubtitleSize {
+    pub const ALL: [SubtitleSize; 3] = [SubtitleSize::Normal, SubtitleSize::Large, SubtitleSize::ExtraLarge];
+
+    pub fn factor(self) -> f32 {
+        match self {
+            SubtitleSize::Normal => 1.0,
+            SubtitleSize::Large => 1.3,
+            SubtitleSize::ExtraLarge => 1.6,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct GameplaySettings {
     pub hints: HintMode,
     pub subtitles: bool,
+    pub subtitle_size: SubtitleSize,
+    /// A dark panel behind the subtitles.
+    pub subtitle_background: bool,
     /// Multiplies the parry and perfect dodge windows, 1.0..=2.0 (accessibility).
     pub timing_assist: f32,
     pub camera_shake: f32,
@@ -188,7 +212,14 @@ pub struct GameplaySettings {
 
 impl Default for GameplaySettings {
     fn default() -> Self {
-        Self { hints: HintMode::Adaptive, subtitles: true, timing_assist: 1.0, camera_shake: 1.0 }
+        Self {
+            hints: HintMode::Adaptive,
+            subtitles: true,
+            subtitle_size: SubtitleSize::Normal,
+            subtitle_background: false,
+            timing_assist: 1.0,
+            camera_shake: 1.0,
+        }
     }
 }
 
