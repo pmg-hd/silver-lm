@@ -22,8 +22,9 @@ LOW_R = curve([0, 40, 60, 90, 130, 180], [0.0950, 0.0820, 0.0700, 0.0640, 0.0620
 
 
 def neckline(th_deg):
-    """Line the skin is cut against: low enough inside the cups to stay out of sight when seen from above."""
-    return curve(NECK_ANG, NECK_Y)(np.abs(th_deg)) - 0.016
+    """Line the skin is cut against: closed behind the diamond and low enough inside the cups that nobody looks into them."""
+    a = np.abs(th_deg)
+    return curve(NECK_ANG, NECK_Y)(a) - lerp(0.075, 0.026, smoothstep(18, 50, a))
 
 
 def build(ctx):
@@ -105,42 +106,79 @@ def _arcs(*pts, sag=0.0, n=6):
     return out
 
 
+# Standoff of the armour over the spine: the profile draws a straight, deeper back than the body has.
+SPINE_OFF = curve([1.140, 1.170, 1.200, 1.240, 1.265, 1.290, 1.320, 1.360, 1.400], [0.0125, 0.0150, 0.0205, 0.0285, 0.0310, 0.0260, 0.0195, 0.0160, 0.0140])
+# Lower border of the arm hole around the torso (degrees from the front, height), measured on the profile.
+ARMHOLE = [(62.8, 1.3050), (64.6, 1.2960), (66, 1.2820), (67.2, 1.2700), (69.2, 1.2600), (72.5, 1.2500), (78, 1.2400), (84, 1.2345), (91, 1.2315), (99, 1.2325), (107, 1.2370), (115, 1.2440)]
+
+
+def _vest_off(a, y):
+    """Standoff of the vest at an angle from the front (degrees) and a height."""
+    front = 0.0055 + 0.0055 * smoothstep(1.225, 1.265, y)
+    return lerp(front, SPINE_OFF(y), smoothstep(98, 150, a))
+
+
+def _follow_chest(p):
+    """The upper part of the vest is one piece with the cups, the hem gives a little at the waist."""
+    k = 0.55 + 0.45 * smoothstep(1.185, 1.235, p.v[:, 1])
+    return p.blend({"spine_03": k, "spine_02": 1 - k})
+
+
 def _band(ctx, W, T):
     out = []
     # u = 0 at the back, 0.5 at the front.
     ang = lambda u: (np.asarray(u) - 0.5) * 2 * np.pi
-    # Pointed lower edge: one tip below each cup, one at the side and one at the back.
-    pts = _arcs((0, 1.1660, 0.0), (14, 1.1725, 0.004), (31, 1.1430, 0.0055), (62, 1.1690, 0.0035), (102, 1.1570, 0.0035), (150, 1.1625, 0.003), (180, 1.1500))
-    lo = poly(*pts)
-    bot = lambda u: W.t_at(lo(np.degrees(np.abs(ang(u)))), ang(u))
-    # The upper edge climbs behind the cup and leaves the arm hole free.
-    top_y = key((0, 1.206), (40, 1.206), (56, 1.212), (63, 1.255), (67, 1.262), (71, 1.251), (79, 1.236), (90, 1.227), (103, 1.228), (120, 1.232), (180, 1.232))
-    top = lambda u: W.t_at(top_y(np.degrees(np.abs(ang(u)))), ang(u))
-    half = np.r_[0, 7, 14, 17, 21, 25, 28, 31, 35, 41, 48, 56, 62, 67, 72, 80, 90, 102, 114, 130, 150, 165, 180] / 360.0
+    deg = lambda u: np.degrees(np.abs(ang(u)))
+    # Pointed lower edge: one tip below each cup, one under the arm and one at the back.
+    lo = poly(*_arcs((0, 1.1660, 0.0), (14, 1.1725, 0.004), (31, 1.1430, 0.0040), (57, 1.1690, 0.0025), (81, 1.1580, 0.0040), (118, 1.1650, 0.0030), (150, 1.1620, 0.0020), (180, 1.1500)))
+    # The upper edge climbs behind the cup and runs around the arm hole down to the back plate.
+    top_y = key((0, 1.206), (40, 1.206), (54, 1.214), (56, 1.262), (57.5, 1.300), (59.5, 1.3050), *ARMHOLE, (122, 1.2440), (140, 1.2360), (180, 1.2340))
+    half = np.r_[0, 7, 14, 17, 22, 28, 31, 35, 43, 50, 54, 57, 59.5, 62.8, 65, 67.5, 70.5, 75, 81, 88, 96, 105, 114, 125, 138, 152, 166, 180] / 360.0
     us = np.r_[0.5 - half[::-1], 0.5 + half[1:]]
-    off = lambda u, v: 0.0055 + 0.0035 * smoothstep(0.30, 0.0, v)
-    band = Plate(W, top, bot, off=off, us=us, vs=[0, 0.06, 0.28, 0.6, 1.0])
+
+    def f(u, v):
+        """The lower half of the rows runs parallel to the hem, only the upper half follows the arm hole."""
+        a, y0 = deg(u), lo(deg(u))
+        mid = np.minimum(0.036, 0.6 * (top_y(a) - y0))
+        y = y0 + np.where(v < 0.5, mid * v * 2, mid + (top_y(a) - y0 - mid) * (v * 2 - 1))
+        o = _vest_off(a, y) + 0.0035 * smoothstep(0.026, 0.0, y - y0) * smoothstep(150, 98, a)
+        return W(W.t_at(y, ang(u)), ang(u), o)
+
+    band = Surf(f, us=us, vs=[0, 0.07, 0.27, 0.5, 0.74, 1.0], closed=True)
 
     def paint(c):
         k = Ink(c, band)
-        k.rim("bot", 0.0026, line=0.0010)
-        e = k.edge("top", 400)
+        at = lambda a, y: k.level(np.asarray(a) / 360 + 0.5, y)
+        k.rim("bot", 0.0034, line=0.0010)
+        e = k.edge("top", 700)
         a = np.degrees(np.arctan2(np.abs(e[:, 0]), e[:, 2]))
+        hole = (a > 61.5) & (a < 124)
+
+        def rib(q, w=0.0030):
+            """Raised silver line between two contours."""
+            k.stroke(q, w + 0.0018, "dark", 0.0, smooth=False)
+            k.stroke(q, w, "silver_edge", 0.0005, smooth=False)
+            for n in ("dark", "ink"):
+                d, _ = k.dist(resample(q, 400))
+                c.layer(n)[...] *= 1 - np.clip((w / 2 - d) * c.ppm + 0.5, 0, 1)
+
         for s in (1, -1):
-            k.rim([e[(a > 60) & (a < 116) & (e[:, 0] * s > 0)]], 0.0026, line=0.0010)
+            # Belt that follows the hem, with its little seams.
+            q = np.linspace(36, 178, 90)
+            rise = lambda a: np.interp(a, [36, 57, 81, 104, 180], [0.0350, 0.0270, 0.0265, 0.0215, 0.0215])
+            rib(at(q * s, lo(q) + rise(q)), 0.0022)
+            for t in (57, 104, 128, 152):
+                y = np.linspace(float(lo(t)) + 0.0045, float(lo(t) + rise(t)) - 0.0015, 8)
+                k.ink(at(np.full(8, t * s), y), 0.0010, (0, 0), smooth=False)
             S = np.array([s, 1.0])
             for d in (0.0, 0.0050):
                 k.ink(np.array([(0.0790 - d, 1.1900), (0.0715 - d, 1.1760), (0.0655 - d * 0.4, 1.1560)]) * S, 0.0009)
-            # Side and back panels.
-            for a in (62, 102, 150):
-                th = np.full(8, D(a * s))
-                y = np.linspace(float(lo(a)), float(top_y(a)), 8)
-                k.ink(W(W.t_at(y, th), th, 0.008), 0.0011, (0, 0))
-            th = D(s * np.linspace(66, 178, 60))
-            k.ink(W(W.t_at(lo(np.degrees(np.abs(th))) + 0.0195, th), th, 0.008), 0.0009, (0, 0), smooth=False)
+            # Seam from the arm hole to the tip of the hem.
+            y = np.linspace(1.1590, 1.2290, 24)
+            rib(at(s * np.interp(y, [1.158, 1.230], [81, 90]), y), 0.0034)
+            k.rim([e[hole & (e[:, 0] * s > 0)]], 0.0046, line=0.0011)
 
-    w = {"spine_03": 0.55, "spine_02": 0.45}
-    out.append(closed_solid(band, 0.004, ctx.armor.rect("corset", *band.size(), paint)).blend(w))
+    out.append(_follow_chest(closed_solid(band, 0.004, ctx.armor.rect("corset", *band.size(), paint))))
 
     # Pointed centre plate over it, below the diamond.
     ends = poly((0, 1.1400), (14.5, 1.1690))
@@ -156,27 +194,41 @@ def _band(ctx, W, T):
             S = np.array([s, 1.0])
             k.gold(np.vstack([catmull([(0.010, 1.1585), (0.0185, 1.1690), (0.0165, 1.1800)], 16), spiral_on(0.0190, 1.1805, 0.0026, 180, 1.0, -1)]) * S, 0.0011, smooth=False)
 
-    out.append(vee.solid(0.003, ctx.armor.rect("corset_mid", *vee.size(), paint_vee), angle=100, back=False).blend(w))
+    out.append(_follow_chest(vee.solid(0.003, ctx.armor.rect("corset_mid", *vee.size(), paint_vee), angle=100, back=False)))
+    out.append(_back_plate(ctx, W))
+    ctx.model.add(*out)
 
-    # Back plate from the band to the gorget, bounded by the arm holes.
-    lf = key((0, 103), (0.3, 111), (0.65, 116), (1, 121))
-    back_top = key((0, 1.346), (0.25, 1.376), (0.5, 1.394), (0.75, 1.376), (1, 1.346))
 
-    def paint_back(c):
+def _back_plate(ctx, W):
+    """Lies over the band, bounded by the arm holes, and ends in a gold edge."""
+    lf = key((0, 114), (0.3, 114.5), (0.65, 117), (1, 121))
+    side = lambda v: lf(np.asarray(v, float))
+    # Heights over the angle, measured from the spine.
+    low = key((0, 1.2010), (28, 1.2060), (48, 1.2130), (60, 1.2280), (66, 1.2400))
+    high = key((0, 1.394), (16, 1.389), (32, 1.374), (59, 1.346), (66, 1.342))
+
+    def f(u, v):
+        a = 180 + (180 - side(v)) * (2 * u - 1)
+        q = np.abs(a - 180)
+        y = low(q) + (high(q) - low(q)) * v
+        o = _vest_off(180 - q, y) + 0.0045 + 0.0020 * np.clip(1 - q / 14, 0, 1)
+        return W(W.t_at(y, D(a)), D(a), o)
+
+    bp = Surf(f, us=rows(18, 0.02, 0.02), vs=[0, 0.03, 0.14, 0.27, 0.40, 0.54, 0.68, 0.84, 1.0])
+
+    def paint(c):
         k = Ink(c, bp)
-        k.rim("left right", 0.0026, line=0.0007)
+        k.rim("left right bot", 0.0034, line=0.0009)
         B = (0, 0, -1)
-        k.ink([(0, 1.22), (0, 1.40)], 0.0009, (0, 0), face=B, smooth=False)
+        k.ink([(0, 1.212), (0, 1.392)], 0.0009, (0, 0), face=B, smooth=False)
         for s in (1, -1):
             S = np.array([s, 1.0])
-            k.gold(np.array([(0.004, 1.250), (0.020, 1.285), (0.016, 1.330), (0.040, 1.372)]) * S, 0.0017, (0.2, 0.2), face=B)
-            k.gold(np.vstack([catmull([(0.017, 1.300), (0.034, 1.302), (0.046, 1.318)], 16), spiral_on(0.0385, 1.3215, 0.0082, -25, 1.25, 1)]) * S, 0.0015, face=B, smooth=False)
-            k.gold(np.vstack([catmull([(0.013, 1.268), (0.034, 1.262), (0.050, 1.274)], 16), spiral_on(0.0445, 1.2795, 0.0072, -45, 1.2, 1)]) * S, 0.0014, face=B, smooth=False)
+            # Edge of the upper plate, from the arm hole down to the spine.
+            k.gold(np.array([(0.0020, 1.2560), (0.0200, 1.2640), (0.0420, 1.2720), (0.0640, 1.2830), (0.0960, 1.3030)]) * S, 0.0024, (0.1, 0.0), face=B)
+            k.gold(np.array([(0.004, 1.275), (0.020, 1.300), (0.016, 1.340), (0.036, 1.372)]) * S, 0.0015, (0.2, 0.2), face=B)
+            k.gold(np.vstack([catmull([(0.018, 1.310), (0.034, 1.312), (0.046, 1.326)], 16), spiral_on(0.0385, 1.3295, 0.0082, -25, 1.25, 1)]) * S, 0.0013, face=B, smooth=False)
 
-    bp = Plate(W, lambda u: T(back_top(u)), lambda u: T(np.full_like(np.asarray(u, float), 1.215)), lambda v: D(lf(v)), lambda v: D(360 - lf(v)),
-               lambda u, v: 0.0090 + 0.0045 * v + 0.0025 * np.clip(1 - np.abs(2 * u - 1) * 3, 0, 1), us=rows(18, 0.02, 0.02), nv=8)
-    out.append(bp.solid(0.004, ctx.armor.rect("backplate", *bp.size(), paint_back), angle=100, back=False).rigid("spine_03"))
-    ctx.model.add(*out)
+    return bp.solid(0.004, ctx.armor.rect("backplate", *bp.size(), paint), angle=100, back=False).rigid("spine_03")
 
 
 # Contours of the wing over the left cup, root to tip: (x, y) of the front sheet, or (degrees, y, True) for the
@@ -215,6 +267,8 @@ def _cups(ctx, W, T):
 
     cup = Plate(W, lambda u: W.t_at(top_y(deg(u)), D(deg(u))), lambda u: W.t_at(low(deg(u)), D(deg(u))), D(a0), D(a1), lambda u, v: dome(deg(u), v), us=rows(16, 0.02, 0.02), vs=rows(8, 0.04, 0.03))
     out.append(cup.solid(0.0042, ctx.armor.rect("cup", *cup.size(), paint), angle=100, back=False))
+    # The gold edge frames the cleft; a contour there would lie on the skin as dark scraps.
+    out[-1].outline = np.ones(len(out[-1].v)) * smoothstep(0.030, 0.055, np.abs(out[-1].v[:, 0]))
 
     def surf(a, y, off):
         """Point on the bowl at an angle and height."""
@@ -258,7 +312,7 @@ def _cups(ctx, W, T):
                 paint(k)
 
         size = pl.size()
-        out.append(pl.solid(thick, ctx.armor.rect(name, max(size[0], 0.02), max(size[1], 0.008), draw, 1.2), angle=100, back=False, outline=0.6))
+        out.append(pl.solid(thick, ctx.armor.rect(name, max(size[0], 0.02), max(size[1], 0.008), draw, 1.2), angle=100, back=name in "defgh", outline=0.6))
         return pl
 
     for name, lift, lower, upper in FEATHERS:
@@ -366,6 +420,33 @@ def _paint_mail(c):
         np.maximum(m, ring * 0.45, out=m)
 
 
+def _neck_radius(axis_z):
+    """Radius of the neck skin around the axis of the collar, as a function of angle (degrees from the front) and height."""
+    from .head import _neck
+    v = _neck()[0].v
+    ys = np.unique(np.round(v[:, 1], 5))
+    grid = np.linspace(0, 180, 37)
+    table = []
+    for y in ys:
+        q = v[np.abs(v[:, 1] - y) < 1e-4]
+        x, z = q[:, 0], q[:, 2] - axis_z(np.clip(y, 1.33, 1.455))
+        a = np.degrees(np.arctan2(x, z))
+        i = np.argsort(a)
+        table.append(np.interp(grid, a[i], np.hypot(x, z)[i], period=360))
+    table = np.array(table)
+
+    def f(a, y):
+        a, y = np.broadcast_arrays(np.asarray(a, float), np.asarray(y, float))
+        j = np.clip(np.searchsorted(ys, y) - 1, 0, len(ys) - 2)
+        k = np.clip((y - ys[j]) / (ys[j + 1] - ys[j]), 0, 1)
+        i = np.clip(a / 5.0, 0, 35.999)
+        i0 = i.astype(int)
+        row = lambda m: table[m, i0] * (1 - (i - i0)) + table[m, i0 + 1] * (i - i0)
+        return row(j) * (1 - k) + row(j + 1) * k
+
+    return f
+
+
 def _gorget(ctx, T):
     """Standing collar with a V notch that spreads into pointed plates lying over the mail."""
     W = ctx.torso
@@ -377,6 +458,8 @@ def _gorget(ctx, T):
     under_y = poly((0, 1.3480), (8, 1.3440), (15.5, 1.3530), (16.5, 1.3610), (28, 1.3670), (37, 1.3720), (41, 1.3790))
     rim_r = curve([0, 14, 45, 90, 135, 180], [0.0500, 0.0490, 0.0440, 0.0418, 0.0405, 0.0395])
     waist_r = curve([0, 14, 45, 90, 135, 180], [0.0500, 0.0500, 0.0445, 0.0402, 0.0395, 0.0390])
+
+    nape = _neck_radius(axis_z)
 
     def clear(th, y, gap):
         """Radius of the chest and shoulders under the plate."""
@@ -410,6 +493,7 @@ def _gorget(ctx, T):
                 e = np.pad(r, 1, mode="edge")
                 b = (e[:-2, 1:-1] + e[2:, 1:-1] + e[1:-1, :-2] + e[1:-1, 2:] + 2 * r) / 6
                 r = lerp(r, b, smoothstep(yw, yw - 0.010, y))
+            r = np.maximum(r, lerp(0, nape(a, y) + 0.0068, smoothstep(75, 115, a) * smoothstep(1.374, 1.386, y)))
             r = r + push
             t = D(th)
             return np.stack([r * np.sin(t), y, axis_z(y) + r * np.cos(t)], -1)
@@ -435,8 +519,11 @@ def _gorget(ctx, T):
             k.gold(np.array([(0.0200, 1.3745), (0.0300, 1.3785), (0.0405, 1.3835)]) * S, 0.0009, (0.4, 0.4))
 
     def weigh(p):
-        k = 0.55 * smoothstep(1.385, 1.430, p.v[:, 1])
-        return p.blend({"neck_01": k, "spine_03": 1 - k})
+        # The back of the collar gives way with the neck, the front stays with the chest plates.
+        a = np.degrees(np.arctan2(np.abs(p.v[:, 0]), p.v[:, 2] + 0.024))
+        k = lerp(0.55, 0.85, smoothstep(80, 140, a)) * smoothstep(1.385, lerp(1.430, 1.415, smoothstep(80, 140, a)), p.v[:, 1])
+        h = 0.6 * smoothstep(80, 140, a) * smoothstep(1.405, 1.470, p.v[:, 1])
+        return p.blend({"Head": h * k, "neck_01": k * (1 - h), "spine_03": 1 - k})
 
     # The skin under the collar moves with neck and shoulders: it is sunk so that it never comes through the plate.
     for p in ctx.model.parts:

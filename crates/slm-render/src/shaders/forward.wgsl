@@ -181,6 +181,8 @@ struct CelStyle {
     softness: f32,
     // Half-lambert value where shadow starts.
     edge: f32,
+    // How much of the colour of the sky the shade takes; the rest is neutral light.
+    sky_color: f32,
 }
 
 fn cel_light(albedo: vec3f, n: vec3f, facing: f32, shadow: f32, occlusion: f32, style: CelStyle) -> vec3f {
@@ -191,7 +193,8 @@ fn cel_light(albedo: vec3f, n: vec3f, facing: f32, shadow: f32, occlusion: f32, 
     let bright = frame.sun_color.rgb * 0.52 + sky * 0.62;
     // The shade keeps some form: brighter towards the sky, darker underneath.
     let skylight = 0.90 + 0.26 * n.y;
-    let dark = sky * style.shadow_tint * mix(0.78, 1.0, occlusion) * skylight;
+    let shade_sky = mix(vec3f(dot(sky, vec3f(0.2126, 0.7152, 0.0722))), sky, style.sky_color);
+    let dark = shade_sky * style.shadow_tint * mix(0.78, 1.0, occlusion) * skylight;
     // Only the soft form transition gets the coloured band, a cast shadow edge gets less.
     let band = 4.0 * lit * (1.0 - lit) * mix(0.35, 1.0, step(form, cast_shadow));
     var c = albedo * mix(dark, bright, lit);
@@ -227,10 +230,10 @@ fn shade_cel(in: ForwardOut, s: Surface, px: Pixel) -> vec3f {
     let occlusion = s.occlusion * screen_occlusion(in.position.xy);
 
 #ifdef SHADE_SKIN
-    style = CelStyle(vec3f(1.62, 1.12, 1.02), vec3f(1.16, 0.88, 0.84), 0.055, 0.49);
+    style = CelStyle(vec3f(1.62, 1.12, 1.02), vec3f(1.16, 0.88, 0.84), 0.055, 0.49, 1.0);
 #endif
 #ifdef SHADE_FACE
-    style = CelStyle(vec3f(1.62, 1.14, 1.04), vec3f(1.14, 0.90, 0.87), 0.045, 0.47);
+    style = CelStyle(vec3f(1.62, 1.14, 1.04), vec3f(1.14, 0.90, 0.87), 0.045, 0.47, 1.0);
     let instance = instances[in.instance];
     let head_forward = instance.face_forward.xyz;
     // A sphere around the head replaces the real normals: nose, lips and cheeks stay clean and
@@ -243,16 +246,15 @@ fn shade_cel(in: ForwardOut, s: Surface, px: Pixel) -> vec3f {
     // Large occluders still darken the face, but its own relief and fringe barely do.
     let open_point = in.world + head_forward * 0.09 + l * 0.05;
     shadow = max(shadow * 0.55, sun_shadow(open_point, head_forward, in.position.xy));
-    shadow = max(shadow, 0.0);
     n = normalize(mix(n, face_n, 0.75));
     rim_strength = 0.22;
 #endif
 #ifdef SHADE_CLOTH
-    style = CelStyle(vec3f(0.90, 0.92, 1.02), vec3f(0.94, 0.96, 1.10), 0.050, 0.50);
+    style = CelStyle(vec3f(1.14, 1.16, 1.22), vec3f(0.94, 0.97, 1.06), 0.050, 0.50, 0.45);
     albedo *= mix(1.0, 0.55, wet);
 #endif
 #ifdef SHADE_HAIR
-    style = CelStyle(vec3f(1.14, 1.10, 1.26), vec3f(1.02, 0.94, 1.08), 0.085, 0.46);
+    style = CelStyle(vec3f(1.24, 1.20, 1.38), vec3f(1.00, 0.96, 1.05), 0.085, 0.46, 0.30);
     albedo *= mix(1.0, 0.72, wet);
     rim_strength = 0.75;
 #endif
@@ -364,6 +366,17 @@ fn shade_metal(in: ForwardOut, s_in: Surface, px: Pixel) -> vec3f {
     if px.wet.drops > 0.0 {
         c += wet_gloss(n, px, shadow, 0.08) * 3.0 * px.wet.drops;
     }
+    // Drawn light: a hard edged shade on the side away from the sun, and a crisp highlight.
+    let half_lambert = dot(n, l) * 0.5 + 0.5;
+    let form = min(smoothstep(0.50, 0.58, half_lambert), smoothstep(0.20, 0.70, shadow));
+    let core = smoothstep(0.34, 0.24, half_lambert);
+    let grey = vec3f(luminance(c));
+    let shade = mix(c, grey, 0.35) * vec3f(0.60, 0.63, 0.76) * mix(1.0, 0.80, core);
+    // Painted steel never goes black: the shade keeps a floor of light from the sky.
+    let sky_floor = s.albedo * mix(vec3f(luminance(ambient_flat())), ambient_flat(), 0.45) * mix(0.62, 0.88, n.y * 0.5 + 0.5) * mix(0.6, 1.0, occlusion);
+    c = mix(max(shade, sky_floor * mix(0.86, 1.0, 1.0 - core)), c * 0.86, form);
+    let glint = pow(saturate1(dot(n, normalize(l + px.view))), 46.0);
+    c += f0 * frame.sun_color.rgb * smoothstep(0.42, 0.58, glint) * form * 0.55;
     let edge_light = silhouette_rim(in, n) * smoothstep(0.55, 0.20, ndv);
     c += edge_light * mix(frame.sky_horizon.rgb, frame.sun_color.rgb, 0.4) * f0 * 0.55;
     return c + s.emissive * px.fx.w;
@@ -522,7 +535,7 @@ fn fs_forward(in: ForwardOut, @builtin(front_facing) front: bool) -> @location(0
 #else
 #ifdef OUTLINE
     // A darker, more saturated version of the surface instead of pure black.
-    let deep = s.albedo * s.albedo * vec3f(0.20, 0.13, 0.17) + vec3f(0.010, 0.008, 0.016);
+    let deep = s.albedo * s.albedo * vec3f(0.060, 0.045, 0.060) + vec3f(0.006, 0.005, 0.010);
     return vec4f(finish(in, deep * (ambient_flat() + 0.35), px), 1.0);
 #else
     var c = vec3f(0.0);

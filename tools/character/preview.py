@@ -211,8 +211,8 @@ def design_pose(arm):
     rz, ry = Vector((0, 0, 1)), Vector((0, 1, 0))
     for side, k in (("l", 1), ("r", -1)):
         for bone, ax, ang in ((f"clavicle_{side}", rz, -k * s(4)), (f"upperarm_{side}", rz, -k * s(64)),
-                              (f"lowerarm_{side}", ry, -k * s(10)), (f"thigh_{side}", rz, k * s(3.2)),
-                              (f"foot_{side}", rz, -k * s(3.2))):
+                              (f"lowerarm_{side}", ry, -k * s(10)), (f"thigh_{side}", rz, k * s(4.5)),
+                              (f"foot_{side}", rz, -k * s(4.5))):
             pb = arm.pose.bones.get(bone)
             if not pb:
                 continue

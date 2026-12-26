@@ -39,14 +39,18 @@ def _surface(th, y):
     return np.stack([RX * r * np.sin(a), y - HC[1], rz * r * np.cos(a)], -1) + HC
 
 
+# How much the volume draws in towards the nape, by the drop below the widest section / RY.
+_nape_in = curve([0, 0.12, 0.25, 0.40, 0.46, 0.58, 0.68, 0.79, 0.87, 0.95, 1.01, 1.40], [0, 0.014, 0.052, 0.106, 0.118, 0.130, 0.160, 0.259, 0.361, 0.460, 0.535, 0.60])
+
+
 def _reach(th, y):
     """Horizontal radius relative to the widest section."""
     up, e = (y - HC[1]) / RY, _shape(th)[0]
     dome = (1 - np.clip(up, 0, 0.9999) ** e) ** (1 / e)
     down = np.clip(-up, 0, 1.4)
-    behind = np.clip(-np.cos(D(th)), 0, 1)
+    behind = smoothstep(0.55, -0.45, np.cos(D(th)))
     side = np.abs(np.sin(D(th)))
-    return dome * (1 - (0.05 + 0.10 * side) * down - 0.42 * down ** 2 * behind)
+    return dome * (1 - (0.05 + 0.10 * side) * down - _nape_in(down) * behind)
 
 
 def scalp_normal(th, y):
@@ -123,7 +127,8 @@ class _Tile:
     """Rectangle of the drawn texture. `p` is the surface it covers (rows from the root, columns across),
     so that strokes can be given in the coordinates of the author's sheet."""
 
-    def __init__(self, p, w, h, density=1.0, ink=(None, None), lines=(), soft=(), tone=0.0, strand=0.008, strands=(), pen=0.0017):
+    def __init__(self, p, w, h, density=1.0, ink=(None, None), lines=(), soft=(), tone=0.0, strand=0.008, strands=(), pen=0.0017, border=0.22, under=0.0, band=None):
+        self.border, self.under, self.band = border, under, band
         self.p, self.w, self.h, self.density, self.ink, self.lines, self.soft, self.tone, self.strand, self.strands, self.pen = p, w, h, density, ink, lines, soft, tone, strand, strands, pen
 
     def paint(self, pw, ph, rng):
@@ -136,9 +141,13 @@ class _Tile:
         # Combed volume: slow bands across, brighter ends, dusk at the roots and along the borders.
         keys = rng.random(max(3, int(self.w / self.strand)) + 2)
         band = curve(np.linspace(0, 1, len(keys)), keys)(np.linspace(0, 1, pw))[None]
+        if self.band is not None:
+            band = np.interp(np.linspace(0, 1, pw), np.linspace(0, 1, len(self.band)), self.band)[None]
         col = np.zeros((ph, pw, 3), np.float32) + hexrgb(BASE)
         dusk = 0.20 * smoothstep(0.55, 1.0, band) + self.tone
-        dusk = dusk + 0.22 * np.exp(-np.minimum(t, 1 - t) * width / 0.0035) * smoothstep(0.1, 0.5, s)
+        dusk = dusk + self.border * np.exp(-np.minimum(t, 1 - t) * width / 0.0035) * smoothstep(0.1, 0.5, s)
+        # Shade where the strands dive under the bun.
+        dusk = dusk + self.under * smoothstep(0.50, 0.92, s)
         glow = 0.8 * smoothstep(0.35, 0.0, band)
         # A soft broken ring of light where the dome turns down.
         ring = np.exp(-0.5 * ((p[..., 1] - 1.6480 - 0.006 * (band - 0.5)) / 0.0075) ** 2) * smoothstep(0.30, 0.62, band)
@@ -152,10 +161,10 @@ class _Tile:
             w = wd * 0.5 * (0.15 + 0.85 * np.sin(np.pi * np.clip(along, 0.0, 1.0) ** 0.75) ** 0.8)
             a = k * np.clip((w - d) / px + 0.5, 0, 1) * np.clip(2 * w / px, 0.3, 1)
             col = col + (hexrgb(THIN if k < 0.95 else INK) - col) * a[..., None]
-        for t0, s0, s1, bend in self.strands:
+        for t0, s0, s1, bend, wd in self.strands:
             k = np.clip((s - s0) / (s1 - s0), 0, 1)
             d = np.abs(t - t0 - bend * np.sin(np.pi * k)) * width
-            w = 0.0006 * np.sin(np.pi * k) ** 0.6
+            w = 0.5 * wd * np.sin(np.pi * k) ** 0.6
             col = col + (hexrgb(THIN) - col) * (0.8 * np.clip((w - d) / px + 0.5, 0, 1) * (w > 0.0001))[..., None]
         for side, start in enumerate(self.ink):
             if start is None:
@@ -167,10 +176,10 @@ class _Tile:
 
     @staticmethod
     def distance(p, pts, n):
-        """Distance to a stroke seen from the front, (x, y), or from her left, ("side", (z, y)...)."""
-        ax = (0, 1)
-        if pts[0] == "side":
-            ax, pts = (2, 1), pts[1:]
+        """Distance to a stroke seen from the front, (x, y), or after a word: from her left, "side"
+        and "nape" (z, y), or from behind, "back" (x, y)."""
+        view = pts[0] if isinstance(pts[0], str) else "front"
+        ax, pts = (2, 1) if view in ("side", "nape") else (0, 1), pts[view != "front":]
         c = catmull(pts, 26)
         q = p[..., ax]
         best, at = np.full(q.shape[:2], 9.0), np.zeros(q.shape[:2])
@@ -180,7 +189,9 @@ class _Tile:
             d = np.hypot(q[..., 0] - c[i, 0] - k * e[0], q[..., 1] - c[i, 1] - k * e[1])
             hit = d < best
             best, at = np.where(hit, d, best), np.where(hit, (i + k) / 25, at)
-        seen = (p[..., 2] > -0.02) & (n[..., 2] > 0.15) if ax[0] == 0 else (p[..., 0] > 0.035) & (n[..., 0] > 0.12)
+        x, z = p[..., 0], p[..., 2]
+        seen = {"front": (z > -0.02) & (n[..., 2] > 0.15), "side": (x > 0.035) & (n[..., 0] > 0.12),
+                "nape": (x > 0.014) & (z < -0.015) & (n[..., 0] > 0.40), "back": (z < -0.02) & (n[..., 2] > 0.06)}[view]
         return np.where(seen, best, 9.0), at
 
 
@@ -289,35 +300,54 @@ def _dome_normal(p, low=0.0):
     return unit(d)
 
 
-# Hairline of her left side, from the nape around the ear to the forehead: point on the skin, and
+# Hairline of her left side, from the nape under the ear to the forehead: point on the skin, and
 # where the combed volume starts above it.
 LINE = np.array([
-    [(0.000, 1.4760, -0.0460), (0.000, 1.4840, -0.0600)], [(0.018, 1.4750, -0.0450), (0.022, 1.4850, -0.0570)],
-    [(0.033, 1.4800, -0.0420), (0.040, 1.4930, -0.0520)], [(0.045, 1.4910, -0.0330), (0.054, 1.5070, -0.0430)],
-    [(0.056, 1.5050, -0.0260), (0.067, 1.5210, -0.0400)], [(0.070, 1.5250, -0.0350), (0.079, 1.5390, -0.0460)],
-    [(0.074, 1.5460, -0.0390), (0.086, 1.5560, -0.0420)], [(0.074, 1.5570, -0.0280), (0.092, 1.5660, -0.0240)],
-    [(0.074, 1.5640, -0.0100), (0.100, 1.5760, -0.0080)], [(0.075, 1.5850, 0.0050), (0.102, 1.5980, 0.0040)],
+    [(0.000, 1.4725, -0.0440), (0.000, 1.4805, -0.0545)], [(0.012, 1.4728, -0.0425), (0.013, 1.4810, -0.0530)],
+    [(0.024, 1.4755, -0.0385), (0.026, 1.4835, -0.0490)], [(0.037, 1.4810, -0.0345), (0.039, 1.4880, -0.0455)],
+    [(0.048, 1.4880, -0.0310), (0.050, 1.4945, -0.0420)], [(0.056, 1.4965, -0.0285), (0.058, 1.5030, -0.0400)],
+    [(0.062, 1.5060, -0.0255), (0.064, 1.5120, -0.0370)], [(0.066, 1.5200, -0.0260), (0.068, 1.5250, -0.0370)],
+    [(0.069, 1.5350, -0.0280), (0.071, 1.5400, -0.0380)], [(0.071, 1.5480, -0.0290), (0.074, 1.5540, -0.0380)],
+    [(0.073, 1.5575, -0.0260), (0.078, 1.5640, -0.0330)], [(0.073, 1.5420, -0.0170), (0.079, 1.5580, -0.0210)],
+    [(0.0750, 1.5410, -0.0100), (0.082, 1.5560, -0.0110)], [(0.0775, 1.5480, 0.0030), (0.092, 1.5630, 0.0010)], [(0.0780, 1.5720, 0.0085), (0.101, 1.5880, 0.0050)],
     [(0.074, 1.6000, 0.0220), (0.100, 1.6230, 0.0180)], [(0.069, 1.6200, 0.0400), (0.087, 1.6500, 0.0480)],
     [(0.057, 1.6350, 0.0600), (0.062, 1.6690, 0.0750)], [(0.036, 1.6480, 0.0740), (0.036, 1.6760, 0.1000)],
     [(0.018, 1.6520, 0.0800), (0.018, 1.6780, 0.1050)], [(0.000, 1.6530, 0.0820), (0.000, 1.6810, 0.1100)]])
-POLE, TIE = np.array([0.0800, 1.5930, -0.0890]), np.array([0.1220, 1.5840, -0.1000])
+POLE, TIE = np.array([0.0800, 1.5900, -0.0890]), np.array([0.1140, 1.5880, -0.0980])
 
 
 def _cap(atlas):
     """The hair combed from the parting, the temples and the nape towards both buns: one smooth
     closed volume per side, only drawn apart by ink."""
-    na, nb, nv = 18, 24, 18
+    na, nb, nv = 14, 24, 18
     # Loop: along the parting from the forehead over the crown to the nape, then back by the hairline.
     a = np.linspace(np.arctan2(LINE[-1, 1, 1] - HC[1], LINE[-1, 1, 2]), np.pi, na)
     arc = HC + np.column_stack([np.zeros(na), np.sin(a), np.cos(a)]) * 0.1
-    arc = _on_volume(np.vstack([arc, [(0, 1.565, -0.10), (0, 1.530, -0.10), (0, 1.503, -0.08)]]))
-    top = [arc - _dome_normal(arc) * 0.0018, _on_volume(arc + [0.0055, 0, 0])]
-    low = [atlas.skin.snap(catmull(LINE[:, 0], nb)), _on_volume(catmull(LINE[:, 1], nb))]
+    arc = _on_volume(np.vstack([arc, [(0, y, -0.10) for y in (1.575, 1.554, 1.534, 1.516, 1.501, 1.490)]]))
+    na = len(arc)
+    # The halves meet in a shallow groove.
+    top = [arc - _dome_normal(arc) * (0.0012 + 0.0016 * smoothstep(0.0, -0.06, arc[:, 2:])), _on_volume(arc + [0.0060, 0, 0])]
+    # Strands leave it slanting down, or the parting would catch the ring of light over its whole length.
+    d = np.r_[0, np.cumsum(np.linalg.norm(np.diff(arc, axis=0), axis=1))]
+    start = d - 0.011 * smoothstep(0.03, -0.06, arc[:, 2]) * smoothstep(1.4815, 1.500, arc[:, 1])
+    top[0] = np.column_stack([np.interp(start, d, top[0][:, k]) for k in range(3)])
+    edge = catmull(LINE[:, 0], nb)
+    low = [atlas.skin.snap(edge), catmull(LINE[:, 1], nb)]
+    # The skin is open above the ear: there the hair stays down over the gap.
+    over = (edge[:, 2] < 0.01) & (edge[:, 2] > -0.022) & (edge[:, 1] > 1.54)
+    low[0][over] = edge[over]
     b0, b1 = np.vstack([top[0], low[0]]), np.vstack([top[1], low[1]])
     v = np.linspace(0, 1, nv)[:, None, None] ** 0.9
-    # On the volume first, then drawn out sideways to a neck that the bun hides.
-    neck = unit((b1 - POLE) * [0, 1, 1]) * [0, 0.028, 0.020]
-    g = _on_volume(b1[None] * (1 - v) + (POLE + neck) * v)
+    neck = unit((b1 - POLE) * [0, 1, 1]) * [0, 0.024, 0.018]
+    # Strands hang a little on their way: they leave the parting downwards and rise from the nape in an arc.
+    y, z = b1[:, 1], b1[:, 2]
+    sag = np.where(np.arange(len(b1)) < na, 0.024 * smoothstep(0.02, -0.08, z) * smoothstep(1.495, 1.610, y),
+                   0.009 * smoothstep(1.560, 1.520, y) * smoothstep(1.478, 1.495, y) * (z < 0))
+    g = b1[None] * (1 - v) + (POLE + neck) * v - 4 * v * (1 - v) * sag[:, None] * [0, 1, 0]
+    # On the volume at once, but behind the ear the hair lifts slowly off the skin.
+    tight = np.r_[np.zeros(na), smoothstep(0.012, 0.045, low[1][:, 0]) * (low[1][:, 1] < 1.60)][:, None]
+    g = lerp(g, _on_volume(g), 1 - tight * (1 - smoothstep(0.0, 0.55, v)))
+    # Drawn out sideways to a neck that the bun hides.
     g = g + (TIE - POLE)[None, None] * smoothstep(0.42, 1.0, v) ** 1.3
     g = np.concatenate([b0[None], g, np.broadcast_to(TIE + [0.004, 0, 0], g[:1].shape)])
     n = _dome_normal(g, 0.055)
@@ -325,26 +355,68 @@ def _cap(atlas):
     own = _grid_normal(g, np.ones(3))
     own = own * np.sign((own * n).sum(-1)[2:8].sum())
     n = unit(lerp(n, own, 0.40 * smoothstep(nv * 0.6, nv * 0.95, np.arange(len(g)))[:, None, None]))
-    nu = g.shape[1]
     t = np.r_[0, np.cumsum(np.linalg.norm(np.diff(g[1], axis=0), axis=1))]
     s = np.array([0, 0.05] + list(0.05 + 0.90 * np.linspace(0, 1, nv)[1:] ** 0.9) + [1.0])
-    uv = np.stack(np.broadcast_arrays((t / t[-1])[None], s[:, None]), -1).reshape(-1, 2)
-    q = Part(g.reshape(-1, 3), grid_tris(nv + 2, nu), uv, WHITE, mat="hair_front", outline=0.6)
-    q.n = n.reshape(-1, 3)
-    f = np.cross(q.v[q.tri[:, 1]] - q.v[q.tri[:, 0]], q.v[q.tri[:, 2]] - q.v[q.tri[:, 0]])
-    q.tri = q.tri if (f * q.n[q.tri[:, 0]]).sum() > 0 else q.tri[:, ::-1]
-    r = q.mirrored()
-    # Even surface for the painter.
-    fine = np.stack([np.stack([np.interp(np.linspace(0, 1, 160), t / t[-1], np.array([np.interp(z, s, g[:, i, c]) for i in range(nu)])) for c in range(3)], -1) for z in np.linspace(0, 1, 40)])
-    lines = [
-        ([(0.0015, 1.7045), (0.009, 1.7095), (0.021, 1.7135), (0.034, 1.7145)], 0.0011, 0.9),
-        ([(0.0015, 1.7000), (0.008, 1.7060), (0.018, 1.7090), (0.032, 1.7085)], 0.0011, 0.9),
-        (["side", (0.030, 1.7020), (-0.005, 1.7000), (-0.045, 1.6850), (-0.070, 1.6600)], 0.0010, 0.8),
-    ]
-    atlas.add(_Tile(fine, t[-1], 0.15, 0.48, lines=lines, tone=0.06, strand=0.030,
-                    strands=[(0.085, 0.10, 0.62, 0.004), (0.150, 0.25, 0.80, 0.003), (0.225, 0.02, 0.55, 0.004), (0.262, 0.10, 0.75, 0.003), (0.300, 0.02, 0.60, 0.002), (0.345, 0.12, 0.80, 0.0), (0.385, 0.03, 0.62, -0.002), (0.430, 0.10, 0.75, -0.003),
-                             (0.505, 0.04, 0.62, 0.002), (0.548, 0.06, 0.70, 0.002), (0.592, 0.05, 0.66, 0.002), (0.640, 0.08, 0.72, 0.002)]), q, r)
-    return [q, r]
+    ear = na + int(np.argmax(low[1][:, 1] > 1.560))
+    lines, strands = _cap_lines(), _cap_strands(g, s, t, na)
+    keys = np.random.default_rng(11).random(18)
+    band = curve(np.linspace(0, t[-1], len(keys)), keys)
+    out = []
+    # Three slices of the loop: crown, back with the nape, temple.
+    for i0, i1, density in ((0, 8, 0.45), (8, ear, 0.75), (ear, len(t) - 1, 0.40)):
+        k, w = slice(i0, i1 + 1), t[i1] - t[i0]
+        x = (t[k] - t[i0]) / w
+        uv = np.stack(np.broadcast_arrays(x[None], s[:, None]), -1).reshape(-1, 2)
+        q = Part(g[:, k].reshape(-1, 3), grid_tris(nv + 2, len(x)), uv, WHITE, mat="hair_front")
+        q.n = n[:, k].reshape(-1, 3)
+        # No contour along the hairline: there the skin shows between the strokes.
+        q.outline = (np.where(np.arange(len(t))[k] < na, 1.0, smoothstep(0.02, 0.16, s)[:, None]) * 0.6).reshape(-1)
+        f = np.cross(q.v[q.tri[:, 1]] - q.v[q.tri[:, 0]], q.v[q.tri[:, 2]] - q.v[q.tri[:, 0]])
+        q.tri = q.tri if (f * q.n[q.tri[:, 0]]).sum() > 0 else q.tri[:, ::-1]
+        r = q.mirrored()
+        at = np.linspace(0, 1, 90)
+        fine = np.stack([[np.interp(z, s, g[:, i, c]) for z in np.linspace(0, 1, 48)] for i in range(i0, i1 + 1) for c in range(3)], -1)
+        fine = np.stack([[np.interp(at, x, row[c::3]) for c in range(3)] for row in fine]).transpose(0, 2, 1)
+        atlas.add(_Tile(fine, w, 0.15, density, lines=lines, soft=CAP_SOFT, tone=0.06, border=0.0, under=0.34, band=band(np.linspace(t[i0], t[i1], 200)),
+                        strands=[((a - t[i0]) / w, *b) for a, *b in strands]), q, r)
+        out += [q, r]
+    return out
+
+
+CAP_SOFT = [(["back", (0.0, 1.700), (0.0, 1.600), (0.0, 1.480)], 0.0050, 0.30)]
+
+
+def _cap_lines():
+    """Ink of the cap in the coordinates of the sheet: the arcs of the crown, the strands that rise
+    behind the ear, the short strokes of the hairline and the parting."""
+    front = [([(0.0015, 1.7045), (0.009, 1.7095), (0.021, 1.7135), (0.034, 1.7145)], 0.0011, 0.9),
+             ([(0.0015, 1.7000), (0.008, 1.7060), (0.018, 1.7090), (0.032, 1.7085)], 0.0011, 0.9),
+             (["side", (0.030, 1.7020), (-0.005, 1.7000), (-0.045, 1.6850), (-0.070, 1.6600)], 0.0010, 0.8)]
+    short = [[(-0.0245, 1.5030), (-0.0324, 1.5047)], [(-0.0280, 1.4987), (-0.0354, 1.5013)], [(-0.0292, 1.4962), (-0.0385, 1.4982)],
+             [(-0.0300, 1.4933), (-0.0396, 1.4953)], [(-0.0325, 1.4848), (-0.0395, 1.4882)], [(-0.0330, 1.4806), (-0.0400, 1.4835)],
+             [(-0.0345, 1.4790), (-0.0420, 1.4812)], [(-0.0385, 1.4734), (-0.0412, 1.4778)], [(-0.0400, 1.4715), (-0.0440, 1.4765)]]
+    nape = [[(x, 1.4725), (x + d, 1.4725 + h)] for x, d, h in ((0.0030, 0.0004, 0.010), (0.0072, 0.0012, 0.007), (0.0110, 0.0022, 0.012), (0.0155, 0.0024, 0.008), (0.0195, 0.0040, 0.011))]
+    return (front + [(["nape", *p], 0.0011, 0.96) for p in short] + [(["back", *p], 0.0011, 0.96) for p in nape]
+            + [(["back", (0.0, 1.7140), (0.0, 1.6400), (0.0, 1.5600), (0.0, 1.4740)], 0.0018, 0.96)])
+
+
+def _cap_strands(g, s, t, na):
+    """Long arcs that run with the strands into the bun: (place on the loop, start, end, bend, width)."""
+    at = lambda i: float(np.interp(i, np.arange(len(t)), t))
+    # From the parting, by the column where they leave it.
+    out = [(at(i), a, b, 0.0, w) for i, a, b, w in (
+        (2.4, 0.10, 0.62, 0.0009), (4.6, 0.20, 0.80, 0.0009), (6.3, 0.05, 0.72, 0.0011), (8.7, 0.03, 0.80, 0.0012), (10.3, 0.03, 0.95, 0.0013), (11.1, 0.35, 0.97, 0.0010),
+        (12.5, 0.03, 0.97, 0.0014), (14.3, 0.03, 0.97, 0.0013), (15.2, 0.30, 0.95, 0.0010), (16.9, 0.03, 0.96, 0.0013), (na + 13.5, 0.06, 0.70, 0.0010), (na + 16.0, 0.08, 0.72, 0.0010))]
+    # From the hairline behind the ear, by the points (z, y) of the profile where they start.
+    for z, y, b, w in ((-0.0360, 1.5700, 0.80, 0.0010), (-0.0400, 1.5560, 0.86, 0.0011), (-0.0480, 1.5330, 0.90, 0.0012), (-0.0410, 1.5120, 0.92, 0.0013),
+                       (-0.0370, 1.4895, 0.70, 0.0012), (-0.0450, 1.4790, 0.90, 0.0014), (-0.0520, 1.4790, 0.75, 0.0011)):
+        d = np.hypot(g[:, na:na + 14, 2] - z, g[:, na:na + 14, 1] - y)
+        j = d.min(0).argmin()
+        i, k = d[:, j].argmin(), np.clip(j + np.array([-1, 1]), 0, 13)
+        near = d.min(0)[k]
+        side = int(near.argmin())
+        out.append((at(na + j + (2 * side - 1) * 0.5 * d.min() / max(near[side], 1e-6)), float(s[i]), b, 0.0, w))
+    return out
 
 
 def _on_volume(p):
@@ -550,29 +622,10 @@ def _fringe(ctx, atlas):
 
 
 def _nape(atlas):
-    """The ragged edge of the hairline behind the ears and a few loose hairs."""
-    out = []
-    parts = []
-    edge, inner = atlas.skin.snap(catmull(LINE[1:7, 0], 9)), catmull(LINE[1:7, 1], 9)
-    for i in range(9):
-        a, b = _on_volume(lerp(edge[i], inner[i], 0.9)), edge[i]
-        long = (0.004, 0.010, 0.006, 0.011, 0.007, 0.010, 0.006, 0.008, 0.004)[i]
-        c = b + unit((b - a) * [1, 1, 1] + [0, -0.004, 0.004]) * long
-        k = unit(np.cross(c - a, b * [1, 0, 1])) * 0.0045
-        parts.append(panel(atlas, [a - k, b - k * 0.8, c], [a + k, b + k * 0.8, c], nseg=2, cols=2, free=2.0, tone=0.10, pen=0.0008))
-    for a, b, c in (((0.024, 1.486, -0.056), (0.0235, 1.477, -0.0560), (0.0230, 1.4640, -0.0630)), ((0.012, 1.486, -0.057), (0.0115, 1.478, -0.0575), (0.0140, 1.4690, -0.0630))):
-        k = np.array([0.0022, 0, 0])
-        a, b, c = np.array(a), np.array(b), np.array(c)
-        parts.append(panel(atlas, [a - k, b - k * 0.8, c], [a + k, b + k * 0.8, c], nseg=3, cols=2, free=0.0, tone=0.10, pen=0.0008))
-    for p in parts:
-        out += [p, p.mirrored()]
-    # Both sides share a tile, so the mirrored copies are registered with it.
-    for tile_parts in range(len(atlas.items)):
-        t, q = atlas.items[tile_parts]
-        for p, r in zip(out[::2], out[1::2]):
-            if q[0] is p:
-                atlas.items[tile_parts] = (t, (p, r))
-    return out
+    """The one loose lock at the nape: it leaves the hairline backwards and curls down."""
+    return [panel(atlas, [(0.0030, 1.4850, -0.0530), (0.0030, 1.4785, -0.0530), (0.0040, 1.4755, -0.0572), (0.0055, 1.4700, -0.0615), (0.0075, 1.4605, -0.0632)],
+                  [(0.0080, 1.4820, -0.0490), (0.0080, 1.4745, -0.0495), (0.0080, 1.4722, -0.0548), (0.0082, 1.4676, -0.0594), (0.0075, 1.4605, -0.0632)],
+                  nseg=9, cols=3, free=0.0, pen=0.0011)]
 
 
 # --- spring chains --------------------------------------------------------------------------------

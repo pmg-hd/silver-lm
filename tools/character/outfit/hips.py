@@ -106,12 +106,22 @@ def _belt(ctx):
     side = band.solid(0.0035, ctx.armor.rect("belt_band", *band.size(), paint_band), angle=30)
     parts = [side.rigid("pelvis")]
 
-    # Spike behind the pointed end.
-    q = F([(1100, 278), (1140, 330), (1128, 372), (1075, 372), (1072, 345)])
-    base = np.array([-0.0, 0.0, 0.0])
-    v = np.column_stack([q, np.full(len(q), 0.0880)]) + base
-    mid = np.append(q.mean(0) - [0, 0.004], 0.0945)
-    spike = Part(np.vstack([v, mid, v - [0, 0, 0.004]]), [[(i + 1) % 5, i, 5] for i in range(5)] + [t for i in range(5) for t in ([i, (i + 1) % 5, 6 + i], [(i + 1) % 5, 6 + (i + 1) % 5, 6 + i])], rect=ctx.gold, angle=12)
+    # Flat pointed plate that rises behind the end of the band.
+    peak = F([(1100, 278), (1160, 350), (1150, 420), (1066, 420), (1048, 380)])
+    size = np.ptp(peak, 0)
+
+    def paint_spike(c):
+        o = np.vstack([peak, peak[:1]]) - peak.min(0)
+        c.stroke(o, 0.0076, "gold", 0)
+        inner = np.array([(1100, 296), (1144, 350), (1136, 420), (1080, 420), (1064, 380)], float)
+        for name in ("dark", "ink"):
+            c.stroke(F(inner[[4, 0, 1]]) - peak.min(0), 0.0012, name, 0, strength=0.9)
+
+    v = np.column_stack([peak, 0.0910 + 0.12 * (peak[:, 1] - 1.045) - 0.15 * (peak[:, 0] - 0.082)])
+    uv = (peak - peak.min(0)) / size
+    n = len(peak)
+    spike = Part(np.vstack([v, v - [0, 0, 0.0028]]), [[0, i + 1, i] for i in range(1, n - 1)] + [t for i in range(n) for t in ([i, (i + 1) % n, n + i], [(i + 1) % n, n + (i + 1) % n, n + i])],
+                 np.vstack([uv, uv]), rect=ctx.armor.rect("belt_spike", *size, paint_spike), angle=12)
     parts.append(spike.rigid("pelvis"))
     ctx.model.add_mirrored(*parts)
 
@@ -301,12 +311,14 @@ def _faulds(ctx):
 def _straps(ctx):
     """Two slim blue ribbons with a crystal and a pointed end hanging from the belt."""
     rig = ctx.rig
-    top, lo = np.array([0.0850, 0.9740, 0.0985]), np.array([0.1020, 0.8620, 0.1040])
+    top, lo = np.array([0.0850, 0.9740, 0.0995]), np.array([0.1010, 0.8635, 0.1190])
     k = np.linspace(0, 1, 9)
     path = lerp(top, lo, k[:, None]) + np.array([0, 0, 0.003]) * np.sin(np.pi * k)[:, None]
     n = unit([0.50, 0.05, 1.0])
-    names = rig.add_chain("spring_strap_l", "pelvis", [path[1], path[4], path[8]])
-    rig.add_chain("spring_strap_r", "pelvis", [mirror(p) for p in (path[1], path[4], path[8])])
+    # The chain ends at the point of the tip, so that the whole tip stays clear of the thigh.
+    chain = [path[1], path[4], path[8] + unit(path[8] - path[7]) * 0.0265]
+    names = rig.add_chain("spring_strap_l", "pelvis", chain)
+    rig.add_chain("spring_strap_r", "pelvis", [mirror(p) for p in chain])
     ctx.posed.update({b.name: rig.bind_matrix(b.name) for b in rig.bones[rig.base_count:]})
 
     def weights(p):
@@ -360,10 +372,10 @@ RIBS = [
     [(0.158, 0.965, 0.036), (0.196, 0.869, 0.008), (0.226, 0.780, -0.030), (0.276, 0.680, -0.105), (0.324, 0.600, -0.165), (0.352, 0.525, -0.206), (0.360, 0.455, -0.232), (0.352, 0.388, -0.246)],
     [(0.171, 0.965, -0.008), (0.205, 0.869, -0.040), (0.234, 0.780, -0.078), (0.288, 0.688, -0.152), (0.337, 0.615, -0.212), (0.367, 0.555, -0.250), (0.380, 0.490, -0.276), (0.376, 0.432, -0.291)],
     [(0.175, 0.965, -0.026), (0.206, 0.869, -0.056), (0.236, 0.780, -0.098), (0.293, 0.692, -0.172), (0.341, 0.624, -0.232), (0.371, 0.572, -0.270), (0.386, 0.526, -0.294), (0.388, 0.487, -0.305)],
-    [(0.140, 0.965, -0.078), (0.165, 0.869, -0.112), (0.194, 0.780, -0.150), (0.246, 0.700, -0.216), (0.296, 0.640, -0.270), (0.334, 0.600, -0.308), (0.360, 0.575, -0.334), (0.374, 0.552, -0.350)],
-    [(0.085, 0.965, -0.104), (0.098, 0.869, -0.138), (0.112, 0.780, -0.160), (0.146, 0.700, -0.192), (0.180, 0.625, -0.226), (0.208, 0.570, -0.250), (0.224, 0.522, -0.262), (0.236, 0.478, -0.268)],
-    [(0.045, 0.965, -0.108), (0.050, 0.869, -0.134), (0.056, 0.780, -0.140), (0.074, 0.700, -0.148), (0.094, 0.620, -0.164), (0.110, 0.560, -0.178), (0.124, 0.505, -0.188), (0.132, 0.454, -0.194)],
-    [(0.0015, 0.965, -0.106), (0.0015, 0.869, -0.122), (0.0015, 0.780, -0.110), (0.009, 0.700, -0.098), (0.019, 0.620, -0.102), (0.028, 0.550, -0.112), (0.034, 0.485, -0.124), (0.037, 0.422, -0.134)],
+    [(0.140, 0.965, -0.078), (0.165, 0.869, -0.112), (0.194, 0.780, -0.150), (0.246, 0.700, -0.216), (0.296, 0.638, -0.270), (0.334, 0.596, -0.308), (0.360, 0.567, -0.334), (0.374, 0.540, -0.350)],
+    [(0.085, 0.965, -0.104), (0.098, 0.869, -0.138), (0.112, 0.780, -0.160), (0.146, 0.700, -0.192), (0.180, 0.625, -0.226), (0.208, 0.570, -0.248), (0.226, 0.525, -0.260), (0.238, 0.488, -0.266)],
+    [(0.045, 0.965, -0.108), (0.050, 0.869, -0.134), (0.056, 0.780, -0.140), (0.074, 0.700, -0.148), (0.094, 0.620, -0.164), (0.110, 0.560, -0.172), (0.124, 0.510, -0.178), (0.132, 0.468, -0.182)],
+    [(0.0015, 0.965, -0.106), (0.0015, 0.869, -0.122), (0.0015, 0.780, -0.104), (0.011, 0.700, -0.084), (0.021, 0.620, -0.080), (0.029, 0.550, -0.092), (0.034, 0.490, -0.104), (0.037, 0.440, -0.113)],
 ]
 RIB_AT = [0.0, 0.14, 0.265, 0.315, 0.43, 0.62, 0.80, 1.0]
 
@@ -372,8 +384,9 @@ def _cloth(ctx):
     """One side cloth, mirrored for the other hip: swept outwards and back from the hip, so that the
     legs stay visible from the front and the back."""
     rig = ctx.rig
-    a = np.r_[np.linspace(0, 0.265, 9)[:-1], np.linspace(0.265, 0.315, 4)[:-1], np.linspace(0.315, 0.43, 5)[:-1], np.linspace(0.43, 1.0, 17)]
-    nv = 20
+    # More columns around the outer corner and in the folds of the hem.
+    a = np.r_[np.linspace(0, 0.265, 8)[:-1], np.linspace(0.265, 0.37, 6)[:-1], np.linspace(0.37, 0.50, 8)[:-1], np.linspace(0.50, 1.0, 20)]
+    nv = 16
     v = np.linspace(0, 1, nv)
     dense = np.stack([catmull(r, 121) for r in RIBS])
 
@@ -407,10 +420,12 @@ def _cloth(ctx):
         hem = np.clip(np.asarray(k, float), 0, 1) ** 1.6
         rim = np.clip(np.minimum(u, 1 - u) * 12, 0, 1)
         behind = smoothstep(0.42, 0.60, u)
-        fold = (0.0075 + 0.0065 * behind) * np.sin(2 * np.pi * (4.0 * u + 1.6 * behind * (u - 0.42) + 0.35 * k) + 0.8) + 0.009 * np.exp(-((u - 0.330) / 0.028) ** 2) - 0.007 * np.exp(-((u - 0.262) / 0.028) ** 2)
+        calm = smoothstep(1.0, 0.78, u)  # straight towards the slit
+        fold = (0.0075 + 0.0040 * behind) * np.sin(2 * np.pi * (4.0 * u + 1.6 * behind * (u - 0.42) + 0.35 * k) + 0.8) + 0.009 * np.exp(-((u - 0.330) / 0.028) ** 2) - 0.007 * np.exp(-((u - 0.262) / 0.028) ** 2)
+        fold = fold * calm
         g = g + n * (fold * hem * rim)[..., None]
         # The hem hangs lower where a fold comes forward.
-        g = g - (0.55 * fold * behind * rim * np.clip(np.asarray(k, float), 0, 1) ** 6)[..., None] * [0, 1, 0]
+        g = g - (0.30 * fold * behind * rim * np.clip(np.asarray(k, float), 0, 1) ** 6)[..., None] * [0, 1, 0]
         # Whatever the hip plates cover stays inside them.
         y = g[..., 1]
         cx, cz = hip.centre(y)
@@ -430,19 +445,19 @@ def _cloth(ctx):
     # let the part that hangs under the plates swing out through them.
     names, pts = [], []
     cols = [int(np.argmin(np.abs(a - q))) for q in (0.05, 0.32, 0.62, 0.93)]
-    rows = np.linspace(4, nv - 1, SKIRT_BONES + 1).round().astype(int)
+    joints = np.linspace(0.21, 1.0, SKIRT_BONES + 1)
     for s, c in enumerate(cols):
-        chain = [g[c, r] for r in rows]
+        chain = list(surface(np.full(len(joints), a[c]), joints))
         names.append(rig.add_chain(f"spring_skirt_l_{s + 1}", "pelvis", chain, up=(1, 0, 0)))
         rig.add_chain(f"spring_skirt_r_{s + 1}", "pelvis", [mirror(p) for p in chain], up=(1, 0, 0))
         pts.append(chain)
     ctx.posed.update({b.name: rig.bind_matrix(b.name) for b in rig.bones[rig.base_count:]})
 
     ca = np.interp(np.arange(len(a)), cols, np.arange(STRANDS))
-    rv = np.interp(np.arange(nv), rows, np.arange(SKIRT_BONES + 1))
+    rv = np.interp(v, joints, np.arange(SKIRT_BONES + 1))
     A, R = np.meshgrid(ca, rv, indexing="ij")
     A, R = A.reshape(-1), R.reshape(-1)
-    fixed = smoothstep(6.5, 4.0, np.broadcast_to(np.arange(nv), (len(a), nv)).reshape(-1))
+    fixed = smoothstep(0.34, 0.21, K.reshape(-1))
     w = {bone: fixed * k for bone, k in fauld_weights(g.reshape(-1, 3), "l").items()}
     for s in range(STRANDS):
         ks = np.clip(1 - np.abs(A - s), 0, 1)
@@ -465,7 +480,7 @@ def _cloth(ctx):
         gu, gv = np.meshgrid(np.linspace(0, 1, k.nu), np.linspace(0, 1, k.nv), indexing="ij")
         k.edge("left", 0.0075 + 0.0060 * smoothstep(0.75, 0.15, gv), bead=0)
         k.edge("bot", 0.0135 - 0.0065 * smoothstep(0.42, 0.62, gu), bead=0)
-        k.edge("right", 0.0050, bead=0)
+        k.edge("right", 0.0, line=0.0016, bead=0)
         # Embroidery of the leading corner, drawn as in the profile.
         k.gold(C([(1292, 745), (1270, 726), (1240, 728), (1222, 765), (1225, 820), (1252, 880), (1290, 935), (1325, 975), (1345, 990)]), [0.0030, 0.0048, 0.0052, 0.0048, 0.0052, 0.0056, 0.0050, 0.0040], (0.1, 0.1))
         k.gold(C([(1336, 748), (1338, 728), (1362, 735), (1388, 775), (1398, 820), (1390, 856)]), [0.0026, 0.0044, 0.0048, 0.0044, 0.0036], (0.1, 0.15))
@@ -476,6 +491,7 @@ def _cloth(ctx):
         k.gold(C([(1294, 905), (1290, 878), (1306, 856), (1316, 866)]), 0.0028, (0.0, 0.2))
         k.gold(C([(1258, 1010), (1270, 1022), (1262, 1036), (1250, 1032)]), 0.0026, (0.2, 0.2))
         # Second motif at the outer corner.
+        k = Ink(c, outer, lambda p: p[..., [2, 1]], ink="groove", where=lambda u, q: u < 0.425)
         k.gold(C([(1482, 668), (1466, 654), (1476, 632), (1504, 634), (1516, 668), (1510, 710), (1488, 752), (1450, 796)]), [0.0028, 0.0040, 0.0042, 0.0040, 0.0038, 0.0034, 0.0030], (0.1, 0.1))
         k.gold(C([(1514, 672), (1524, 646), (1545, 636)]), 0.0032, (0.0, 0.3))
         # Small motif at the corner of the slit.

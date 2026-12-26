@@ -187,7 +187,7 @@ class Rig:
 
 
 ARM_DOWN = np.radians(68)
-LEG_OUT = np.radians(3.2)
+LEG_OUT = np.radians(4.5)
 
 
 def design_pose_deltas():

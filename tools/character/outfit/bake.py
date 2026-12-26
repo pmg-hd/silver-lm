@@ -83,13 +83,15 @@ def _metal(atlas):
         g = L("gold")
         # A dark halo like an ink line keeps the filigree readable on bright silver.
         halo = np.clip(blur(g[..., 0], 0.0011 * c.ppm)[..., None] * 1.7, 0, 1) * (1 - g)
-        col = col * (1 - 0.42 * halo)
+        col = col * (1 - 0.24 * halo)
+        # Near-black line work between plates, as on the sheets.
+        col = col + (hexrgb("#2A2B33") - col) * L("ink") * 0.9 * (1 - g)
         col = col + (gold * (1 + 0.06 * cloud) - col) * g
         b = L("blue")
         col = col + (blue - col) * b
-        rough = 0.30 + 0.10 * cloud + 0.05 * brush + 0.25 * L("groove") * (1 - g) + 0.22 * L("dark") + 0.2 * L("mail") - 0.02 * g - 0.12 * b
+        rough = 0.54 + 0.10 * cloud + 0.05 * brush + 0.25 * L("groove") * (1 - g) + 0.22 * L("dark") + 0.2 * L("mail") - 0.02 * g - 0.12 * b
         rough = rough - 0.06 * L("silver_edge")
-        metal = 1 - 0.85 * b
+        metal = 0.55 - 0.45 * b
         ao = 1 - 0.55 * np.clip(occ * 1.3, 0, 1) * (1 - g)
         _paste(base, r, col, atlas.pad)
         _paste(orm, r, np.dstack([ao[..., 0], rough[..., 0], metal[..., 0]]) * 255, atlas.pad)
@@ -103,7 +105,7 @@ def _cloth(atlas):
     base = np.zeros((n, n, 3), np.float32) + black
     nrm = np.zeros((n, n, 3), np.float32) + np.array([0, 0, 1], np.float32)
     rng = np.random.default_rng(12)
-    cols = {"blue": "#5AA9E0", "blue_deep": "#3C7EB8", "gold": "#E3C07E", "seam": "#6A6672", "lace": "#77737F", "ribbon": "#9FA8F0"}
+    cols = {"blue": "#72ADD9", "blue_deep": "#6C9FC4", "gold": "#E3CDA3", "seam": "#6A6672", "lace": "#77737F", "ribbon": "#9FA8F0"}
     for r in atlas.rects:
         c = Canvas(r)
         if r.paint:

@@ -6,6 +6,9 @@ from kit.geo import Part, boundary_loops, clip_mesh, curve, decimate, smoothstep
 
 from .swatches import SKIN
 
+# Height of the lower edge of the sleeves.
+ARM_LOW = 1.128
+
 
 def _normals(v, tri):
     n = np.zeros_like(v)
@@ -77,7 +80,7 @@ def build(ctx):
     line = np.where(th < 64, neckline(th) - 0.014, 1.225)
     chest = np.minimum(y - line, 1.40 - y)
     chest = np.minimum(chest, 0.0015 * (120 - th))
-    arms = np.minimum(np.minimum(0.12 * (arm + fore - 0.25), 0.1 * (0.62 - fore)), y - 1.166)
+    arms = np.minimum(np.minimum(0.12 * (arm + fore - 0.25), 0.1 * (0.62 - fore)), y - ARM_LOW)
     midriff = np.where(arm + fore < 0.3, np.minimum(y - 0.985, 1.180 - y), -1.0)
     legs = np.where(arm + fore < 0.2, np.minimum(0.985 - y, y - 0.672), -1.0)
     mail_edge = yoke_field(ctx, v, head)

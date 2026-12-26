@@ -144,6 +144,8 @@ class Ink:
         self.ppm = self.up(1 / np.maximum(np.maximum(du, dv), 1e-6))
         if flat is not None:
             q = flat(g)
+            if getattr(plate, "closed", False):  # both sides of the seam behind keep their own sign
+                q[0, :, 0], q[-1, :, 0] = -np.abs(q[0, :, 0]), np.abs(q[-1, :, 0])
             self.A, self.B = self.up(q[..., 0]), self.up(q[..., 1])
             if where is not None:  # leaves out surfaces that hide behind others in the drawing
                 self.A = np.where(where(self.iu / (self.nu - 1), self.iv / (self.nv - 1)), self.A, 1e6)

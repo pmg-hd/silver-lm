@@ -1,8 +1,9 @@
 """Stockings, thigh bands and plates, knee guards, greaves and sabatons (left leg, mirrored)."""
 
 import numpy as np
+from scipy.ndimage import map_coordinates
 
-from kit.geo import Part, box, curve, frame_at, frame_plate, grid_tris, join, lerp, smoothstep, unit
+from kit.geo import Part, catmull, curve, frame_at, frame_plate, grid_tris, join, leaf, lerp, resample, smoothstep, unit
 from kit.ornament import diamond_mount, wing
 from kit.plate import Plate, Surf
 from .tracing import FRONT_LEGS, SIDE_LEGS, Column, Ink
@@ -177,7 +178,8 @@ def build(ctx):
     # --- greave --------------------------------------------------------------------------------
     around = lambda *ys: (lambda u: curve(np.radians([-180, -120, -90, -45, 0, 45, 90, 120, 180]), ys)(ang(u)))
     g_top = around(0.462, 0.468, 0.468, 0.458, 0.450, 0.460, 0.474, 0.474, 0.462)
-    g_bot = around(0.166, 0.146, 0.150, 0.1645, 0.1870, 0.1645, 0.150, 0.146, 0.166)
+    g_back = lambda u: curve(np.radians([-180, -120, -90, -74, 74, 90, 120, 180]), (0.166, 0.146, 0.149, 0.157, 0.157, 0.149, 0.146, 0.166))(ang(u))
+    g_bot = lambda u: g_back(u) + 0.0290 * np.clip(1 - np.abs(np.sin(ang(u))) * 1.04, 0, 1) * (np.cos(ang(u)) > 0)
     ga = np.r_[np.linspace(-180, -45, 8)[:-1], np.linspace(-45, 45, 11), np.linspace(45, 180, 8)[1:]]
     greave = Plate(col, g_top, g_bot, off=lambda u, v: 0.0018 * np.clip(1 - np.abs(ang(u)) / 0.5, 0, 1) + 0.0015 * smoothstep(0.05, 0.0, v),
                    us=ga / 360 + 0.5, vs=[0, 0.05, 0.13, 0.22, 0.32, 0.42, 0.52, 0.62, 0.72, 0.82, 0.91, 1.0])
@@ -186,8 +188,8 @@ def build(ctx):
         k = Ink(c, greave, flat)
         k.edge("bot", 0.0036, "silver_edge")
         k.line(G([(1160, 1112), (1166, 1250), (1175, 1440)]), 0.0011, (0, 0))
-        k.gold(P([(178, 0.4040), (150, 0.4130), (122, 0.4250), (100, 0.4275), (82, 0.4235), (64, 0.4165), (50, 0.4040), (36, 0.3840), (25, 0.3640), (14, 0.3400), (6, 0.3200), (0, 0.3030)]), [0.0056, 0.0062, 0.0064, 0.0062, 0.0058, 0.0050, 0.0040, 0.0014], (0.02, 0.04))
-        k.gold(P([(-178, 0.4040), (-150, 0.4100), (-122, 0.4180), (-98, 0.4180), (-78, 0.4130), (-60, 0.4030), (-44, 0.3880), (-31, 0.3680), (-20, 0.3460), (-9, 0.3230), (0, 0.3030)]), [0.0056, 0.0060, 0.0062, 0.0060, 0.0056, 0.0050, 0.0040, 0.0014], (0.02, 0.04))
+        k.gold(P([(180, 0.4035), (150, 0.4130), (122, 0.4250), (100, 0.4275), (82, 0.4235), (64, 0.4165), (50, 0.4040), (36, 0.3840), (25, 0.3640), (14, 0.3400), (6, 0.3200), (0, 0.3030)]), [0.0056, 0.0062, 0.0064, 0.0062, 0.0058, 0.0050, 0.0040, 0.0014], (0.0, 0.04))
+        k.gold(P([(-180, 0.4035), (-150, 0.4100), (-122, 0.4180), (-98, 0.4180), (-78, 0.4130), (-60, 0.4030), (-44, 0.3880), (-31, 0.3680), (-20, 0.3460), (-9, 0.3230), (0, 0.3030)]), [0.0056, 0.0060, 0.0062, 0.0060, 0.0056, 0.0050, 0.0040, 0.0014], (0.0, 0.04))
         # Stepped point under the knee.
         k.gold(G([(1026, 668), (1052, 680), (1063, 702), (1058, 732), (1045, 758)]), 0.0030, (0, 0))
         k.gold(G([(1230, 652), (1200, 676), (1186, 702), (1190, 728), (1204, 750)]), 0.0030, (0, 0))
@@ -230,96 +232,132 @@ def _cap(o, z, rect):
     return Part(v, [[i, (i + 1) % m, m] for i in range(m)], rect=rect, angle=60)
 
 
-# Sabaton from heel to toe: z, top, bottom, height of the widest line and half width.
+# Sabaton from heel to toe: z, top, widest line, bottom, half width, exponents of the upper and lower half of the section.
 SHOE = np.array([
-    (-0.090, 0.090, 0.070, 0.080, 0.0080), (-0.086, 0.107, 0.068, 0.085, 0.0180), (-0.070, 0.126, 0.0645, 0.088, 0.0285), (-0.040, 0.134, 0.0600, 0.085, 0.0325),
-    (-0.005, 0.130, 0.0440, 0.072, 0.0345), (0.030, 0.110, 0.0080, 0.045, 0.0395), (0.058, 0.0815, 0.0050, 0.033, 0.0460), (0.082, 0.0625, 0.0045, 0.029, 0.0500),
-    (0.106, 0.0480, 0.0045, 0.024, 0.0440), (0.127, 0.0335, 0.0050, 0.018, 0.0290), (0.140, 0.0225, 0.0060, 0.014, 0.0145), (0.147, 0.0130, 0.0070, 0.010, 0.0012)])
+    (-0.052, 0.1200, 0.0740, 0.0560, 0.0262, 2.4, 3.0), (-0.036, 0.1240, 0.0720, 0.0530, 0.0292, 2.3, 3.0), (-0.015, 0.1290, 0.0690, 0.0430, 0.0340, 2.0, 2.8),
+    (0.004, 0.1270, 0.0660, 0.0265, 0.0392, 1.65, 2.1), (0.020, 0.1210, 0.0590, 0.0085, 0.0425, 1.42, 1.7), (0.036, 0.1090, 0.0465, 0.0018, 0.0455, 1.22, 1.52),
+    (0.052, 0.0885, 0.0360, 0.0004, 0.0490, 1.12, 1.5), (0.070, 0.0665, 0.0290, 0.0, 0.0512, 1.10, 1.32), (0.088, 0.0575, 0.0255, 0.0002, 0.0490, 1.12, 1.28),
+    (0.106, 0.0480, 0.0225, 0.0010, 0.0412, 1.16, 1.30), (0.122, 0.0378, 0.0190, 0.0026, 0.0305, 1.24, 1.5), (0.134, 0.0282, 0.0165, 0.0050, 0.0195, 1.36, 1.6),
+    (0.1425, 0.0180, 0.0132, 0.0075, 0.0090, 1.6, 1.7), (0.147, 0.0118, 0.0112, 0.0100, 0.0006, 2.0, 2.0)])
+RIM = np.array([(-0.052, 0.068), (-0.036, 0.063), (-0.015, 0.0525), (0.004, 0.0375), (0.0175, 0.0230), (0.030, 0.0160), (0.050, 0.0125), (0.075, 0.0115), (0.100, 0.0120), (0.125, 0.0130), (0.140, 0.0125), (0.147, 0.0111)])
+WIDE = 0.72
+SLOPE = 0.70  # the seams of the lames lie in planes z - SLOPE * y = const
+SEAMS = (-0.0480, -0.0095, 0.0275)
 
 
 class Shoe:
-    """Lofted shoe: `t` runs from heel to toe, `th` around the foot with zero upwards."""
+    """Lofted shoe: `z` runs from heel to toe, `th` around the foot with zero on the ridge."""
 
     def __init__(self, x0):
         z = SHOE[:, 0]
         self.x0, self.z0, self.z1 = x0, z[0], z[-1]
-        self.top, self.bot, self.mid, self.half = (curve(z, SHOE[:, k]) for k in (1, 2, 3, 4))
+        self.top, self.mid, self.bot, self.half, self.pu, self.pl = (curve(z, SHOE[:, k]) for k in range(1, 7))
+        self.rim = curve(*RIM.T)
+        # Angle of the welt line at each station.
+        self.zs, th = np.linspace(self.z0, self.z1, 160), np.linspace(np.pi / 2, np.pi, 240)
+        y = self(self.zs[:, None], th[None])[..., 1]
+        self.welts = np.array([np.interp(-r, -q, th) for r, q in zip(self.rim(self.zs), y)])
 
-    def t(self, z):
-        return (np.asarray(z, float) - self.z0) / (self.z1 - self.z0)
-
-    def __call__(self, t, th, off=0.0):
-        t, th = np.broadcast_arrays(np.clip(np.asarray(t, float), 0, 1), np.asarray(th, float))
-        z = self.z0 + (self.z1 - self.z0) * t
+    def __call__(self, z, th, off=0.0, low=False):
+        z, th = np.broadcast_arrays(np.clip(np.asarray(z, float), self.z0, self.z1), np.asarray(th, float))
         c, s = np.cos(th), np.sin(th)
-        m = self.mid(z)
-        h = np.where(c > 0, self.top(z) - m, m - self.bot(z))
-        p = np.where(c > 0, 1.38, 2.8)
-        r = ((np.abs(s) / self.half(z)) ** p + (np.abs(c) / h) ** p) ** (-1 / p) + off
+        m, top, pu = self.mid(z), self.top(z), self.pu(z)
+        if low:  # quarters that stop under the ankle and stay below the lames
+            k = smoothstep(0.004, 0.034, z)
+            top, pu = lerp(np.interp(z, [-0.040, -0.015, 0.010], [0.106, 0.103, 0.098]), top - 0.004, k), lerp(3.0, pu, k)
+        h = np.maximum(np.where(c > 0, top - m, m - self.bot(z)), 5e-4)
+        p = np.where(c > 0, pu, self.pl(z))
+        r = ((np.abs(s) / np.maximum(self.half(z), 5e-4)) ** p + (np.abs(c) / h) ** p) ** (-1 / p) + off
         return np.stack([self.x0 + r * s, m + r * c, z], -1)
+
+    def welt(self, z):
+        return np.interp(z, self.zs, self.welts)
+
+    def angle(self, z, s):
+        """Angle of the line `s`: 0 on the ridge, WIDE along the widest line, 1 on the welt."""
+        a = np.abs(s)
+        return np.sign(s) * np.where(a < WIDE, a / WIDE * np.pi / 2, np.pi / 2 + (self.welt(z) - np.pi / 2) * (a - WIDE) / (1 - WIDE))
+
+    def cut(self, plane, s):
+        """Station where the line at `s` (-1 and 1: the welt) crosses the seam plane."""
+        plane, s = np.broadcast_arrays(np.asarray(plane, float), np.asarray(s, float))
+        lo, hi = np.full(s.shape, self.z0), np.full(s.shape, self.z1)
+        for _ in range(26):
+            z = (lo + hi) / 2
+            over = z - SLOPE * self(z, self.angle(z, s))[..., 1] > plane
+            lo, hi = np.where(over, lo, z), np.where(over, z, hi)
+        return (lo + hi) / 2
 
 
 def _foot(ctx, feather):
-    """Heeled sabaton: overlapping lames with a central ridge, a block heel and a winged ankle cuff."""
+    """Heeled sabaton: pointed hull, three chevron lames, a heel in one piece with its counter and a winged ankle cuff."""
     out = []
     x0 = ctx.p("foot_l")[0]
     shoe = Shoe(x0)
-    zt = shoe.t
 
     def foot_weights(p):
         k = smoothstep(0.045, 0.085, p.v[:, 2])
         return p.blend({"foot_l": 1 - k, "ball_l": k})
 
     profile = lambda p: p[..., [2, 1]]
-    base = Plate(shoe, zt(0.082), 0.0, D(180), D(-180), 0.0, nu=20, vs=zt(np.array([-0.090, -0.086, -0.074, -0.056, -0.036, -0.012, 0.012, 0.030, 0.045, 0.060, 0.082])) / zt(0.082))
+    front = lambda p: np.stack([p[..., 0] - x0, p[..., 1]], -1)
+    zs = np.array([-0.050, -0.036, -0.020, -0.004, 0.010, 0.022, 0.036, 0.054, 0.072, 0.092, 0.114, 0.134, 0.1435, 0.147])
+    ring = np.radians([0, 32, 58, 80, 96, 112, 130, 154, 180])
+    ring = np.r_[-ring[:0:-1], ring]
+    knots = np.linspace(0, 1, len(ring))
+    base = Surf(lambda u, v: shoe(np.interp(v, np.linspace(0, 1, len(zs)), zs[::-1]), np.interp(u, knots, ring), low=True), us=knots, vs=np.linspace(0, 1, len(zs)))
 
     def paint_shoe(c):
         k = Ink(c, base, profile)
-        for s in ([(778, 1700), (778, 1790), (770, 1850)], [(655, 1800), (668, 1850), (682, 1890)], [(585, 1870), (625, 1845), (665, 1828)]):
-            k.line(SIDE_LEGS(s), 0.0013, (0, 0))
+        k.line(np.column_stack([zs, shoe.rim(zs)])[:-1], 0.0014, (0, 0))
+        k.line(SIDE_LEGS([(655, 1800), (668, 1850), (682, 1890)]), 0.0013, (0, 0))
 
-    out.append(foot_weights(base.solid(0.001, ctx.armor.rect("shoe", *base.size(), paint_shoe, res=0.5), back=False, angle=50)))
+    out.append(foot_weights(base.solid(0.0, ctx.armor.rect("shoe", *base.size(), paint_shoe, res=0.5), back=False, angle=50)))
 
-    ridge = lambda u: np.clip(1 - np.abs(2 * u - 1) * 1.7, 0, 1)
-    half = np.array([0, 0.10, 0.22, 0.36, 0.50, 0.64, 90 / 114, 0.90, 1])  # one knot on the welt
+    half = np.array([0, 0.12, 0.26, 0.42, 0.57, WIDE, 0.86, 1.0])
     us = 0.5 + 0.5 * np.r_[-half[:0:-1], half]
-    back = lambda z, by, e=1.05: (lambda u: zt(z - by * np.abs(2 * np.asarray(u, float) - 1) ** e))
+    end = shoe.z1 - SLOPE * shoe.mid(shoe.z1)
 
-    def paint_lame(c, plate):
-        k = Ink(c, plate, lambda p: np.stack([p[..., 0] - x0, p[..., 2]], -1))
-        k.edge("bot", 0.0022, "silver_edge", line=0.0010)
+    def lame(a, b, off, vs):
+        def f(u, v):
+            u, v = np.broadcast_arrays(np.asarray(u, float), np.asarray(v, float))
+            s = 2 * u - 1
+            z = shoe.cut(lerp(b, a, v), s)
+            return shoe(z, shoe.angle(z, s), off(np.abs(s), v))
+        return Surf(f, us=us, vs=vs)
+
+    ridge = lambda s: np.clip(1 - s * 2.2, 0, 1)
+    plates = [("instep", lame(SEAMS[0], SEAMS[1] + 0.007, lambda s, v: -0.0010 + 0.0022 * np.clip(2 * v, 0, 1) + 0.0010 * ridge(s), [0, 0.5, 1])),
+              ("lame", lame(SEAMS[1], SEAMS[2] + 0.007, lambda s, v: -0.0010 + 0.0030 * np.clip(2 * v, 0, 1) + 0.0008 * v + 0.0010 * ridge(s), [0, 0.5, 1])),
+              ("toe", lame(SEAMS[2], end, lambda s, v: 0.0006 + 0.0036 * v + 0.0012 * ridge(s) * v, [0, 0.10, 0.24, 0.42, 0.62, 0.82, 1.0]))]
+    X = lambda pts: (np.asarray(pts, float) - [406.5, 1405]) / [742, -742]
+
+    def paint_lame(c, name, plate):
+        k = Ink(c, plate, front)
+        k.edge("top", 0.0, line=0.0016)
+        k.edge("left right", 0.0, line=0.0012)
         k.line([(0, 0.0), (0, 0.16)], 0.0011, (0, 0))
+        for q in {"instep": [[(386, 1322), (386, 1349)], [(426, 1322), (427, 1348)]], "lame": [[(384, 1352), (382, 1370)], [(431, 1354), (433, 1366)]], "toe": []}[name]:
+            k.line(X(q), 0.0008, (0.1, 0.1), 0.6)
 
-    lame = Plate(shoe, back(0.096, 0.046), back(0.0582, 0.052), D(114), D(-114), lambda u, v: 0.0022 + 0.0022 * ridge(u) * (1 - v), us=us, nv=2)
-    out.append(foot_weights(lame.solid(0.0022, ctx.armor.rect("lame", *lame.size(), lambda c: paint_lame(c, lame)), back=False, angle=80)))
-    toe = Plate(shoe, 1.0, back(0.0825, 0.050), D(114), D(-114), lambda u, v: 0.0046 * (1 - 0.85 * v) + 0.0030 * ridge(u) * (1 - v) ** 0.6, us=us, vs=[0, 0.2, 0.4, 0.58, 0.74, 0.88, 1.0])
-    out.append(foot_weights(toe.solid(0.0024, ctx.armor.rect("toe", *toe.size(), lambda c: paint_lame(c, toe)), back=False, angle=80)))
+    for name, plate in plates:
+        out.append(foot_weights(plate.solid(0.0016, ctx.armor.rect(name, *plate.size(), lambda c, a=name, b=plate: paint_lame(c, a, b)), back=False, angle=44)))
 
-    # Sole following the shoe up to the heel.
-    cz = np.array([-0.034, -0.012, 0.006, 0.022, 0.040, 0.062, 0.084, 0.106, 0.127, 0.140, 0.1485])
-    zz = np.minimum(cz, 0.147)
-    flat = smoothstep(0.0, 0.03, cz)
-    hi = lerp(shoe.bot(zz) + 0.0040, 0.0115, flat)
-    lo = np.maximum(lerp(shoe.bot(zz) - 0.0040, 0.0, flat), 0.0065 * smoothstep(0.095, 0.150, cz))
-    wd = lerp(shoe.half(zz) * 0.86, shoe.half(zz) * 0.93 + 0.0016, flat)
-    ring = np.stack([np.column_stack([x0 + sx * wd, y, cz]) for sx, y in ((-1, hi), (1, hi), (1, lo), (-1, lo), (-1, hi))], 1)
-    out.append(foot_weights(Part(ring.reshape(-1, 3), grid_tris(len(cz), 5, False), rect=ctx.plain, angle=30)))
-    heel = box([[x0 - 0.0150, 0, -0.0705], [x0 + 0.0150, 0, -0.0320]], [[x0 - 0.0270, 0.0745, -0.0900], [x0 + 0.0270, 0.0585, -0.0290]])
-    heel.rect = ctx.plain
-    out.append(heel.rigid("foot_l"))
+    out.append(_heel(ctx, x0))
 
     # Black sleeve between the greave and the shoe.
     dx = leg_column(ctx).shift(0.15)
-    y = np.array([0.095, 0.120, 0.150, 0.180, 0.215])
-    tube = Column(y, 0.1474 - np.array([0.031, 0.031, 0.031, 0.031, 0.029]) + dx, 0.1474 + np.array([0.031, 0.031, 0.031, 0.031, 0.029]) + dx, [0.032, 0.027, 0.014, 0.0075, 0.0040], [-0.076, -0.072, -0.068, -0.064, -0.061])
-    p = Plate(tube, 0.215, 0.095, off=0.0, nu=18, nv=4).solid(0.001, ctx.black, back=False, mat="cloth_black", angle=80)
+    y = np.array([0.066, 0.100, 0.125, 0.150, 0.180, 0.215])
+    wide = np.array([0.0262, 0.0345, 0.0350, 0.0335, 0.0310, 0.0290])
+    tube = Column(y, 0.1474 - wide + dx, 0.1474 + wide + dx, [0.024, 0.030, 0.027, 0.014, 0.0075, 0.0040], [-0.070, -0.0775, -0.074, -0.068, -0.064, -0.061])
+    p = Plate(tube, 0.215, 0.066, off=0.0, nu=14, vs=(y - y[0]) / (y[-1] - y[0])).solid(0.001, ctx.black, back=False, mat="cloth_black", angle=80)
     k = smoothstep(0.115, 0.155, p.v[:, 1])
     out.append(p.blend({"calf_l": k, "foot_l": 1 - k}))
 
     # Chevron cuff leaning over the instep: half sections (side, height, depth) of both borders.
     at = [0, 0.30, 0.60, 0.82, 1.0]
-    upper = curve(at, [(0.0, 0.1720, 0.0285), (0.022, 0.1605, 0.0195), (0.0400, 0.1465, 0.0010), (0.0435, 0.1355, -0.0150), (0.0370, 0.1215, -0.0360)])
-    lower = curve(at, [(0.0, 0.1170, 0.0510), (0.022, 0.1065, 0.0440), (0.0405, 0.0930, 0.0230), (0.0445, 0.0840, 0.0070), (0.0410, 0.0725, -0.0095)])
+    upper = curve(at, [(0.0, 0.1720, 0.0285), (0.022, 0.1605, 0.0195), (0.0390, 0.1465, 0.0010), (0.0420, 0.1355, -0.0150), (0.0370, 0.1215, -0.0360)])
+    lower = curve(at, [(0.0, 0.1170, 0.0510), (0.022, 0.1065, 0.0440), (0.0395, 0.0935, 0.0230), (0.0425, 0.0850, 0.0070), (0.0395, 0.0740, -0.0090)])
     cx = x0 + 0.0015
 
     def cuff_surface(u, v):
@@ -338,15 +376,66 @@ def _foot(ctx, feather):
         o = SIDE_LEGS([(672, 1682)])[0]
         k.stroke(o + np.column_stack([np.cos(a), np.sin(a)]) * 0.0050, 0.0013, "dark ink")
         k.line(SIDE_LEGS([(692, 1735), (684, 1762), (668, 1770)]), 0.0011)
-        k = Ink(c, cuff, lambda p: p[..., :2])
-        k.line([(cx, 0.09), (cx, 0.18)], 0.0011, (0, 0))
+        k = Ink(c, cuff, front)
+        k.line([(0.0015, 0.09), (0.0015, 0.18)], 0.0011, (0, 0))
+        for s in (-1, 1):  # small engraved hooks beside the ridge
+            k.line((X([(428, 1301), (426, 1306), (430, 1313), (433, 1304)]) + [0.0045, -0.006]) * [s, 1], 0.0010, (0.2, 0.2), 0.7)
 
-    out.append(cuff.solid(0.003, ctx.armor.rect("ankle_cuff", *cuff.size(), paint_cuff), angle=24).rigid("foot_l"))
+    out.append(cuff.solid(0.003, ctx.armor.rect("ankle_cuff", *cuff.size(), paint_cuff), angle=40).rigid("foot_l"))
 
+    # Wings: every feather is turned about its own axis so that its lower edge swings outwards; that shows the steps
+    # of the fan in front and in profile. Spines are (distance from the middle of the ankle, height, depth).
+    big = [(0.0405, 0.1060, -0.0340), (0.0410, 0.1220, -0.0395), (0.0425, 0.1420, -0.0545), (0.0480, 0.1690, -0.0790), (0.0560, 0.1940, -0.1005), (0.0685, 0.2180, -0.1186)]
+    fan = [(catmull(big, 9), curve([0, 0.14, 0.34, 0.60, 0.82, 1.0], [0.0150, 0.0290, 0.0270, 0.0235, 0.0145, 0.0])),
+           (np.array([(0.0410, 0.1175, -0.0420), (0.0520, 0.1540, -0.0850), (0.0695, 0.1820, -0.1125)]), curve([0, 0.45, 0.8, 1.0], [0.0120, 0.0220, 0.0135, 0.0])),
+           (np.array([(0.0410, 0.1130, -0.0410), (0.0505, 0.1340, -0.0790), (0.0670, 0.1565, -0.1050)]), curve([0, 0.45, 0.8, 1.0], [0.0120, 0.0210, 0.0130, 0.0])),
+           (np.array([(0.0405, 0.1090, -0.0400), (0.0480, 0.1165, -0.0700), (0.0615, 0.1320, -0.0920)]), curve([0, 0.45, 0.8, 1.0], [0.0120, 0.0195, 0.0125, 0.0]))]
     for sgn in (1, -1):
-        root = np.array([cx + sgn * 0.0400, 0.1110, -0.0410])
-        nrm = unit([sgn * 1.0, 0.0, 0.42])
-        fan = [(14, 0.057, 0.022, 0.05), (29, 0.079, 0.024, 0.06), (40, 0.103, 0.026, 0.07), (49, 0.137, 0.032, 0.06)]
-        out += [f.rigid("foot_l") for f in wing(fan, root, (sgn * 0.26, 0.0, -1.0), (sgn * 0.08, 1, 0), nrm, rect=feather, curl=0.06, nseg=7)]
-        out.append(_disc(root + nrm * 0.0062, unit([sgn * 1.0, 0.0, 0.15]), 0.0165, 0.0036, ctx.plain, 14).rigid("foot_l"))
+        for i, (q, width) in enumerate(fan):
+            m = 8 if i == 0 else 6
+            p = resample(catmull(q, 40) if len(q) == 3 else q, m + 1) * [sgn, 1, 1] + [cx, 0, 0]
+            t = unit(np.gradient(p, axis=0))
+            n = unit([sgn * np.cos(TWIST), 0, 0] + unit(np.cross([1.0, 0, 0], t)) * np.sin(TWIST))
+            out.append(leaf(p - n * 0.0022 * i, n, lambda s, w=width: float(w(s)), 0.0018, nseg=m, ridge=0.6, curl=0.05, rect=feather).rigid("foot_l"))
+        n = unit([sgn * 1.0, 0.0, 0.10])
+        out.append(_disc(np.array([cx + sgn * 0.0415, 0.1130, -0.0375]) + n * 0.0022, n, 0.0130, 0.0034, ctx.plain, 10).rigid("foot_l"))
     return out
+
+
+TWIST = D(38)
+
+
+def _heel(ctx, x0):
+    """Heel and counter in one surface; the seam between them is only drawn."""
+    # Height in front and its slope towards the back, back end, half width and front of each ring, from the ground up.
+    rings = [(0.0025, 0.0, -0.0700, 0.0150, -0.0385), (0.0300, 0.08, -0.0772, 0.0212, -0.0370), (0.0580, 0.23, -0.0885, 0.0290, -0.0350),
+             (0.0760, 0.27, -0.0905, 0.0310, -0.0345), (0.0930, 0.36, -0.0850, 0.0305, -0.0360), (0.0925, 0.36, -0.0818, 0.0274, -0.0360)]
+    b = np.array([0.40, 0.72, 0.93])
+    a = (1 - b ** 2.2) ** (1 / 2.2)
+    side = np.r_[1.0, 1.0, a, 0.0, -a[::-1], -1.0, -1.0, 1.0]
+    deep = np.r_[-1.0, 0.0, b, 1.0, b[::-1], 0.0, -1.0, -1.0]
+    grid = []
+    for y, slope, back, wide, fore in rings:
+        zc = back + 0.030
+        z = np.where(deep < 0, fore, zc + (back - zc) * np.maximum(deep, 0))
+        peak = 0.005 * np.clip(1 - np.abs(side) / 0.75, 0, 1) if y > 0.09 else 0.0
+        grid.append(np.column_stack([x0 + wide * side, y + slope * (fore - z) + peak, z]))
+    g = np.stack(grid, 1)
+    us, vs = np.linspace(0, 1, len(g)), np.array([0, 0.27, 0.54, 0.75, 0.97, 1.0])
+
+    def f(u, v):
+        u, v = np.broadcast_arrays(np.asarray(u, float), np.asarray(v, float))
+        return np.stack([map_coordinates(g[..., k], [np.interp(u, us, np.arange(len(us))).ravel(), np.interp(v, vs, np.arange(len(vs))).ravel()], order=1).reshape(u.shape) for k in range(3)], -1)
+
+    heel = Surf(f, us=us, vs=vs)
+
+    def paint(c):
+        k = Ink(c, heel, lambda p: p[..., [2, 1]])
+        k.line([(-0.034, 0.0577), (-0.092, 0.0711)], 0.0018, (0, 0))
+        k.edge("top", 0.0016, "silver_edge", line=0.0012)
+        k.line([(-0.0362, 0.058), (-0.0368, 0.100)], 0.0016, (0, 0))
+
+    shape = Part(g.reshape(-1, 3), grid_tris(len(us), len(vs)), heel.uv.reshape(-1, 2), angle=42, rect=ctx.armor.rect("heel", *heel.size(), paint, res=0.6))
+    sole = g[:-1, 0]
+    cap = Part(np.vstack([sole, sole.mean(0)]), [[i, (i + 1) % len(sole), len(sole)] for i in range(len(sole))], rect=ctx.plain)
+    return join([shape, cap]).rigid("foot_l")

@@ -41,6 +41,13 @@ class Ink:
         e = {"top": p[:, -1], "bot": p[:, 0], "left": p[0], "right": p[-1]}[side]
         return resample(e, n)
 
+    def level(self, u, y, n=48):
+        """Points of the plate at the columns `u` and the heights `y` (plates whose rows run upwards)."""
+        u, y = np.broadcast_arrays(np.asarray(u, float), np.asarray(y, float))
+        pl, v = self.plate, np.linspace(0, 1, n)
+        g = _bilinear(pl.us, pl.vs, pl.p, *np.meshgrid(u, v, indexing="ij"))
+        return np.array([[np.interp(h, q[:, 1], q[:, i]) for i in range(3)] for q, h in zip(g, y)])
+
     def dist(self, pts):
         """Distance of every pixel to a dense polyline and the index of the nearest sample."""
         d, i = cKDTree(pts).query(self.flat)
