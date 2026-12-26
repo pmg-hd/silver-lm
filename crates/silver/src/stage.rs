@@ -6,6 +6,7 @@ use std::collections::{HashMap, VecDeque};
 use anyhow::Result;
 use glam::{Mat4, Quat, Vec3};
 use slm_anim::{AnimEnv, Animator, CharacterAsset, ClipLibrary, Sockets};
+use slm_core::events::{Footfall, SurfaceKind};
 use slm_core::material::Texture;
 use slm_core::mesh::ModelData;
 use slm_core::scene::{
@@ -112,6 +113,7 @@ pub struct Stage {
     puppets: HashMap<ActorId, Puppet>,
     effects: EffectQueue,
     frame: SceneFrame,
+    footfalls: Vec<Footfall>,
     counter: u64,
     breath: f32,
 }
@@ -150,6 +152,7 @@ impl Stage {
             puppets: HashMap::new(),
             effects: EffectQueue::default(),
             frame: SceneFrame::default(),
+            footfalls: Vec::new(),
             counter: 0,
             breath: 0.0,
         })
@@ -162,6 +165,11 @@ impl Stage {
 
     pub fn frame(&self) -> &SceneFrame {
         &self.frame
+    }
+
+    /// Feet that came down in the picture built last, to be heard along with it.
+    pub fn footfalls(&self) -> &[Footfall] {
+        &self.footfalls
     }
 
     /// Builds the renderer input for the current view. Returns the rumble requested by events.
@@ -179,6 +187,7 @@ impl Stage {
             ..SceneFrame::default()
         };
         let sim_dt = dt * view.atmosphere.time_scale;
+        self.footfalls.clear();
         let mut bracer = Vec3::ZERO;
         for actor in &view.actors {
             if actor.kind == ActorKind::Drone {
@@ -242,6 +251,23 @@ impl Stage {
         };
         puppet.animator.update(asset, &self.clips, actor, &env, dt);
         let sockets = *puppet.animator.sockets();
+        if actor.kind != ActorKind::Echo {
+            for step in puppet.animator.footfalls().into_iter().flatten() {
+                let footfall = Footfall {
+                    kind: actor.kind,
+                    pos: step.position,
+                    surface: match actor.body.motion {
+                        Motion::WallRun { .. } => SurfaceKind::Stone,
+                        _ => game.surface_at(step.position).unwrap_or_default(),
+                    },
+                    force: if step.settling { 0.12 } else { effort(actor) },
+                    // Slow motion stretches the step, and the sound waits in real time.
+                    roll: step.roll / view.atmosphere.time_scale.max(0.1),
+                };
+                self.effects.footfall(&footfall);
+                self.footfalls.push(footfall);
+            }
+        }
 
         let height = match actor.kind {
             ActorKind::Warden => 3.6,
@@ -382,6 +408,17 @@ impl Stage {
                 color: Vec3::new(0.25, 0.9, 1.9),
             });
         }
+    }
+}
+
+/// How hard the steps of an actor are.
+fn effort(actor: &ActorView) -> f32 {
+    let pace = (0.2 + 0.095 * actor.body.velocity.with_y(0.0).length()).min(1.0);
+    match actor.body.motion {
+        Motion::Crouch => pace * 0.35,
+        Motion::Ground | Motion::Search | Motion::EnemyAim | Motion::WallRun { .. } => pace,
+        // Blows and parries are planted firmly, however little ground they cover.
+        _ => pace.max(0.45),
     }
 }
 

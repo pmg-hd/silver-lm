@@ -2,7 +2,7 @@
 //! measurements for every area, a tour through the prologue and all effects.
 //!
 //! ```text
-//! cargo run -p slm-audio --example render_demo -- <folder> [areas] [tour] [effects]
+//! cargo run -p slm-audio --example render_demo -- <folder> [areas] [tour] [effects] [steps]
 //! ```
 
 mod report;
@@ -16,7 +16,7 @@ use report::Take;
 use slm_audio::sfx::Sfx;
 use slm_audio::{AudioControl, AudioRenderer};
 use slm_core::audio::{AudioState, MusicArea, UiSound};
-use slm_core::events::{GameEvent, PropSound, SurfaceKind};
+use slm_core::events::{Footfall, GameEvent, PropSound, SurfaceKind};
 use slm_core::settings::AudioSettings;
 use slm_core::ui_model::Speaker;
 use slm_core::view::ActorKind;
@@ -217,10 +217,12 @@ fn play_prologue(stage: &mut Stage) {
             } else {
                 SurfaceKind::Stone
             };
-            s.control.event(&GameEvent::Footstep {
+            s.control.footfall(&Footfall {
+                kind: ActorKind::Silver,
                 pos: ahead(4.0),
                 surface,
-                intensity: 0.7,
+                force: 0.7,
+                roll: 0.0,
             });
         }
         for (at, event) in script(ahead(4.0)) {
@@ -266,7 +268,13 @@ fn script(pos: Vec3) -> Vec<(f32, GameEvent)> {
                 speaker: Speaker::Silver,
             },
         ),
-        (20.0, Jump { pos }),
+        (
+            20.0,
+            Jump {
+                pos,
+                surface: SurfaceKind::Stone,
+            },
+        ),
         (
             20.6,
             Land {
@@ -476,6 +484,44 @@ fn effects(stage: &mut Stage, folder: &std::path::Path) -> Result<()> {
     show(&take, folder, "effects", 5.0)
 }
 
+/// Walking, running and sprinting over every kind of ground.
+fn steps(stage: &mut Stage, folder: &std::path::Path) -> Result<()> {
+    const PACES: [(f32, f32, f32); 3] = [(2.0, 0.39, 0.08), (5.4, 0.71, 0.0), (8.4, 1.0, 0.0)];
+    let grounds = [
+        SurfaceKind::Stone,
+        SurfaceKind::Grass,
+        SurfaceKind::Dirt,
+        SurfaceKind::Water,
+        SurfaceKind::Metal,
+        SurfaceKind::Crystal,
+    ];
+    stage.state = AudioState {
+        wind: 0.0,
+        ..AudioState::default()
+    };
+    stage.control.set_settings(&AudioSettings {
+        music: 0.0,
+        ..AudioSettings::default()
+    });
+    let mut next = 0.5;
+    stage.run(grounds.len() as f32 * 7.5, |s, t| {
+        let ground = grounds[((t / 7.5) as usize).min(grounds.len() - 1)];
+        let (speed, force, roll) = PACES[((t % 7.5) / 2.5) as usize];
+        if t >= next {
+            next = t + (0.30 + 0.29 * speed) / speed;
+            s.control.footfall(&Footfall {
+                kind: ActorKind::Silver,
+                pos: Vec3::new(0.0, 0.0, -3.5),
+                surface: ground,
+                force,
+                roll,
+            });
+        }
+    });
+    let take = stage.take();
+    show(&take, folder, "steps", 2.5)
+}
+
 fn main() -> Result<()> {
     let mut args = std::env::args().skip(1);
     let folder = PathBuf::from(args.next().unwrap_or_else(|| "audio-demo".into()));
@@ -492,6 +538,9 @@ fn main() -> Result<()> {
     }
     if wants("effects") {
         effects(&mut stage, &folder)?;
+    }
+    if wants("steps") {
+        steps(&mut stage, &folder)?;
     }
     Ok(())
 }

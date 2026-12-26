@@ -156,6 +156,11 @@ pub struct AudioRenderer {
 }
 
 impl AudioRenderer {
+    /// Whether every effect can be heard already. The score takes longer.
+    pub fn effects_ready(&self) -> bool {
+        self.sounds.complete()
+    }
+
     pub(crate) fn new(
         rate: u32,
         shared: Arc<Shared>,

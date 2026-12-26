@@ -1,108 +1,141 @@
 //! Feet, cloth, hands, water and the energy grapple.
 
-use tono_core::dsl::SeqWave;
+use tono_core::dsl::{Node, NoiseColor, SeqWave};
 
 use super::recipe::*;
 use crate::synth::*;
 
-// --- Steps: heel, then the scuff of the sole rolling forward ---
+// --- Steps ---
+//
+// A step is a collision: the heel strikes, the ground answers with the resonances of its material,
+// and then the sole rolls over it and rubs. The pieces are apart because the animation decides when
+// each one happens and the force of the step how loud each one is.
 
-pub fn step_stone(v: &mut Vary) -> Fx {
-    let size = v.range(0.88, 1.14);
-    let scuff = v.range(0.045, 0.07);
+/// The heel meets something hard: `body` answers and the weight of the leg follows.
+fn heel(v: &mut Vary, body: &[(f32, f32, f32)], size: f32, hardness: f32) -> Fx {
+    let size = size * v.range(0.90, 1.12);
+    let hardness = hardness + v.range(-0.05, 0.05);
+    Fx::new(0.26)
+        .layer(1.0, struck(hardness, &v.body(body, size)))
+        .layer(0.28, thump(v.near(126.0, 0.1), 74.0, 0.03, 0.070))
+}
+
+/// The heel sinks into something soft, which takes the sting out of it.
+fn press(v: &mut Vary, weight: f32, center: f32, secs: f32) -> Fx {
     Fx::new(0.28)
-        .layer(1.0, struck(0.55, &v.body(FLAGSTONE, size)))
-        .layer(0.34, thump(v.near(128.0, 0.1), 74.0, 0.03, 0.075))
-        .layer(0.34, puff(WHITE, v.near(2_700.0, 0.2), 0.6, 0.038))
-        .at(
-            scuff,
-            0.26,
-            noise(PINK)
-                .bp(v.near(1_500.0, 0.25), 0.6)
-                .env(0.012, 0.06, 0.0, 0.0),
+        .layer(weight, thump(v.near(108.0, 0.12), 62.0, 0.035, 0.085))
+        .layer(
+            1.0 - 0.4 * weight,
+            puff(PINK, v.near(center, 0.2), 0.5, secs),
         )
-        .at(scuff * 0.5, 0.10, debris(220.0, PEBBLES, 0.10))
 }
 
-pub fn step_grass(v: &mut Vary) -> Fx {
-    let crush = v.range(0.09, 0.13);
+/// The sole rolling and rubbing: a swell of noise around `center` that lasts `secs`.
+fn rub(v: &mut Vary, color: NoiseColor, center: f32, secs: f32) -> Node {
+    let center = v.near(center, 0.2);
+    noise(color)
+        .bp(arch(center * 0.65, center, secs * 0.35, secs), 0.6)
+        .env(secs * 0.22, secs, 0.0, 0.0)
+}
+
+/// Loose bits under the sole.
+fn grit(v: &mut Vary, density: f32, center: f32, secs: f32) -> Node {
+    dust(v.near(density, 0.3), 0.0009)
+        .bp(v.near(center, 0.2), 0.7)
+        .env(0.006, secs, 0.0, 0.0)
+}
+
+pub fn heel_stone(v: &mut Vary) -> Fx {
+    let click = v.near(2_700.0, 0.2);
+    heel(v, FLAGSTONE, 0.92, 0.70).layer(0.45, puff(WHITE, click, 0.6, 0.016))
+}
+
+pub fn sole_stone(v: &mut Vary) -> Fx {
+    let secs = v.range(0.05, 0.075);
+    Fx::new(0.24)
+        .layer(0.70, struck(0.38, &v.body(FLAGSTONE, 0.82)))
+        .layer(0.60, rub(v, PINK, 1_600.0, secs))
+        .at(0.012, 0.22, debris(220.0, PEBBLES, 0.09))
+}
+
+pub fn heel_grass(v: &mut Vary) -> Fx {
+    let secs = v.range(0.08, 0.11);
+    press(v, 0.75, 700.0, 0.05).layer(0.50, rub(v, PINK, 2_300.0, secs))
+}
+
+pub fn sole_grass(v: &mut Vary) -> Fx {
+    let secs = v.range(0.10, 0.15);
     Fx::new(0.32)
-        .layer(0.55, thump(v.near(104.0, 0.12), 62.0, 0.035, 0.085))
-        .layer(
-            0.70,
-            noise(PINK)
-                .bp(arch(1_100.0, v.near(2_700.0, 0.2), 0.02, crush), 0.55)
-                .env(0.010, crush, 0.0, 0.0),
-        )
-        .layer(
-            0.45,
-            dust(v.near(620.0, 0.3), 0.0010)
-                .bp(v.near(2_300.0, 0.2), 0.7)
-                .env(0.006, crush, 0.0, 0.0),
-        )
-        .at(
-            0.07,
-            0.28,
-            noise(WHITE)
-                .bp(v.near(3_400.0, 0.2), 0.7)
-                .env(0.03, 0.09, 0.0, 0.0),
-        )
+        .layer(0.80, rub(v, PINK, 2_700.0, secs))
+        .layer(0.50, grit(v, 620.0, 2_400.0, secs))
+        .at(0.05, 0.28, rub(v, WHITE, 3_500.0, 0.09))
 }
 
-pub fn step_dirt(v: &mut Vary) -> Fx {
-    Fx::new(0.30)
-        .layer(0.65, thump(v.near(118.0, 0.12), 66.0, 0.03, 0.090))
-        .layer(0.80, puff(PINK, v.near(760.0, 0.2), 0.5, 0.055))
-        .layer(
-            0.42,
-            dust(v.near(900.0, 0.3), 0.0008)
-                .lp(3_800.0, 0.6)
-                .env(0.008, 0.10, 0.0, 0.0),
-        )
-        .at(
-            0.055,
-            0.20,
-            noise(PINK)
-                .bp(v.near(1_900.0, 0.2), 0.6)
-                .env(0.015, 0.06, 0.0, 0.0),
-        )
+pub fn heel_dirt(v: &mut Vary) -> Fx {
+    press(v, 0.70, 780.0, 0.050).layer(0.35, grit(v, 700.0, 1_700.0, 0.05))
 }
 
-pub fn step_water(v: &mut Vary) -> Fx {
-    let drops = bubbles(v, 9, 0.03, 0.22, 700.0, 2_300.0);
+pub fn sole_dirt(v: &mut Vary) -> Fx {
+    let secs = v.range(0.07, 0.10);
+    Fx::new(0.28)
+        .layer(0.65, rub(v, PINK, 1_250.0, secs))
+        .layer(0.60, grit(v, 950.0, 2_100.0, secs * 1.1))
+        .at(0.02, 0.20, debris(170.0, PEBBLES, 0.08))
+}
+
+pub fn heel_water(v: &mut Vary) -> Fx {
+    let slap = slide(v.near(3_600.0, 0.2), 900.0, 0.12);
+    Fx::new(0.32)
+        .layer(0.65, thump(v.near(150.0, 0.12), 80.0, 0.04, 0.080))
+        .layer(0.80, noise(WHITE).bp(slap, 0.5).env(0.006, 0.13, 0.0, 0.0))
+        .layer(0.25, bubbles(v, 4, 0.03, 0.12, 700.0, 1_900.0))
+}
+
+pub fn sole_water(v: &mut Vary) -> Fx {
+    let drops = bubbles(v, 8, 0.02, 0.22, 800.0, 2_400.0);
     Fx::new(0.42)
-        .layer(0.55, thump(v.near(150.0, 0.12), 80.0, 0.04, 0.080))
-        .layer(
-            0.80,
-            noise(WHITE)
-                .bp(slide(v.near(3_600.0, 0.2), 900.0, 0.16), 0.5)
-                .env(0.010, 0.17, 0.0, 0.0),
-        )
-        .layer(0.42, drops)
-        .at(
-            0.09,
-            0.30,
-            noise(PINK)
-                .bp(v.near(2_300.0, 0.2), 0.7)
-                .env(0.03, 0.14, 0.0, 0.0),
-        )
+        .layer(0.80, rub(v, PINK, 2_200.0, 0.17))
+        .layer(0.45, drops)
 }
 
-pub fn step_metal(v: &mut Vary) -> Fx {
-    let size = v.range(0.9, 1.15);
-    Fx::new(0.40)
-        .layer(1.0, struck(0.55, &v.body(PLATE, size)).decay(0.24))
-        .layer(0.40, thump(v.near(140.0, 0.1), 84.0, 0.03, 0.070))
-        .layer(0.18, puff(WHITE, v.near(3_600.0, 0.2), 0.7, 0.022))
+pub fn heel_metal(v: &mut Vary) -> Fx {
+    heel(v, PLATE, 0.9, 0.72)
 }
 
-pub fn step_crystal(v: &mut Vary) -> Fx {
+pub fn sole_metal(v: &mut Vary) -> Fx {
+    Fx::new(0.34)
+        .layer(0.80, struck(0.40, &v.body(PLATE, 0.85)).decay(0.20))
+        .layer(0.35, rub(v, PINK, 2_000.0, 0.06))
+}
+
+pub fn heel_crystal(v: &mut Vary) -> Fx {
     let size = v.range(0.92, 1.1);
-    Fx::new(0.50)
-        .layer(0.70, struck(0.5, &v.body(FLAGSTONE, 0.8)))
-        .layer(0.60, struck(0.7, &v.body(GLASS, size)).decay(0.34))
-        .layer(0.40, thump(v.near(140.0, 0.1), 84.0, 0.03, 0.070))
-        .at(0.05, 0.10, debris(160.0, GLASS, 0.14))
+    heel(v, FLAGSTONE, 0.8, 0.60).layer(0.60, struck(0.7, &v.body(GLASS, size)).decay(0.30))
+}
+
+pub fn sole_crystal(v: &mut Vary) -> Fx {
+    Fx::new(0.36)
+        .layer(0.55, rub(v, PINK, 1_900.0, 0.06))
+        .layer(0.45, struck(0.5, &v.body(GLASS, 0.85)).decay(0.24))
+        .at(0.02, 0.12, debris(160.0, GLASS, 0.10))
+}
+
+/// Silver's armoured boot answers the blow as well: thin plate held by leather, so it is short.
+pub fn sabaton(v: &mut Vary) -> Fx {
+    let size = v.range(0.92, 1.1);
+    let rattle = v.range(0.016, 0.028);
+    Fx::new(0.22)
+        .layer(1.0, struck(0.70, &v.body(GREAVE, size)))
+        .at(rattle, 0.30, struck(0.80, &v.body(GREAVE, size * 0.86)))
+}
+
+/// Tonnes of statue on one foot.
+pub fn colossus_step(v: &mut Vary) -> Fx {
+    Fx::new(0.60)
+        .layer(1.0, thump(v.near(92.0, 0.08), 41.0, 0.05, 0.19))
+        .layer(0.50, struck(0.32, &v.body(STATUE, 1.35)))
+        .layer(0.24, puff(PINK, v.near(620.0, 0.2), 0.5, 0.09))
+        .at(0.03, 0.16, debris(240.0, PEBBLES, 0.22))
 }
 
 // --- Clothes and equipment ---
@@ -150,10 +183,9 @@ pub fn gear(v: &mut Vary) -> Fx {
 
 // --- Jumps and landings ---
 
+/// Legs and air. The ground they leave or meet sounds apart, through the pieces of a step.
 pub fn jump(v: &mut Vary) -> Fx {
     Fx::new(0.36)
-        .layer(0.55, struck(0.4, &v.body(FLAGSTONE, 1.1)))
-        .layer(0.50, puff(PINK, 1_300.0, 0.5, 0.05))
         .layer(0.90, whoosh(420.0, v.near(1_500.0, 0.15), 0.7, 0.07, 0.17))
         .at(
             0.03,
@@ -167,7 +199,6 @@ pub fn jump(v: &mut Vary) -> Fx {
 pub fn land_soft(v: &mut Vary) -> Fx {
     Fx::new(0.40)
         .layer(1.0, thump(v.near(122.0, 0.08), 58.0, 0.05, 0.14))
-        .layer(0.55, struck(0.4, &v.body(FLAGSTONE, 1.25)))
         .layer(0.30, puff(PINK, v.near(900.0, 0.2), 0.5, 0.09))
         .at(
             0.03,
@@ -183,9 +214,7 @@ pub fn land_hard(v: &mut Vary) -> Fx {
     let turn = v.range(0.17, 0.21);
     Fx::new(0.85)
         .layer(1.0, thump(v.near(138.0, 0.08), 44.0, 0.07, 0.26))
-        .layer(0.60, struck(0.35, &v.body(FLAGSTONE, 1.4)))
         .layer(0.35, puff(PINK, 700.0, 0.4, 0.14))
-        .at(0.02, 0.16, debris(260.0, PEBBLES, 0.30))
         .at(
             turn,
             0.42,
@@ -194,7 +223,6 @@ pub fn land_hard(v: &mut Vary) -> Fx {
                 .env(0.10, 0.22, 0.0, 0.0),
         )
         .at(turn + 0.10, 0.40, thump(96.0, 58.0, 0.05, 0.12))
-        .at(turn + 0.27, 0.34, struck(0.45, &v.body(FLAGSTONE, 1.1)))
         .glue(1.3)
 }
 
@@ -222,29 +250,20 @@ pub fn slide_end(v: &mut Vary) -> Fx {
         .at(0.06, 0.40, thump(110.0, 70.0, 0.03, 0.08))
 }
 
-/// Three quick steps along a wall, with a hand dragging over it.
+/// A hand dragging over the wall and the air rushing by. The steps come from the animation.
 pub fn wall_run(v: &mut Vary) -> Fx {
-    let mut fx = Fx::new(1.0)
+    Fx::new(1.0)
         .layer(
-            0.34,
+            0.60,
             noise(PINK)
-                .bp(wander(1_100.0, 2_100.0, 14.0, 5), 0.8)
+                .bp(
+                    wander(v.near(1_100.0, 0.15), v.near(2_100.0, 0.15), 14.0, v.seed()),
+                    0.8,
+                )
                 .env(0.05, 0.80, 0.0, 0.0),
         )
-        .layer(0.16, debris(240.0, PEBBLES, 0.85))
-        .layer(0.40, whoosh(300.0, 900.0, 0.6, 0.20, 0.60));
-    for i in 0..4 {
-        let at = 0.02 + i as f32 * v.near(0.215, 0.04);
-        let size = v.range(0.9, 1.15);
-        fx = fx
-            .at(
-                at,
-                0.90 - 0.12 * i as f32,
-                struck(0.55, &v.body(FLAGSTONE, size)),
-            )
-            .at(at, 0.45, thump(130.0, 82.0, 0.025, 0.06));
-    }
-    fx
+        .layer(0.24, debris(240.0, PEBBLES, 0.85))
+        .layer(0.70, whoosh(300.0, 900.0, 0.6, 0.20, 0.60))
 }
 
 pub fn ledge_grab(v: &mut Vary) -> Fx {

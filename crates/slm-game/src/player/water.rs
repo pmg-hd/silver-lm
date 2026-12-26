@@ -56,7 +56,10 @@ impl Player {
         if ctx.controls.take(Buttons::JUMP) {
             // Out of the water like a dolphin, high enough to catch a ledge.
             self.vel.y = 7.2;
-            ctx.events.push(GameEvent::Jump { pos: self.pos });
+            ctx.events.push(GameEvent::Jump {
+                pos: self.pos,
+                surface: slm_core::events::SurfaceKind::Water,
+            });
             self.enter(State::Air(Air {
                 jumped: true,
                 thrown: true,

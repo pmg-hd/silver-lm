@@ -136,7 +136,7 @@ impl Player {
         if advanced < run.speed * dt * 0.35 {
             return self.leave_wall(run, 1.0);
         }
-        // Footsteps on the stone, quicker than on the ground.
+        // Noise of the steps on the stone, quicker than on the ground.
         self.stride += run.speed * dt / 1.45;
         if self.stride >= 1.0 {
             self.stride -= 1.0;
@@ -155,7 +155,10 @@ impl Player {
         self.vel = run.along * run.speed.max(metrics::SPRINT_SPEED) * (1.0 - 0.25 * steer)
             + run.normal * (3.2 + 3.4 * steer)
             + Vec3::Y * metrics::JUMP_SPEED * 0.94;
-        ctx.events.push(GameEvent::Jump { pos: self.pos });
+        ctx.events.push(GameEvent::Jump {
+            pos: self.pos,
+            surface: slm_core::events::SurfaceKind::Stone,
+        });
         self.enter(State::Air(Air {
             jumped: true,
             thrown: false,

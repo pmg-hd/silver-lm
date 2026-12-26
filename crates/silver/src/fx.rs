@@ -1,7 +1,7 @@
 //! Translates simulation events into particles, transient lights and pad rumble.
 
 use glam::Vec3;
-use slm_core::events::{GameEvent, PropSound, SurfaceKind};
+use slm_core::events::{Footfall, GameEvent, PropSound, SurfaceKind};
 use slm_core::scene::{FxBurst, FxKind, PointLight};
 
 const AETHER: Vec3 = Vec3::new(0.35, 1.5, 3.2);
@@ -63,21 +63,22 @@ impl EffectQueue {
         self.burst(kind, position, normal, scale);
     }
 
+    /// What a foot raises where it comes down.
+    pub fn footfall(&mut self, step: &Footfall) {
+        match step.surface {
+            SurfaceKind::Water => self.burst(FxKind::WaterSplash, step.pos, Vec3::Y, 0.35),
+            _ if step.force < 0.6 => {}
+            SurfaceKind::Grass => self.burst(FxKind::GrassClippings, step.pos, Vec3::Y, 0.35),
+            _ => self.burst(FxKind::FootDust, step.pos, Vec3::Y, step.force * 0.7),
+        }
+    }
+
     /// Queues the effects of one event and returns the rumble it deserves.
     pub fn event(&mut self, event: &GameEvent) -> Option<Rumble> {
         use GameEvent::*;
         let rumble = |low: f32, high: f32, seconds: f32| Some(Rumble { low, high, seconds });
         match *event {
-            Footstep { pos, surface, intensity } => {
-                match surface {
-                    SurfaceKind::Grass if intensity > 0.6 => self.burst(FxKind::GrassClippings, pos, Vec3::Y, 0.35),
-                    SurfaceKind::Water => self.burst(FxKind::WaterSplash, pos, Vec3::Y, 0.35),
-                    _ if intensity > 0.6 => self.burst(FxKind::FootDust, pos, Vec3::Y, intensity * 0.7),
-                    _ => {}
-                }
-                None
-            }
-            Jump { pos } => {
+            Jump { pos, .. } => {
                 self.burst(FxKind::FootDust, pos, Vec3::Y, 0.9);
                 None
             }
@@ -251,7 +252,8 @@ impl EffectQueue {
                 rumble(0.6, 0.3, 0.3)
             }
             SlideEnd { .. } | Climb { .. } | GrappleFire { .. } | SwordSwing { .. } | EnemyAlert { .. }
-            | Line { .. } => None,
+            | Line { .. }
+            | Footstep { .. } => None,
         }
     }
 }

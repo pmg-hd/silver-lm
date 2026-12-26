@@ -119,6 +119,8 @@ pub struct Gait {
     /// Direction of travel relative to the hips, in `(-PI/2, PI/2]` once `backwards` is applied.
     heading: f32,
     backwards: bool,
+    /// Feet whose landing the cycle passed during the last [`Gait::advance`].
+    pub struck: Contacts,
 }
 
 impl Gait {
@@ -152,7 +154,17 @@ impl Gait {
         };
         let step = scale * style.step * step_length(speed / scale);
         let direction = if self.backwards { -1.0 } else { 1.0 };
-        self.phase = (self.phase + direction * speed * dt / (2.0 * step)).rem_euclid(1.0);
+        let rate = speed / (2.0 * step);
+        self.struck = [0.0, 0.5]
+            .map(|landing| (direction * (landing - self.phase)).rem_euclid(1.0) < rate * dt);
+        self.phase = (self.phase + direction * rate * dt).rem_euclid(1.0);
+    }
+
+    /// Whether a foot may already be coming down: walkers touch with the heel a little before the
+    /// foot is planted. Right after leaving the floor its toes skim over it as well.
+    pub fn landing(&self, side: usize) -> bool {
+        let landing = [0.0, 0.5][side];
+        self.backwards || (landing - self.phase).rem_euclid(1.0) < 0.17
     }
 
     /// Makes the next movement start with the foot that is already ahead.

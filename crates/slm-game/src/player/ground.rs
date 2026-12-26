@@ -406,7 +406,7 @@ impl Player {
         }
     }
 
-    /// Footsteps by distance walked, plus rustling through tall grass.
+    /// Noise of her steps by distance walked. The ones the player hears come from the animation.
     fn stride_step(&mut self, ctx: &mut Ctx) {
         let speed = self.speed();
         if speed < 0.4

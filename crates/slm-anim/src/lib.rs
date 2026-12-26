@@ -30,9 +30,11 @@ mod springs;
 mod testing;
 #[cfg(test)]
 mod tests;
+mod tread;
 
 pub use animator::{AnimEnv, Animator};
 pub use asset::{CharacterAsset, load_rigid, load_rigid_placed};
 pub use clips::{Clip, ClipId, ClipLibrary};
 pub use gait::step_length;
 pub use sockets::Sockets;
+pub use tread::Footfall;

@@ -24,6 +24,7 @@ pub mod story;
 pub mod view;
 
 use glam::Vec3;
+use slm_core::events::SurfaceKind;
 use slm_core::input::InputFrame;
 use slm_core::settings::{ControlSettings, GameplaySettings};
 use slm_core::view::GameView;
@@ -158,6 +159,19 @@ impl Game {
             .physics
             .ray(from, Vec3::NEG_Y, 1.4, group::OPAQUE)?;
         (hit.distance > 0.0 && hit.normal.y > 0.4).then_some((hit.point.y, hit.normal))
+    }
+
+    /// What a foot at `point` stands on. Asked a little lower than [`Game::ground_probe`], so feet
+    /// over an edge still find the floor they are about to leave.
+    pub fn surface_at(&self, point: Vec3) -> Option<SurfaceKind> {
+        let from = point + Vec3::Y * 0.6;
+        let physics = &self.sim.physics;
+        let hit = physics.ray(from, Vec3::NEG_Y, 1.6, group::OPAQUE)?;
+        Some(if player::depth_at(hit.point) > 0.02 {
+            SurfaceKind::Water
+        } else {
+            physics.surface(hit.collider, hit.point)
+        })
     }
 
     /// True once the final card has finished.

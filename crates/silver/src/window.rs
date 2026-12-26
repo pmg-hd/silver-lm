@@ -227,6 +227,9 @@ pub fn run(mut settings: Settings) -> Result<()> {
                     input.rumble(r.low, r.high, r.seconds);
                 }
             }
+            for step in s.stage.footfalls() {
+                s.audio.footfall(step);
+            }
             if playing && s.game.finished() {
                 ui.show(Screen::Credits);
                 progress = None;

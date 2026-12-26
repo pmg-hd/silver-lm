@@ -51,6 +51,8 @@ shown in a message box, worded in the locale files compiled into the program (`s
 1. SDL3 events become one `InputFrame` (and a `Pointer` for menus).
 2. `Game::update` steps the simulation 0..n times and interpolates a `GameView`.
 3. `slm-anim` turns every `ActorView` into a matrix palette and weapon sockets.
+   Its `footfalls` say which soles touched the floor in that very pose: step sounds and dust come
+   from them, never from the simulation, whose `Footstep` events are only noise for the enemies.
 4. The application builds a `SceneFrame` (instances, ribbons, particle bursts, lights).
 5. `Renderer::render` draws the scene, then calls the UI overlay on the tone mapped image so
    interface pixels never go through temporal filters.

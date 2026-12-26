@@ -23,7 +23,8 @@ impl Vary {
         let seed = 0x9E37_79B9_7F4A_7C15 ^ ((sound as u64) << 32 | (variant as u64 + 1) << 3);
         Self {
             state: seed,
-            seed: seed >> 8,
+            // Spread over all bits, or every variant would share its grains of noise.
+            seed: seed.wrapping_mul(0xBF58_476D_1CE4_E5B9) >> 24,
             variant,
         }
     }
@@ -317,6 +318,15 @@ pub const PLATE: &[(f32, f32, f32)] = &[
     (1_087.0, 0.28, 0.6),
     (1_723.0, 0.22, 0.45),
     (2_870.0, 0.15, 0.3),
+];
+
+/// Thin shaped plate strapped to a leg.
+pub const GREAVE: &[(f32, f32, f32)] = &[
+    (912.0, 0.050, 0.6),
+    (1_640.0, 0.060, 1.0),
+    (2_470.0, 0.048, 0.7),
+    (3_890.0, 0.036, 0.45),
+    (5_620.0, 0.024, 0.25),
 ];
 
 pub const GLASS: &[(f32, f32, f32)] = &[

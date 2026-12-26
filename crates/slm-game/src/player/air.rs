@@ -46,6 +46,7 @@ impl Player {
             run = wish.normalize() * 3.2;
         }
         self.vel = run + Vec3::Y * metrics::JUMP_SPEED;
+        let surface = self.surface_below(ctx);
         self.take_off(
             ctx,
             Air {
@@ -53,7 +54,10 @@ impl Player {
                 ..Air::default()
             },
         );
-        ctx.events.push(GameEvent::Jump { pos: self.pos });
+        ctx.events.push(GameEvent::Jump {
+            pos: self.pos,
+            surface,
+        });
         self.air_step(
             ctx,
             Air {

@@ -9,7 +9,9 @@ use slm_core::view::{ActorKind, ActorView, BodyState, Motion, Side};
 
 use crate::clips::{ClipId, ClipLibrary, Retarget};
 use crate::feet::{Footing, Placement};
-use crate::gait::{Contacts, Gait, GaitStyle};
+#[cfg(test)]
+use crate::gait::Contacts;
+use crate::gait::{Gait, GaitStyle};
 use crate::ik::{self, Reach, hand_rotation, hand_with_palm};
 use crate::layers::{self, ArmPose, Grip, mirrored, sign};
 use crate::skeleton::{Humanoid, LEFT, Pose, RIGHT, Rig, Skeleton, nlerp};
@@ -329,6 +331,7 @@ impl Performer {
         let body = shot.body();
         let ground_speed = flat(shot.velocity);
         let style = shot.bearing.gait();
+        self.gait.struck = [false; 2];
         match body.motion {
             Motion::Ground | Motion::Crouch | Motion::EnemyAim | Motion::Search => {
                 self.gait
@@ -2314,7 +2317,8 @@ fn talk<'a>(shot: &'a Shot<'a>, t: f32) -> Take<'a> {
     }
 }
 
-/// Feet that a gait reports as planted, for events.
+/// Feet that the current motion keeps on the floor.
+#[cfg(test)]
 pub fn planted(footing: Footing) -> Contacts {
     match footing {
         Footing::Gait(contacts) => contacts,

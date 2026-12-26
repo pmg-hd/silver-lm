@@ -7,7 +7,7 @@ use std::thread::JoinHandle;
 
 use glam::Vec3;
 use slm_core::audio::{AudioState, MusicArea, UiSound};
-use slm_core::events::{GameEvent, PropSound, SurfaceKind};
+use slm_core::events::{Footfall, GameEvent, PropSound, SurfaceKind};
 use slm_core::settings::AudioSettings;
 use slm_core::ui_model::Speaker;
 use slm_core::view::ActorKind;
@@ -197,12 +197,10 @@ impl AudioControl {
 
     pub fn event(&mut self, event: &GameEvent) {
         match *event {
-            GameEvent::Footstep {
-                pos,
-                surface,
-                intensity,
-            } => self.footstep(pos, surface, intensity),
-            GameEvent::Jump { pos } => {
+            // Heard through `footfall`, in step with the picture.
+            GameEvent::Footstep { .. } => {}
+            GameEvent::Jump { pos, surface } => {
+                self.play(at(sole_on(surface), pos).gain(1.5));
                 self.play(at(Sfx::Jump, pos));
                 self.play(at(Sfx::Gear, pos).gain(0.8).after(0.03));
             }
@@ -212,7 +210,10 @@ impl AudioControl {
                 impact,
             } => {
                 let impact = impact.clamp(0.0, 1.0);
-                self.play(at(step_on(surface), pos).gain(1.1 + impact));
+                // Both feet, never quite together.
+                let second = self.range(0.012, 0.030);
+                self.play(at(heel_on(surface), pos).gain(1.0 + impact));
+                self.play(at(sole_on(surface), pos).gain(1.2 + impact).after(second));
                 if impact > 0.6 {
                     self.play(at(Sfx::LandHard, pos).gain(0.5 + 0.5 * impact));
                     self.play(at(Sfx::Gear, pos).gain(2.0).after(0.05));
@@ -438,18 +439,62 @@ impl AudioControl {
         }
     }
 
-    fn footstep(&mut self, pos: Vec3, surface: SurfaceKind, intensity: f32) {
-        let force = intensity.clamp(0.0, 1.0);
-        self.play(
-            at(step_on(surface), pos)
-                .gain(0.35 + 0.75 * force)
-                .pitch(0.96 + 0.06 * force),
-        );
-        if self.chance(0.35 + 0.4 * force) {
-            self.play(at(Sfx::Cloth, pos).gain(0.4 + 0.7 * force).after(0.02));
+    /// A foot of the picture came down. The harder it lands the more the heel and the boot ring;
+    /// a careful one is mostly the sole.
+    pub fn footfall(&mut self, step: &Footfall) {
+        let Footfall { pos, surface, .. } = *step;
+        let force = step.force.clamp(0.0, 1.0);
+        let settling = force < 0.15;
+        // Size of the walker: heavier ones sound lower.
+        let (weight, pitch) = match step.kind {
+            ActorKind::Guardian => (1.0, 0.78),
+            ActorKind::Warden => (1.5, 0.64),
+            ActorKind::Trooper | ActorKind::Soren => (0.7, 0.88),
+            _ => (1.0, 0.90 + 0.14 * force),
+        };
+        if !settling {
+            self.play(
+                at(heel_on(surface), pos)
+                    .gain(weight * (0.10 + 1.0 * force))
+                    .pitch(pitch),
+            );
         }
-        if self.chance(0.2 + 0.5 * force) {
-            self.play(at(Sfx::Gear, pos).gain(0.35 + 0.65 * force).after(0.03));
+        self.play(
+            at(sole_on(surface), pos)
+                .gain(weight * (0.40 + 0.45 * force))
+                .pitch(pitch)
+                .after(step.roll),
+        );
+        match step.kind {
+            ActorKind::Guardian | ActorKind::Warden => {
+                self.play(
+                    at(Sfx::ColossusStep, pos)
+                        .gain(weight * (0.3 + 0.7 * force))
+                        .pitch(pitch.sqrt()),
+                );
+            }
+            ActorKind::Trooper | ActorKind::Soren => {
+                if self.chance(0.5 * force) {
+                    self.play(at(Sfx::Gear, pos).gain(0.7 * force).pitch(0.9).after(0.03));
+                }
+            }
+            _ => {
+                // Plate rings against stone, not against a lawn.
+                let answer = match surface {
+                    SurfaceKind::Stone | SurfaceKind::Metal | SurfaceKind::Crystal => 1.0,
+                    SurfaceKind::Dirt => 0.5,
+                    SurfaceKind::Grass | SurfaceKind::Water => 0.3,
+                };
+                if !settling {
+                    self.play(at(Sfx::Sabaton, pos).gain(answer * force.powf(1.5)));
+                }
+                if self.chance(0.35 + 0.4 * force) {
+                    self.play(at(Sfx::Cloth, pos).gain(0.4 + 0.7 * force).after(0.02));
+                }
+                if self.chance(0.1 + 0.4 * force) {
+                    self.play(at(Sfx::Gear, pos).gain(0.35 + 0.65 * force).after(0.03));
+                }
+            }
         }
     }
 
@@ -564,14 +609,25 @@ impl AudioControl {
     }
 }
 
-fn step_on(surface: SurfaceKind) -> Sfx {
+fn heel_on(surface: SurfaceKind) -> Sfx {
     match surface {
-        SurfaceKind::Stone => Sfx::StepStone,
-        SurfaceKind::Grass => Sfx::StepGrass,
-        SurfaceKind::Dirt => Sfx::StepDirt,
-        SurfaceKind::Water => Sfx::StepWater,
-        SurfaceKind::Metal => Sfx::StepMetal,
-        SurfaceKind::Crystal => Sfx::StepCrystal,
+        SurfaceKind::Stone => Sfx::HeelStone,
+        SurfaceKind::Grass => Sfx::HeelGrass,
+        SurfaceKind::Dirt => Sfx::HeelDirt,
+        SurfaceKind::Water => Sfx::HeelWater,
+        SurfaceKind::Metal => Sfx::HeelMetal,
+        SurfaceKind::Crystal => Sfx::HeelCrystal,
+    }
+}
+
+fn sole_on(surface: SurfaceKind) -> Sfx {
+    match surface {
+        SurfaceKind::Stone => Sfx::SoleStone,
+        SurfaceKind::Grass => Sfx::SoleGrass,
+        SurfaceKind::Dirt => Sfx::SoleDirt,
+        SurfaceKind::Water => Sfx::SoleWater,
+        SurfaceKind::Metal => Sfx::SoleMetal,
+        SurfaceKind::Crystal => Sfx::SoleCrystal,
     }
 }
 

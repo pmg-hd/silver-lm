@@ -96,9 +96,13 @@ pub fn run(mut settings: Settings, options: &Options) -> Result<()> {
         game.update(&input, dt);
         let time = i as f32 * dt;
         let view = game.view();
+        stage.update(&game, time, dt, settings.graphics.hair_physics);
         if let Some((control, playback)) = &mut sound {
             for event in &view.events {
                 control.event(event);
+            }
+            for step in stage.footfalls() {
+                control.footfall(step);
             }
             control.update(&view.audio, dt);
             let mut block = vec![0.0; (audio::SAMPLE_RATE / options.fps * 2) as usize];
@@ -107,7 +111,6 @@ pub fn run(mut settings: Settings, options: &Options) -> Result<()> {
                 samples.extend_from_slice(&block);
             }
         }
-        stage.update(&game, time, dt, settings.graphics.hair_physics);
         let scene = stage.frame();
         ui.update(UiUpdate {
             input: &InputFrame::default(),

@@ -86,12 +86,20 @@ macro_rules! effects {
 // name(variants, level, priority, max voices, reach, reverb send, flags) = recipe;
 effects! {
     // --- Movement ---
-    StepStone(5, -33.0, 2, 4, 6.0, 0.30) = movement::step_stone;
-    StepGrass(5, -35.0, 2, 4, 6.0, 0.06) = movement::step_grass;
-    StepDirt(5, -34.0, 2, 4, 6.0, 0.12) = movement::step_dirt;
-    StepWater(5, -32.0, 2, 4, 6.0, 0.20) = movement::step_water;
-    StepMetal(4, -33.0, 2, 4, 6.0, 0.28) = movement::step_metal;
-    StepCrystal(4, -34.0, 2, 4, 6.0, 0.45) = movement::step_crystal;
+    HeelStone(6, -33.0, 2, 6, 6.0, 0.30) = movement::heel_stone;
+    HeelGrass(6, -36.0, 2, 6, 6.0, 0.05) = movement::heel_grass;
+    HeelDirt(6, -34.5, 2, 6, 6.0, 0.12) = movement::heel_dirt;
+    HeelWater(6, -32.0, 2, 6, 6.0, 0.20) = movement::heel_water;
+    HeelMetal(5, -33.0, 2, 6, 6.0, 0.28) = movement::heel_metal;
+    HeelCrystal(5, -34.0, 2, 6, 6.0, 0.45) = movement::heel_crystal;
+    SoleStone(6, -38.0, 2, 6, 6.0, 0.25) = movement::sole_stone;
+    SoleGrass(6, -37.0, 2, 6, 6.0, 0.04) = movement::sole_grass;
+    SoleDirt(6, -37.0, 2, 6, 6.0, 0.10) = movement::sole_dirt;
+    SoleWater(6, -35.0, 2, 6, 6.0, 0.20) = movement::sole_water;
+    SoleMetal(5, -38.0, 2, 6, 6.0, 0.25) = movement::sole_metal;
+    SoleCrystal(5, -38.0, 2, 6, 6.0, 0.45) = movement::sole_crystal;
+    Sabaton(6, -34.5, 1, 4, 5.0, 0.20) = movement::sabaton;
+    ColossusStep(5, -24.0, 4, 4, 11.0, 0.30) = movement::colossus_step;
     Cloth(5, -42.0, 1, 3, 5.0, 0.05) = movement::cloth;
     Gear(5, -42.0, 1, 3, 5.0, 0.15) = movement::gear;
     Jump(3, -33.0, 3, 2, 6.0, 0.15) = movement::jump;
@@ -100,7 +108,7 @@ effects! {
     SlideStart(2, -28.0, 3, 2, 6.0, 0.20) = movement::slide_start;
     SlideScrape(1, -31.0, 3, 1, 6.0, 0.20, looped) = ambience::slide_scrape;
     SlideEnd(2, -33.0, 3, 1, 6.0, 0.20) = movement::slide_end;
-    WallRun(3, -29.0, 3, 1, 6.0, 0.30) = movement::wall_run;
+    WallRun(3, -33.0, 3, 1, 6.0, 0.30) = movement::wall_run;
     LedgeGrab(3, -28.0, 3, 2, 6.0, 0.30) = movement::ledge_grab;
     Climb(3, -33.0, 3, 2, 6.0, 0.20) = movement::climb;
     GrappleFire(3, -22.0, 5, 2, 9.0, 0.35) = movement::grapple_fire;
@@ -284,6 +292,11 @@ impl SfxBank {
     pub fn clip(&self, sfx: Sfx, variant: u8) -> Option<&Clip> {
         let variant = variant.min(sfx.spec().variants - 1);
         self.clips[self.first[sfx as usize] + variant as usize].get()
+    }
+
+    /// Whether every effect has been rendered.
+    pub fn complete(&self) -> bool {
+        self.clips.iter().all(|clip| clip.get().is_some())
     }
 
     pub fn ambience(&self, bed: Ambience) -> Option<&Clip> {

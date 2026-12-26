@@ -314,6 +314,7 @@ impl Player {
     /// Goes up with the enemy she launched.
     fn rise(&mut self, ctx: &mut Ctx, dir: Vec3) {
         self.vel = dir * 1.2 + Vec3::Y * t::FOLLOW_SPEED;
+        let surface = self.surface_below(ctx);
         self.take_off(
             ctx,
             Air {
@@ -322,7 +323,10 @@ impl Player {
                 committed: 0.25,
             },
         );
-        ctx.events.push(GameEvent::Jump { pos: self.pos });
+        ctx.events.push(GameEvent::Jump {
+            pos: self.pos,
+            surface,
+        });
     }
 
     /// The launcher threw somebody into the air.

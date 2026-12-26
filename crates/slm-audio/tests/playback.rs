@@ -6,7 +6,7 @@ use std::cell::Cell;
 use glam::Vec3;
 use slm_audio::{AudioControl, AudioRenderer};
 use slm_core::audio::{AudioState, MusicArea, UiSound};
-use slm_core::events::{GameEvent, PropSound, SurfaceKind};
+use slm_core::events::{Footfall, GameEvent, PropSound, SurfaceKind};
 use slm_core::settings::AudioSettings;
 use slm_core::ui_model::Speaker;
 use slm_core::view::ActorKind;
@@ -102,7 +102,6 @@ fn every_event() -> Vec<GameEvent> {
     use GameEvent::*;
     let (pos, dir) = (Vec3::new(1.0, 0.0, -3.0), Vec3::X);
     let mut all = vec![
-        Jump { pos },
         SlideStart { pos },
         SlideEnd { pos },
         WallRunStart { pos },
@@ -190,11 +189,7 @@ fn every_event() -> Vec<GameEvent> {
         SurfaceKind::Metal,
         SurfaceKind::Crystal,
     ] {
-        all.push(Footstep {
-            pos,
-            surface,
-            intensity: 0.8,
-        });
+        all.push(Jump { pos, surface });
         all.push(Land {
             pos,
             surface,
@@ -258,6 +253,68 @@ fn plays_while_everything_is_still_being_rendered() {
         stage.control.ui(UiSound::Accept);
         stage.play(1.0);
     }
+}
+
+/// Peak level in decibels and the balance of highs against everything, of one step on `surface`.
+fn step(stage: &mut Stage, surface: SurfaceKind, force: f32) -> (f32, f32) {
+    let (mut level, mut bright) = (-120.0f32, 0.0);
+    const TRIES: usize = 24;
+    for _ in 0..TRIES {
+        stage.play(0.5);
+        stage.control.footfall(&Footfall {
+            kind: ActorKind::Silver,
+            pos: Vec3::new(0.0, 0.0, -3.0),
+            surface,
+            force,
+            roll: 0.0,
+        });
+        let mut out = vec![0.0f32; RATE as usize / 4 * 2];
+        stage.renderer.fill(&mut out);
+        let mono: Vec<f32> = out.chunks(2).map(|c| c[0] + c[1]).collect();
+        let energy: f32 = mono.iter().map(|x| x * x).sum();
+        let slope: f32 = mono.windows(2).map(|w| (w[1] - w[0]).powi(2)).sum();
+        level = level.max(10.0 * (energy / mono.len() as f32).max(1e-12).log10());
+        bright += (slope / energy.max(1e-12)).sqrt() * RATE as f32 / std::f32::consts::TAU;
+    }
+    (level, bright / TRIES as f32)
+}
+
+#[test]
+fn steps_tell_the_ground_and_the_effort() {
+    let mut stage = Stage::new(&AudioSettings {
+        music: 0.0,
+        ..AudioSettings::default()
+    });
+    let started = std::time::Instant::now();
+    while !stage.renderer.effects_ready() {
+        assert!(
+            started.elapsed().as_secs() < 300,
+            "effects are not rendered"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let mut heard = Vec::new();
+    for surface in [
+        SurfaceKind::Stone,
+        SurfaceKind::Grass,
+        SurfaceKind::Dirt,
+        SurfaceKind::Water,
+        SurfaceKind::Metal,
+        SurfaceKind::Crystal,
+    ] {
+        let (soft, _) = step(&mut stage, surface, 0.2);
+        let (hard, bright) = step(&mut stage, surface, 0.9);
+        assert!(soft > -70.0, "{surface:?} cannot be heard: {soft:.0} dB");
+        assert!(hard > soft + 3.0, "{surface:?} ignores the effort");
+        heard.push(bright);
+    }
+    let [stone, grass, _, water, metal, crystal] = heard[..] else {
+        unreachable!()
+    };
+    assert!(
+        grass > stone * 1.3 && water > stone * 1.3 && crystal > metal * 1.2,
+        "{heard:?}"
+    );
 }
 
 #[test]

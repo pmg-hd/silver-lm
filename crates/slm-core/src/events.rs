@@ -32,11 +32,25 @@ pub enum PropSound {
     ChargeExplosion,
 }
 
+/// A foot of the animated picture coming down on something.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Footfall {
+    pub kind: crate::view::ActorKind,
+    pub pos: Vec3,
+    pub surface: SurfaceKind,
+    /// 0 shifting her weight .. 1 sprinting.
+    pub force: f32,
+    /// Seconds between the heel and the ball of the foot; 0 when it lands flat.
+    pub roll: f32,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum GameEvent {
     // --- Locomotion ---
+    /// Noise of Silver walking, for the ears of her enemies. What the player hears and sees comes
+    /// from the animated feet instead: see [`Footfall`].
     Footstep { pos: Vec3, surface: SurfaceKind, intensity: f32 },
-    Jump { pos: Vec3 },
+    Jump { pos: Vec3, surface: SurfaceKind },
     /// `impact` 0..1; above ~0.6 the character rolls out of it.
     Land { pos: Vec3, surface: SurfaceKind, impact: f32 },
     SlideStart { pos: Vec3 },

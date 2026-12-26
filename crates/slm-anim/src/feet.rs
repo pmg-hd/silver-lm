@@ -52,6 +52,8 @@ const STEP_TIME: f32 = 0.22;
 #[derive(Clone, Debug)]
 pub struct Feet {
     feet: [Foot; 2],
+    /// Feet that finished a step of their own during the last [`Feet::solve`].
+    pub settled: [bool; 2],
     /// Smoothed blend of the whole layer.
     weight: f32,
     hips: f32,
@@ -65,6 +67,7 @@ impl Default for Feet {
         };
         Self {
             feet: [foot; 2],
+            settled: [false; 2],
             weight: 0.0,
             hips: 0.0,
         }
@@ -98,6 +101,16 @@ impl Feet {
         *self = Self::default();
     }
 
+    /// Height given to the floor under a foot, relative to the actor.
+    pub fn floor(&self, side: usize) -> f32 {
+        self.feet[side].ground
+    }
+
+    /// Whether a standing foot is on its way to a better place.
+    pub fn stepping(&self, side: usize) -> bool {
+        self.feet[side].step.is_some()
+    }
+
     /// Solves both legs of `rig`. `scale` is the leg length ratio and `ankle` the standing height
     /// of the ankles over the `soles`. `lean` tilts the body over its feet.
     #[allow(clippy::too_many_arguments)]
@@ -115,6 +128,7 @@ impl Feet {
         dt: f32,
     ) {
         let grounded = footing != Footing::Free;
+        self.settled = [false; 2];
         self.weight = damp(
             self.weight,
             if grounded { 1.0 } else { 0.0 },
@@ -242,6 +256,7 @@ impl Feet {
                     foot.lift = (0.03 * scale + 0.16 * span) * (std::f32::consts::PI * t).sin();
                     if t >= 1.0 {
                         foot.step = None;
+                        self.settled[side] = true;
                         foot.pin = Some(posed);
                         foot.pin_yaw = posed_yaw;
                     }

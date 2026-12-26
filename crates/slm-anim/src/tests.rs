@@ -4,7 +4,7 @@ use std::sync::OnceLock;
 
 use glam::{Quat, Vec3};
 use slm_core::settings::PhysicsRate;
-use slm_core::view::{ActorKind, ActorView, Motion};
+use slm_core::view::{ActorKind, ActorView, Motion, Side};
 
 use crate::animator::{AnimEnv, Animator};
 use crate::asset::CharacterAsset;
@@ -35,7 +35,10 @@ struct Stage {
 
 impl Stage {
     fn new() -> Self {
-        let asset = silver();
+        Self::of(silver())
+    }
+
+    fn of(asset: &'static CharacterAsset) -> Self {
         let animator = Animator::new(asset, library());
         Self {
             asset,
@@ -483,26 +486,184 @@ fn statues_do_not_move() {
     assert!(moved < 1e-3, "moved {moved} m");
 }
 
+/// Walks `asset` for four seconds and returns the side and the time of every footfall, along with
+/// the height of both soles at every frame.
+fn walk(
+    asset: &'static CharacterAsset,
+    kind: ActorKind,
+    motion: Motion,
+    velocity: Vec3,
+    dt: f32,
+) -> (Vec<(usize, usize)>, Vec<[f32; 2]>) {
+    let mut stage = Stage::of(asset);
+    let mut a = actor(kind);
+    a.body.motion = motion;
+    a.body.velocity = velocity;
+    let (mut falls, mut heights) = (Vec::new(), Vec::new());
+    for i in 0..(4.0 / dt) as usize {
+        a.position += velocity * dt;
+        stage.step(&a, dt);
+        let feet = stage.animator.footfalls();
+        falls.extend(
+            [LEFT, RIGHT]
+                .into_iter()
+                .filter(|&s| feet[s].is_some())
+                .map(|s| (s, i)),
+        );
+        heights.push([LEFT, RIGHT].map(|side| {
+            let [heel, ball] = stage.animator.sole(asset, side);
+            heel.y.min(ball.y)
+        }));
+    }
+    (falls, heights)
+}
+
 #[test]
 fn footfalls_alternate_with_the_stride() {
+    let wall = Motion::WallRun { side: Side::Left };
+    for (motion, speed) in [(Motion::Ground, 2.0), (Motion::Ground, 5.4), (wall, 8.8)] {
+        for fps in [30.0, 60.0, 144.0] {
+            let velocity = Vec3::NEG_Z * speed;
+            let (falls, _) = walk(silver(), ActorKind::Silver, motion, velocity, 1.0 / fps);
+            let speed = if motion == wall { speed * 0.94 } else { speed };
+            let expected = 4.0 * speed / crate::gait::step_length(speed);
+            assert!(
+                (falls.len() as f32 - expected).abs() < 1.6,
+                "{motion:?} at {fps}: {} steps, expected {expected}",
+                falls.len()
+            );
+            assert!(
+                falls.windows(2).all(|w| w[0].0 != w[1].0),
+                "{motion:?} at {fps}"
+            );
+        }
+    }
+}
+
+/// The complaint this guards against: steps heard at another moment than they are seen.
+#[test]
+fn footfalls_happen_when_the_sole_reaches_the_floor() {
+    let dt = 1.0 / 240.0;
+    for file in ["silver", "guardian", "warden", "trooper"] {
+        let asset = CharacterAsset::load(&format!("models/{file}.glb")).unwrap();
+        let asset: &'static CharacterAsset = Box::leak(Box::new(asset));
+        let kind = match file {
+            "silver" => ActorKind::Silver,
+            "guardian" => ActorKind::Guardian,
+            "warden" => ActorKind::Warden,
+            _ => ActorKind::Trooper,
+        };
+        for velocity in [
+            Vec3::NEG_Z * 1.4,
+            Vec3::NEG_Z * 2.0,
+            Vec3::X * 2.0,
+            Vec3::Z * 2.0,
+            Vec3::Z * 3.5,
+            Vec3::new(1.7, 0.0, 1.7),
+            Vec3::NEG_Z * 3.0,
+            Vec3::NEG_Z * 5.4,
+            Vec3::NEG_Z * 8.4,
+        ] {
+            // Statues never walk backwards.
+            let colossus = matches!(kind, ActorKind::Guardian | ActorKind::Warden);
+            if colossus && velocity.z > 0.0 {
+                continue;
+            }
+            let (falls, heights) = walk(asset, kind, Motion::Ground, velocity, dt);
+            assert!(
+                falls.windows(2).all(|w| w[0].0 != w[1].0),
+                "{file} at {velocity}: {falls:?}"
+            );
+            if kind != ActorKind::Silver {
+                continue;
+            }
+            for &(side, at) in falls.iter().filter(|(_, at)| (240..900).contains(at)) {
+                let high = |i: usize| heights[i][side] > 0.05;
+                // Walking backwards her toes skim the floor before they settle on it.
+                let window = if velocity.z > 0.0 { 0.19 } else { 0.11 };
+                let window = (window / dt) as usize;
+                assert!(
+                    (at - window..=at).any(high),
+                    "{velocity}: heard long after the foot came down"
+                );
+                assert!(
+                    !high(at + 6),
+                    "{velocity}: heard long before the foot comes down"
+                );
+            }
+        }
+    }
+}
+
+/// Speeding up, slowing down and stopping must neither lose steps nor repeat them.
+#[test]
+fn footfalls_alternate_while_the_pace_changes() {
+    let mut stage = Stage::new();
+    let mut a = actor(ActorKind::Silver);
+    let dt = 1.0 / 60.0;
+    let mut falls: Vec<(usize, f32)> = Vec::new();
+    for i in 0..900 {
+        let t = i as f32 * dt;
+        let speed = 3.6 + 2.6 * (t * 1.9).sin();
+        a.body.velocity = Vec3::NEG_Z * speed;
+        a.position += a.body.velocity * dt;
+        stage.step(&a, dt);
+        let feet = stage.animator.footfalls();
+        falls.extend(
+            [LEFT, RIGHT]
+                .into_iter()
+                .filter(|&s| feet[s].is_some())
+                .map(|s| (s, t)),
+        );
+    }
+    assert!(falls.windows(2).all(|w| w[0].0 != w[1].0), "{falls:?}");
+    assert!(falls.windows(2).all(|w| w[1].1 - w[0].1 < 0.8), "{falls:?}");
+
+    // The foot that was in the air when she stops is heard as well.
+    let mut heard = 0;
+    a.body.velocity = Vec3::ZERO;
+    for _ in 0..60 {
+        stage.step(&a, dt);
+        heard += stage.animator.footfalls().iter().flatten().count();
+    }
+    assert!((1..=3).contains(&heard), "{heard} steps to stop");
+}
+
+#[test]
+fn blows_that_step_forward_are_heard() {
+    let mut stage = Stage::new();
+    let mut a = actor(ActorKind::Silver);
+    let dt = 1.0 / 60.0;
+    let mut heard = [0; 4];
+    for (step, heard) in heard.iter_mut().enumerate() {
+        a.body.motion = Motion::Light { step: step as u8 };
+        for i in 0..36 {
+            (a.body.time, a.body.progress) = (i as f32 * dt, i as f32 / 36.0);
+            stage.step(&a, dt);
+            *heard += stage.animator.footfalls().iter().flatten().count();
+        }
+    }
+    assert!(heard.iter().sum::<usize>() >= 4, "{heard:?}");
+    assert!(heard.iter().all(|&n| n <= 4), "{heard:?}");
+}
+
+#[test]
+fn feet_are_silent_in_the_air_and_when_time_stops() {
     let mut stage = Stage::new();
     let mut a = actor(ActorKind::Silver);
     a.body.velocity = Vec3::NEG_Z * 5.4;
-    let mut falls = Vec::new();
-    for _ in 0..240 {
-        a.position += a.body.velocity / 60.0;
-        stage.step(&a, 1.0 / 60.0);
-        let [left, right] = stage.animator.footfalls();
-        assert!(!(left && right));
-        if left || right {
-            falls.push(left);
-        }
-    }
-    let expected = 4.0 * 5.4 / crate::gait::step_length(5.4);
-    assert!(
-        (falls.len() as f32 - expected).abs() < 3.0,
-        "{} steps, expected {expected}",
-        falls.len()
-    );
-    assert!(falls.windows(2).all(|w| w[0] != w[1]));
+    let mut run = |motion: Motion, dt: f32| {
+        a.body.motion = motion;
+        (0..90)
+            .filter(|_| {
+                a.position += a.body.velocity * dt;
+                stage.step(&a, dt);
+                stage.animator.footfalls() != [None; 2]
+            })
+            .count()
+    };
+    assert!(run(Motion::Ground, 1.0 / 60.0) > 2);
+    assert_eq!(run(Motion::Ground, 0.0), 0);
+    assert_eq!(run(Motion::Air, 1.0 / 60.0), 0);
+    assert_eq!(run(Motion::Slide, 1.0 / 60.0), 0);
 }

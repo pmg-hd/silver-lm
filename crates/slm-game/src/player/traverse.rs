@@ -257,7 +257,10 @@ impl Player {
             self.vel = hang.ledge.normal * 5.6 + Vec3::Y * 7.4;
             self.yaw = yaw_of(hang.ledge.normal);
             self.ledge_rest = 0.3;
-            ctx.events.push(GameEvent::Jump { pos: self.pos });
+            ctx.events.push(GameEvent::Jump {
+                pos: self.pos,
+                surface: slm_core::events::SurfaceKind::Stone,
+            });
             self.enter(State::Air(Air {
                 jumped: true,
                 thrown: true,

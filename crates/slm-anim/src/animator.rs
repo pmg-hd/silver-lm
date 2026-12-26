@@ -16,10 +16,13 @@ use crate::feet::{Feet, Footing, Placement};
 use crate::ik::{self, Reach, hand_with_palm};
 use crate::inertia::Inertia;
 use crate::layers::{self, ArmPose, Grip, LOOK_LIMIT};
-use crate::motions::{Bearing, FLOAT_LINE, Performer, Shot, Take, planted};
+#[cfg(test)]
+use crate::motions::planted;
+use crate::motions::{Bearing, FLOAT_LINE, Performer, Shot, Take};
 use crate::skeleton::{Humanoid, LEFT, RIGHT, Rig};
 use crate::sockets::{Mounts, Sockets};
 use crate::springs::{Cradle, Frame, SpringEnv, Springs};
+use crate::tread::{Clearance, Footfall, Tread};
 
 /// Surroundings of an actor.
 pub struct AnimEnv<'a> {
@@ -70,8 +73,12 @@ pub struct Animator {
     gaze_target: f32,
     gaze_weight: f32,
     expression: Expression,
+    #[cfg(test)]
     contacts: [bool; 2],
-    footfalls: [bool; 2],
+    treads: [Tread; 2],
+    /// Where the heel and the ball of each foot were.
+    soles: [[Vec3; 2]; 2],
+    footfalls: [Option<Footfall>; 2],
     frames: Vec<Frame>,
     palette: Vec<Mat4>,
     sockets: Sockets,
@@ -157,8 +164,11 @@ impl Animator {
             gaze_target: 0.0,
             gaze_weight: 0.0,
             expression: Expression::default(),
+            #[cfg(test)]
             contacts: [true; 2],
-            footfalls: [false; 2],
+            treads: [Tread::default(); 2],
+            soles: [[Vec3::ZERO; 2]; 2],
+            footfalls: [None; 2],
             frames: asset.skeleton.joints.iter().map(rest).collect(),
             palette: vec![Mat4::IDENTITY; asset.model.joint_count],
         };
@@ -318,13 +328,14 @@ impl Animator {
         take.rig
             .turn(h.neck, Quat::IDENTITY.slerp(lean.inverse(), 0.6));
 
-        let contacts = planted(footing);
-        self.footfalls =
-            [0, 1].map(|s| matches!(footing, Footing::Gait(_)) && contacts[s] && !self.contacts[s]);
-        self.contacts = contacts;
+        #[cfg(test)]
+        {
+            self.contacts = planted(footing);
+        }
 
         // --- Output -----------------------------------------------------------------------
         self.finish(asset, &take.rig, actor, env, dt);
+        self.listen_to_feet(asset, body.motion, footing, dt);
     }
 
     /// World-space skinning matrices: the joints of the skeleton followed by the face joints.
@@ -336,9 +347,8 @@ impl Animator {
         &self.sockets
     }
 
-    /// Feet (`[left, right]`) that touched the ground during the last update while walking or
-    /// running, for footstep sounds and dust that match the picture.
-    pub fn footfalls(&self) -> [bool; 2] {
+    /// Feet (`[left, right]`) that came down during the last update, on a floor or on a wall.
+    pub fn footfalls(&self) -> [Option<Footfall>; 2] {
         self.footfalls
     }
 
@@ -346,6 +356,68 @@ impl Animator {
     #[cfg(test)]
     pub(crate) fn contacts(&self) -> [bool; 2] {
         self.contacts
+    }
+
+    /// Lowest points of the heel and of the ball of a foot after the last update, in the world.
+    pub(crate) fn sole(&self, asset: &CharacterAsset, side: usize) -> [Vec3; 2] {
+        let h = &asset.humanoid;
+        let (foot, ball) = (self.frames[h.foot[side]], self.frames[h.ball[side]]);
+        let sole = asset.body.soles[side];
+        let at = |frame: Frame, point: Vec3| frame.position + frame.rotation * point;
+        let (under, toe) = (at(foot, sole.ball), at(ball, sole.toe));
+        [at(foot, sole.heel), under.with_y(under.y.min(toe.y))]
+    }
+
+    fn listen_to_feet(
+        &mut self,
+        asset: &CharacterAsset,
+        motion: Motion,
+        footing: Footing,
+        dt: f32,
+    ) {
+        // Nothing to touch down on along a wall but the wall itself, which the pose does not know.
+        let wall = matches!(motion, Motion::WallRun { .. });
+        let airborne = matches!(motion, Motion::AirLight { .. } | Motion::Plunge);
+        let grounded = footing != Footing::Free && !airborne;
+        let pace = flat(self.velocity).length();
+        self.footfalls = [LEFT, RIGHT].map(|side| {
+            let points = self.sole(asset, side);
+            let before = std::mem::replace(&mut self.soles[side], points);
+            let covered = flat(points[0] - before[0])
+                .length()
+                .min(flat(points[1] - before[1]).length());
+            let [heel, ball] = points.map(|p| p.y);
+            let floor = self.position.y + self.feet.floor(side);
+            let clearance = Clearance {
+                heel: (heel - floor) / self.retarget.scale,
+                ball: (ball - floor) / self.retarget.scale,
+                swinging: match footing {
+                    Footing::Gait(contacts) if contacts[side] => false,
+                    Footing::Gait(_) => {
+                        !self.performer.gait.landing(side) || covered > (0.35 * pace + 0.1) * dt
+                    }
+                    // Lunges slide the foot into place: any touch counts.
+                    _ => false,
+                },
+            };
+            let tread = &mut self.treads[side];
+            let touched = tread.watch(clearance, grounded, dt);
+            let settling = self.feet.settled[side];
+            if settling || self.feet.stepping(side) {
+                tread.rest();
+            }
+            let roll = match touched {
+                _ if settling => 0.0,
+                _ if wall => self.performer.gait.struck[side].then_some(0.0)?,
+                _ if self.feet.stepping(side) => return None,
+                touched => touched?,
+            };
+            Some(Footfall {
+                position: points[1],
+                roll,
+                settling,
+            })
+        });
     }
 
     /// World position of a joint after the last update, by its name in the skeleton.
