@@ -1,0 +1,27 @@
+[package]
+name = "silver"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+env_logger.workspace = true
+glam.workspace = true
+image.workspace = true
+log.workspace = true
+raw-window-handle = "0.6"
+rayon.workspace = true
+ron.workspace = true
+sdl3.workspace = true
+slm-anim.workspace = true
+slm-audio.workspace = true
+slm-core.workspace = true
+slm-game.workspace = true
+slm-level.workspace = true
+slm-render.workspace = true
+slm-ui.workspace = true
+slm-world.workspace = true
+wgpu.workspace = true

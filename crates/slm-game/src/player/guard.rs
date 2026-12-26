@@ -1,0 +1,274 @@
+//! Parrying, dodging in time, and what happens otherwise.
+
+use glam::Vec3;
+use slm_core::events::GameEvent;
+use slm_core::input::Buttons;
+use slm_core::math::{approach, damp_vec3, flat};
+use slm_level::metrics;
+
+use super::{Air, Ctx, Player, State};
+use crate::combat::shots::Body;
+use crate::combat::{PlayerActs, tuning as t};
+use crate::motor::Stance;
+
+/// An attack that reached Silver.
+#[derive(Clone, Copy, Debug)]
+pub struct Incoming {
+    pub damage: f32,
+    /// Horizontal direction it travels in.
+    pub dir: Vec3,
+    pub unblockable: bool,
+    /// Throws her to the floor.
+    pub knocks: bool,
+}
+
+/// What became of it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Answer {
+    /// She cannot be touched right now.
+    Ignored,
+    Evaded {
+        perfect: bool,
+    },
+    /// Perfect parry.
+    Deflected,
+    /// Late block.
+    Blocked,
+    Hurt {
+        amount: f32,
+    },
+}
+
+impl Player {
+    /// Body that bullets hit.
+    pub fn hull(&self) -> Body {
+        Body {
+            feet: self.pos,
+            height: self.stance.height,
+            radius: metrics::PLAYER_RADIUS,
+        }
+    }
+
+    /// Where the current dodge began, while it still counts as a perfect one.
+    pub fn dodge_origin(&self, assist: f32) -> Option<Vec3> {
+        let fresh = matches!(self.state, State::Dodge(_)) && self.time <= t::DODGE_WINDOW * assist;
+        fresh.then_some(self.dodge_from)
+    }
+
+    pub fn receive(&mut self, hit: &Incoming, assist: f32, immortal: bool) -> Answer {
+        match self.state {
+            State::Wake { .. } | State::Fallen | State::Takedown(_) | State::TakeSword => {
+                return Answer::Ignored;
+            }
+            State::Dodge(_) if self.invulnerable > 0.0 => {
+                let perfect = self.dodge_origin(assist).is_some() && !self.dodge_spent;
+                self.dodge_spent |= perfect;
+                return Answer::Evaded { perfect };
+            }
+            _ => {}
+        }
+        if !hit.unblockable {
+            let raised = match self.state {
+                State::Guard { fresh } => fresh && self.time <= t::PARRY_WINDOW * assist,
+                State::Deflect => self.time <= t::DEFLECT_GRACE,
+                _ => false,
+            };
+            if raised {
+                self.face_now(-hit.dir);
+                self.combo.riposte = t::RIPOSTE_TIME;
+                self.vel = hit.dir * 1.6 + Vec3::Y * self.vel.y.max(0.0);
+                self.enter(State::Deflect);
+                return Answer::Deflected;
+            }
+            if let State::Guard { .. } = self.state {
+                self.face_now(-hit.dir);
+                self.unhurt = 0.0;
+                // A block never kills.
+                self.health = (self.health - hit.damage * t::BLOCK_LEAK).max(0.02);
+                self.vel = hit.dir * 4.5 + Vec3::Y * self.vel.y.max(0.0);
+                return Answer::Blocked;
+            }
+        }
+        if self.is_invulnerable() {
+            return Answer::Ignored;
+        }
+        self.unhurt = 0.0;
+        self.drinking = None;
+        let left = self.health - hit.damage;
+        self.health = if immortal {
+            left.max(0.05)
+        } else {
+            left.max(0.0)
+        };
+        self.grapple = Default::default();
+        self.invulnerable = t::MERCY;
+        if self.health == 0.0 {
+            self.vel = hit.dir * 2.5;
+            self.fall();
+        } else if matches!(self.state, State::Swim | State::Dive { .. }) {
+            // Water carries her: she is pushed and keeps swimming.
+            self.vel += hit.dir * 2.0;
+        } else if hit.knocks {
+            self.face_now(-hit.dir);
+            self.invulnerable = t::FLOORED_TIME + 0.25;
+            self.vel = hit.dir * 7.5;
+            self.enter(State::Floored);
+        } else {
+            self.vel = hit.dir * 3.2 + Vec3::Y * self.vel.y.min(0.0);
+            self.enter(State::Hurt);
+        }
+        Answer::Hurt { amount: hit.damage }
+    }
+
+    /// No health left.
+    pub(super) fn fall(&mut self) {
+        self.health = 0.0;
+        self.grapple = Default::default();
+        self.enter(State::Fallen);
+    }
+
+    /// Health comes back by itself once nobody is after her.
+    pub fn mend(&mut self, safe: bool, dt: f32) {
+        self.unhurt += dt;
+        if safe && self.unhurt > t::REGEN_DELAY && self.health > 0.0 {
+            self.health = approach(self.health, 1.0, t::REGEN_RATE * dt);
+        }
+    }
+
+    // --- Guard --------------------------------------------------------------------------------
+
+    pub(super) fn try_guard(&mut self, ctx: &mut Ctx) -> bool {
+        if !self.arms.sword || !ctx.controls.take(Buttons::PARRY) {
+            return false;
+        }
+        let again = matches!(self.state, State::Guard { .. });
+        let fresh = self.guard_rest == 0.0 && !again;
+        self.stance = if self.can_stand(ctx) {
+            Stance::STAND
+        } else {
+            self.stance
+        };
+        self.enter(State::Guard { fresh });
+        *ctx.acts |= PlayerActs::GUARD;
+        self.guard_step(ctx);
+        true
+    }
+
+    pub(super) fn guard_step(&mut self, ctx: &mut Ctx) {
+        if self.time > ctx.dt * 1.5 && self.try_actions(ctx) {
+            self.guard_rest = t::PARRY_REST;
+            return;
+        }
+        if self.time >= t::GUARD_MIN && !ctx.controls.held(Buttons::PARRY) {
+            self.guard_rest = t::PARRY_REST;
+            return self.resume();
+        }
+        self.face_threat(ctx, 16.0);
+        self.brace(ctx, 1.8);
+    }
+
+    pub(super) fn deflect_step(&mut self, ctx: &mut Ctx) {
+        if self.try_actions(ctx) || self.time >= t::DEFLECT_TIME {
+            if matches!(self.state, State::Deflect) {
+                self.resume();
+            }
+            return;
+        }
+        self.brace(ctx, 1.0);
+    }
+
+    /// Hit: a short loss of control that a dodge or a parry can cut.
+    pub(super) fn hurt_step(&mut self, ctx: &mut Ctx) {
+        if self.try_actions(ctx) {
+            return;
+        }
+        if self.time >= t::HURT_TIME {
+            return self.resume();
+        }
+        self.brace(ctx, 0.0);
+    }
+
+    pub(super) fn floored_step(&mut self, ctx: &mut Ctx) {
+        if self.try_actions(ctx) {
+            return;
+        }
+        if self.time >= t::FLOORED_TIME {
+            return self.resume();
+        }
+        self.brace(ctx, 0.0);
+    }
+
+    pub(super) fn fallen_step(&mut self, ctx: &mut Ctx) {
+        self.brace(ctx, 0.0);
+    }
+
+    /// Standing her ground: at most a slow step, or a fall if there is no ground.
+    fn brace(&mut self, ctx: &mut Ctx, speed: f32) {
+        let target = ctx.controls.wish * speed;
+        let level = damp_vec3(flat(self.vel), target, 9.0, ctx.dt);
+        if !self.grounded() {
+            self.vel = level + Vec3::Y * self.vel.y;
+            self.tumble(ctx, metrics::GRAVITY * metrics::FALL_GRAVITY_SCALE);
+            return;
+        }
+        // Nobody is pushed over an edge by a blow she took on the ground.
+        let speed = level.length();
+        let dir = level.normalize_or_zero();
+        self.vel = dir * speed.min(self.safe_speed(ctx, dir));
+        self.walk(ctx);
+    }
+
+    /// Back to the plain state that fits.
+    pub(super) fn resume(&mut self) {
+        self.enter(if self.grounded() {
+            State::Ground
+        } else {
+            State::Air(Air::default())
+        });
+    }
+
+    /// Turns to the closest enemy that is after her.
+    fn face_threat(&mut self, ctx: &Ctx, rate: f32) {
+        let threat = ctx
+            .foes
+            .iter()
+            .filter(|f| f.alert && f.gap(self.pos) < 9.0)
+            .min_by(|a, b| a.gap(self.pos).total_cmp(&b.gap(self.pos)));
+        if let Some(foe) = threat {
+            self.face(flat(foe.center - self.pos), rate, ctx.dt);
+        }
+    }
+
+    // --- Vials --------------------------------------------------------------------------------
+
+    /// Drinks on the move; only a fight for her life interrupts it.
+    pub(super) fn drink_step(&mut self, ctx: &mut Ctx) {
+        let calm = matches!(
+            self.state,
+            State::Ground | State::Crouch | State::Land { .. } | State::Air(_)
+        );
+        if self.drinking.is_none()
+            && calm
+            && self.vials > 0
+            && self.health < 1.0
+            && ctx.controls.take(Buttons::HEAL)
+        {
+            self.drinking = Some(0.0);
+        }
+        let Some(before) = self.drinking else {
+            return;
+        };
+        if !calm || self.guns.raised {
+            self.drinking = None;
+            return;
+        }
+        let now = before + ctx.dt;
+        if before < t::DRINK_WORKS && now >= t::DRINK_WORKS {
+            self.vials -= 1;
+            self.health = (self.health + t::VIAL_HEALTH).min(1.0);
+            ctx.events.push(GameEvent::Heal { pos: self.center() });
+            *ctx.acts |= PlayerActs::HEAL;
+        }
+        self.drinking = (now < t::DRINK_TIME).then_some(now);
+    }
+}

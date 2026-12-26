@@ -1,0 +1,210 @@
+//! Plays the prologue without a window: the bot drives, frames go to PNG files or to ffmpeg.
+//!
+//! Used to verify the whole game on machines without a GPU and to record captures.
+
+use std::io::Write;
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
+
+use anyhow::{Context, Result, bail};
+use slm_core::i18n::Localizer;
+use slm_core::input::{InputDevice, InputFrame, Pointer};
+use slm_core::settings::Settings;
+use slm_game::Game;
+use slm_game::bot::Bot;
+use slm_render::Renderer;
+use slm_ui::{Screen, Ui, UiPaint, UiUpdate};
+
+use crate::audio;
+use crate::stage::{self, Content, Stage};
+
+#[derive(Clone, Debug)]
+pub struct Options {
+    pub size: (u32, u32),
+    pub fps: u32,
+    /// Seconds simulated (not rendered) before capturing.
+    pub skip: f32,
+    /// Seconds captured.
+    pub seconds: f32,
+    /// Write one PNG every `every` frames; 0 writes none.
+    pub every: u32,
+    pub out: PathBuf,
+    /// Encode everything to this file with ffmpeg.
+    pub video: Option<PathBuf>,
+    pub checkpoint: Option<String>,
+    /// Stay on the title screen instead of starting the game.
+    pub title: bool,
+    pub seed: u64,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            size: (1280, 720),
+            fps: 30,
+            skip: 0.0,
+            seconds: 10.0,
+            every: 30,
+            out: PathBuf::from("captures"),
+            video: None,
+            checkpoint: None,
+            title: false,
+            seed: 1,
+        }
+    }
+}
+
+pub fn run(mut settings: Settings, options: &Options) -> Result<()> {
+    std::fs::create_dir_all(&options.out)?;
+    let mut renderer = Renderer::headless(options.size, &settings.graphics)?;
+    log::info!("rendering on {}", renderer.adapter_name());
+    let mut ui = Ui::new(
+        renderer.device(),
+        renderer.queue(),
+        renderer.output_format(),
+        Localizer::load(settings.language)?,
+    )?;
+    let content = Content::load()?;
+    let mut stage = Stage::new(content, &mut renderer)?;
+    let mut game = Game::new(settings.gameplay, settings.controls);
+    let mut bot = Bot::new(options.seed);
+    let mut sound = options.video.is_some().then(|| slm_audio::create(audio::SAMPLE_RATE, &settings.audio));
+    let mut samples = Vec::new();
+
+    ui.show(if options.title { Screen::Title } else { Screen::Playing });
+    if !options.title {
+        game.begin();
+    }
+    if let Some(name) = &options.checkpoint {
+        let Some(checkpoint) = slm_level::layout().checkpoints.iter().find(|c| format!("{:?}", c.id).eq_ignore_ascii_case(name))
+        else {
+            let known: Vec<_> = slm_level::layout().checkpoints.iter().map(|c| format!("{:?}", c.id)).collect();
+            bail!("unknown checkpoint {name}; known: {}", known.join(", "));
+        };
+        game.debug_teleport(checkpoint.id);
+    }
+
+    let dt = 1.0 / options.fps as f32;
+    let aspect = options.size.0 as f32 / options.size.1 as f32;
+    let skip = (options.skip * options.fps as f32) as u32;
+    let frames = (options.seconds * options.fps as f32) as u32;
+    // Temporal effects need a few frames of history before the first capture.
+    let warm_up = 8.min(skip);
+    let mut encoder = options.video.as_ref().map(|path| encoder(options, path)).transpose()?;
+
+    for i in 0..skip + frames {
+        let input = if options.title { InputFrame::default() } else { bot.input(&game, dt) };
+        game.update(&input, dt);
+        let time = i as f32 * dt;
+        let view = game.view();
+        if let Some((control, playback)) = &mut sound {
+            for event in &view.events {
+                control.event(event);
+            }
+            control.update(&view.audio, dt);
+            let mut block = vec![0.0; (audio::SAMPLE_RATE / options.fps * 2) as usize];
+            playback.fill(&mut block);
+            if i >= skip {
+                samples.extend_from_slice(&block);
+            }
+        }
+        stage.update(&game, time, dt, settings.graphics.hair_physics);
+        let scene = stage.frame();
+        ui.update(UiUpdate {
+            input: &InputFrame::default(),
+            pointer: Pointer::default(),
+            device: InputDevice::KeyboardMouse,
+            settings: &mut settings,
+            hud: &game.view().hud,
+            view_proj: stage::view_projection(&scene.camera, aspect),
+            size: options.size,
+            dt,
+        });
+        if i + warm_up < skip {
+            continue;
+        }
+        renderer.render(scene, &mut |pass| {
+            ui.paint(UiPaint {
+                device: pass.device,
+                queue: pass.queue,
+                encoder: pass.encoder,
+                target: pass.target,
+                backdrop: pass.backdrop,
+                size: pass.size,
+            });
+        })?;
+        if i < skip {
+            continue;
+        }
+        let index = i - skip;
+        let keep = options.every > 0 && index % options.every == 0;
+        if keep || encoder.is_some() {
+            let image = renderer.capture()?;
+            if keep {
+                let path = options.out.join(format!("frame_{index:05}.png"));
+                image.save(&path).with_context(|| format!("writing {}", path.display()))?;
+                let silver = &game.view().actors[0];
+                let stats = renderer.stats();
+                println!(
+                    "{} t={time:.2}s pos={:.1} motion={:?} draws={} tris={} cpu={:.1}ms",
+                    path.display(),
+                    silver.position,
+                    silver.body.motion,
+                    stats.draw_calls,
+                    stats.triangles,
+                    stats.cpu_ms
+                );
+            }
+            if let Some(child) = &mut encoder {
+                child.stdin.as_mut().context("ffmpeg closed its input")?.write_all(image.as_raw())?;
+            }
+        }
+        if game.finished() {
+            println!("prologue finished at t={time:.1}s");
+            break;
+        }
+    }
+
+    if let (Some(child), Some(path)) = (encoder, &options.video) {
+        finish_video(child, path, &samples)?;
+        println!("{}", path.display());
+    }
+    Ok(())
+}
+
+fn encoder(options: &Options, path: &std::path::Path) -> Result<Child> {
+    Command::new("ffmpeg")
+        .args(["-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgba"])
+        .args(["-s", &format!("{}x{}", options.size.0, options.size.1)])
+        .args(["-r", &options.fps.to_string(), "-i", "-"])
+        .args(["-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p"])
+        .arg(path.with_extension("silent.mp4"))
+        .stdin(Stdio::piped())
+        .spawn()
+        .context("starting ffmpeg")
+}
+
+/// Closes the video stream and muxes the soundtrack.
+fn finish_video(mut child: Child, path: &std::path::Path, samples: &[f32]) -> Result<()> {
+    drop(child.stdin.take());
+    if !child.wait()?.success() {
+        bail!("ffmpeg failed while encoding");
+    }
+    let silent = path.with_extension("silent.mp4");
+    let wav = path.with_extension("wav");
+    audio::write_wav(&wav, samples)?;
+    let status = Command::new("ffmpeg")
+        .args(["-y", "-loglevel", "error", "-i"])
+        .arg(&silent)
+        .arg("-i")
+        .arg(&wav)
+        .args(["-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart"])
+        .arg(path)
+        .status()?;
+    if !status.success() {
+        bail!("ffmpeg failed while muxing");
+    }
+    std::fs::remove_file(silent)?;
+    std::fs::remove_file(wav)?;
+    Ok(())
+}

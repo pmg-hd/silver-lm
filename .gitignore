@@ -1,0 +1,6 @@
+/target
+/dist
+*.blend1
+__pycache__/
+/captures
+/settings.ron

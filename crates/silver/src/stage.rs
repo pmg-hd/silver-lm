@@ -1,0 +1,456 @@
+//! Glue between the simulation picture and the renderer: owns the characters' animation state and
+//! builds a [`SceneFrame`] from every [`GameView`].
+
+use std::collections::{HashMap, VecDeque};
+
+use anyhow::Result;
+use glam::{Mat4, Quat, Vec3};
+use slm_anim::{AnimEnv, Animator, CharacterAsset, ClipLibrary, Sockets};
+use slm_core::material::Texture;
+use slm_core::mesh::ModelData;
+use slm_core::scene::{
+    Displacer, ModelId, PointLight, Ribbon, RibbonKind, RigidInstance, SceneFrame, SkinnedInstance, StaticScene,
+};
+use slm_core::settings::PhysicsRate;
+use slm_core::view::{ActorId, ActorKind, ActorView, BeamView, Fx, GameView, Motion, PropKind};
+use slm_game::Game;
+use slm_render::Renderer;
+
+use crate::fx::{self, EffectQueue, Rumble};
+
+/// Humanoids and their files. Echoes reuse Silver.
+const CHARACTERS: [(ActorKind, &str); 5] = [
+    (ActorKind::Silver, "models/silver.glb"),
+    (ActorKind::Guardian, "models/guardian.glb"),
+    (ActorKind::Warden, "models/warden.glb"),
+    (ActorKind::Trooper, "models/trooper.glb"),
+    (ActorKind::Soren, "models/soren.glb"),
+];
+
+const BRIDGE_SLABS: u8 = 8;
+const TRAIL_SECONDS: f32 = 0.2;
+/// Blade span used by the trail, metres from the grip along the blade.
+const BLADE: (f32, f32) = (0.28, 1.18);
+
+/// CPU-side content, produced on a loading thread.
+pub struct Content {
+    pub scene: StaticScene,
+    characters: Vec<(ActorKind, CharacterAsset)>,
+    clips: ClipLibrary,
+    weapons: HashMap<String, ModelData>,
+    /// Parts and where each one sits on the body.
+    drone: Vec<(ModelData, Vec3)>,
+    props: Vec<(PropKind, ModelData)>,
+}
+
+impl Content {
+    pub fn load() -> Result<Self> {
+        let started = std::time::Instant::now();
+        let ((scene, props), rest) = rayon::join(
+            || rayon::join(slm_world::build_static, build_props),
+            || -> Result<_> {
+                let clips = ClipLibrary::load()?;
+                let characters = CHARACTERS
+                    .iter()
+                    .map(|(kind, path)| Ok((*kind, CharacterAsset::load(path)?)))
+                    .collect::<Result<Vec<_>>>()?;
+                let mut weapons = HashMap::new();
+                for file in ["models/weapons.glb", "models/enemy_weapons.glb"] {
+                    for model in slm_anim::load_rigid(file)? {
+                        weapons.insert(model.name.clone(), model);
+                    }
+                }
+                Ok((clips, characters, weapons, slm_anim::load_rigid_placed("models/drone.glb")?))
+            },
+        );
+        let (clips, characters, weapons, drone) = rest?;
+        log::info!("content ready in {:.1} s", started.elapsed().as_secs_f32());
+        Ok(Self { scene, characters, clips, weapons, drone, props })
+    }
+}
+
+fn build_props() -> Vec<(PropKind, ModelData)> {
+    use rayon::prelude::*;
+    let mut kinds = vec![
+        PropKind::PodLid,
+        PropKind::AltarSword,
+        PropKind::TempleGate,
+        PropKind::GateRing,
+        PropKind::GrappleAnchor,
+        PropKind::Barrier,
+        PropKind::Core,
+        PropKind::Vial,
+        PropKind::Relic,
+        PropKind::Charge,
+        PropKind::Drill,
+        PropKind::Crate,
+        PropKind::WardenShield,
+    ];
+    kinds.extend((0..BRIDGE_SLABS).map(PropKind::BridgeSlab));
+    kinds.into_par_iter().map(|k| (k, slm_world::build_prop(k))).collect()
+}
+
+struct DronePart {
+    model: ModelId,
+    place: Vec3,
+    /// Radians per second around its own vertical axis.
+    spin: f32,
+}
+
+struct Puppet {
+    animator: Animator,
+    trail: VecDeque<(Vec3, Vec3, f32)>,
+    last_seen: u64,
+}
+
+pub struct Stage {
+    characters: HashMap<ActorKind, (CharacterAsset, ModelId)>,
+    clips: ClipLibrary,
+    weapons: HashMap<String, ModelId>,
+    drone: Vec<DronePart>,
+    props: HashMap<PropKind, ModelId>,
+    puppets: HashMap<ActorId, Puppet>,
+    effects: EffectQueue,
+    frame: SceneFrame,
+    counter: u64,
+    breath: f32,
+}
+
+impl Stage {
+    /// Uploads everything to the GPU.
+    pub fn new(content: Content, renderer: &mut Renderer) -> Result<Self> {
+        renderer.load_static(&content.scene)?;
+        let characters = content
+            .characters
+            .into_iter()
+            .map(|(kind, asset)| {
+                let id = renderer.add_skinned_model(&asset.model);
+                (kind, (asset, id))
+            })
+            .collect();
+        Ok(Self {
+            characters,
+            clips: content.clips,
+            weapons: content.weapons.iter().map(|(n, m)| (n.clone(), renderer.add_model(m))).collect(),
+            drone: content
+                .drone
+                .iter()
+                .map(|(model, place)| DronePart {
+                    model: renderer.add_model(model),
+                    place: *place,
+                    // Counter-rotating, as on a real twin rotor.
+                    spin: match model.name.as_str() {
+                        "rotor_l" => 38.0,
+                        "rotor_r" => -38.0,
+                        _ => 0.0,
+                    },
+                })
+                .collect(),
+            props: content.props.iter().map(|(k, m)| (*k, renderer.add_model(m))).collect(),
+            puppets: HashMap::new(),
+            effects: EffectQueue::default(),
+            frame: SceneFrame::default(),
+            counter: 0,
+            breath: 0.0,
+        })
+    }
+
+    /// Forgets animation state, e.g. when a new game starts.
+    pub fn reset(&mut self) {
+        self.puppets.clear();
+    }
+
+    pub fn frame(&self) -> &SceneFrame {
+        &self.frame
+    }
+
+    /// Builds the renderer input for the current view. Returns the rumble requested by events.
+    pub fn update(&mut self, game: &Game, time: f32, dt: f32, physics: PhysicsRate) -> Vec<Rumble> {
+        let view = game.view();
+        self.counter += 1;
+        self.effects.begin_frame(dt);
+        let rumbles = view.events.iter().filter_map(|e| self.effects.event(e)).collect();
+
+        self.frame = SceneFrame {
+            time,
+            dt,
+            camera: view.camera,
+            atmosphere: view.atmosphere,
+            ..SceneFrame::default()
+        };
+        let sim_dt = dt * view.atmosphere.time_scale;
+        let mut bracer = Vec3::ZERO;
+        for actor in &view.actors {
+            if actor.kind == ActorKind::Drone {
+                self.push_drone(actor, time);
+            } else if let Some(sockets) = self.push_humanoid(game, view, actor, time, sim_dt, physics) {
+                if actor.kind == ActorKind::Silver {
+                    bracer = sockets.hand_right.w_axis.truncate();
+                    self.push_diving_breath(actor, &sockets, sim_dt);
+                }
+            }
+        }
+        let counter = self.counter;
+        self.puppets.retain(|_, p| p.last_seen == counter);
+
+        for prop in &view.props {
+            if let Some(&model) = self.props.get(&prop.kind) {
+                self.frame.rigid.push(RigidInstance { model, transform: prop.transform, fx: prop.fx });
+            }
+        }
+        for beam in &view.beams {
+            self.push_beam(beam, bracer, time);
+        }
+        for shot in &view.projectiles {
+            let color = if shot.hostile { Vec3::new(5.0, 0.7, 0.3) } else { Vec3::new(0.6, 2.4, 5.0) };
+            let tail = shot.position - shot.direction * 1.1;
+            self.frame.ribbons.push(Ribbon {
+                kind: RibbonKind::Tracer,
+                points: vec![(tail, tail, 1.0), (shot.position, shot.position, 0.0)],
+                color,
+            });
+            self.frame.lights.push(PointLight { position: shot.position, radius: 2.5, color: color * 0.3 });
+        }
+        self.frame.lights.extend(self.effects.lights());
+        self.frame.bursts.append(&mut self.effects.bursts);
+        rumbles
+    }
+
+    fn push_humanoid(
+        &mut self,
+        game: &Game,
+        view: &GameView,
+        actor: &ActorView,
+        time: f32,
+        dt: f32,
+        physics: PhysicsRate,
+    ) -> Option<Sockets> {
+        let asset_kind = if actor.kind == ActorKind::Echo { ActorKind::Silver } else { actor.kind };
+        let (asset, model) = self.characters.get(&asset_kind)?;
+        let puppet = self.puppets.entry(actor.id).or_insert_with(|| Puppet {
+            animator: Animator::new(asset, &self.clips),
+            trail: VecDeque::new(),
+            last_seen: 0,
+        });
+        puppet.last_seen = self.counter;
+        let env = AnimEnv {
+            wind: view.atmosphere.wind,
+            time,
+            underwater: actor.body.motion == Motion::Dive,
+            physics,
+            ground: &|p| game.ground_probe(p),
+        };
+        puppet.animator.update(asset, &self.clips, actor, &env, dt);
+        let sockets = *puppet.animator.sockets();
+
+        let height = match actor.kind {
+            ActorKind::Warden => 3.6,
+            ActorKind::Guardian => 2.4,
+            _ => 1.8,
+        };
+        self.frame.skinned.push(SkinnedInstance {
+            model: *model,
+            key: u64::from(actor.id),
+            palette: puppet.animator.palette().to_vec(),
+            center: actor.position + Vec3::Y * height * 0.5,
+            radius: height * 0.85,
+            face_forward: sockets.head.transform_vector3(Vec3::NEG_Z).normalize_or(Vec3::NEG_Z),
+            fx: actor.fx,
+        });
+        if actor.kind != ActorKind::Echo && actor.position.y > -20.0 {
+            self.frame.displacers.push(Displacer {
+                position: actor.position,
+                radius: height * 0.3,
+                velocity: actor.body.velocity,
+            });
+        }
+
+        let weapons = &self.weapons;
+        let rigid = &mut self.frame.rigid;
+        let mut attach = |name: &str, transform: Mat4, fx: Fx| {
+            if let Some(&model) = weapons.get(name) {
+                rigid.push(RigidInstance { model, transform, fx });
+            }
+        };
+        let load = &actor.loadout;
+        match actor.kind {
+            ActorKind::Silver | ActorKind::Echo => {
+                if load.has_sword && load.sword_out > 0.01 {
+                    let dissolve = actor.fx.dissolve.max(1.0 - load.sword_out);
+                    let fx = Fx { dissolve, glow: actor.fx.glow * (1.0 + 2.5 * load.blade_charge), ..actor.fx };
+                    attach("sword", sockets.hand_right, fx);
+                }
+                if load.has_pistols {
+                    for (hand, holster) in
+                        [(sockets.hand_right, sockets.holster_right), (sockets.hand_left, sockets.holster_left)]
+                    {
+                        attach("pistol", mix_rigid(holster, hand, load.pistols_out), actor.fx);
+                    }
+                }
+            }
+            ActorKind::Trooper => attach("rifle", sockets.hand_right, actor.fx),
+            ActorKind::Soren => attach("rifle_lance", sockets.hand_right, actor.fx),
+            ActorKind::Guardian => attach("guardian_blade", sockets.hand_right, actor.fx),
+            ActorKind::Warden => {
+                attach("warden_mace", sockets.hand_right, actor.fx);
+                if load.shield {
+                    attach("warden_shield", sockets.forearm_left, actor.fx);
+                }
+            }
+            ActorKind::Drone => {}
+        }
+
+        Self::advance_trail(puppet, &sockets, load.blade_trail, dt);
+        if puppet.trail.len() > 2 {
+            let hostile = matches!(actor.kind, ActorKind::Guardian | ActorKind::Warden);
+            let color = if hostile { Vec3::new(1.6, 1.5, 1.2) } else { Vec3::new(0.7, 2.2, 4.2) };
+            self.frame.ribbons.push(Ribbon {
+                kind: RibbonKind::SwordTrail,
+                points: smooth_trail(&puppet.trail),
+                color: color * (1.0 + load.blade_charge),
+            });
+        }
+        Some(sockets)
+    }
+
+    fn advance_trail(puppet: &mut Puppet, sockets: &Sockets, strength: f32, dt: f32) {
+        for p in &mut puppet.trail {
+            p.2 += dt / TRAIL_SECONDS;
+        }
+        while puppet.trail.front().is_some_and(|p| p.2 >= 1.0) {
+            puppet.trail.pop_front();
+        }
+        if strength > 0.05 {
+            let at = |d: f32| sockets.hand_right.transform_point3(Vec3::NEG_Z * d);
+            puppet.trail.push_back((at(BLADE.0), at(BLADE.1), 0.0));
+        }
+    }
+
+    fn push_diving_breath(&mut self, silver: &ActorView, sockets: &Sockets, dt: f32) {
+        if silver.body.motion != Motion::Dive {
+            self.breath = 0.0;
+            return;
+        }
+        self.breath += dt;
+        if self.breath > 1.1 {
+            self.breath = 0.0;
+            let mouth = sockets.head.transform_point3(Vec3::new(0.0, 0.0, -0.14));
+            self.effects.bursts.push(fx::breath(mouth));
+        }
+    }
+
+    fn push_drone(&mut self, actor: &ActorView, time: f32) {
+        let base = Mat4::from_rotation_translation(actor.rotation, actor.position);
+        for part in &self.drone {
+            let local = Mat4::from_translation(part.place) * Mat4::from_rotation_y(time * part.spin);
+            self.frame.rigid.push(RigidInstance { model: part.model, transform: base * local, fx: actor.fx });
+        }
+        self.frame.lights.push(PointLight {
+            position: actor.position + actor.rotation * Vec3::NEG_Z * 0.4,
+            radius: 3.5,
+            color: Vec3::new(2.2, 0.35, 0.2) * (1.0 - actor.fx.dissolve),
+        });
+    }
+
+    fn push_beam(&mut self, beam: &BeamView, bracer: Vec3, time: f32) {
+        const SEGMENTS: usize = 28;
+        let from = beam.from.unwrap_or(bracer);
+        let to = from.lerp(beam.to, beam.extension.clamp(0.0, 1.0));
+        let axis = to - from;
+        let side = axis.cross(Vec3::Y).normalize_or(Vec3::X);
+        let up = side.cross(axis).normalize_or(Vec3::Y);
+        let points = (0..=SEGMENTS)
+            .map(|i| {
+                let t = i as f32 / SEGMENTS as f32;
+                let belly = (t * std::f32::consts::PI).sin();
+                let wave = (t * 21.0 - time * 26.0).sin() * belly;
+                let p = from + axis * t
+                    + (side * wave + up * wave * 0.6) * (0.03 + 0.16 * beam.slack)
+                    + Vec3::NEG_Y * belly * beam.slack * axis.length() * 0.08;
+                (p, p, t)
+            })
+            .collect();
+        self.frame.ribbons.push(Ribbon {
+            kind: RibbonKind::EnergyBeam,
+            points,
+            color: Vec3::new(0.5, 2.0, 4.6),
+        });
+        for t in [0.0, 1.0] {
+            self.frame.lights.push(PointLight {
+                position: from.lerp(to, t),
+                radius: 4.0,
+                color: Vec3::new(0.25, 0.9, 1.9),
+            });
+        }
+    }
+}
+
+/// Interpolates two rigid frames.
+fn mix_rigid(a: Mat4, b: Mat4, t: f32) -> Mat4 {
+    if t <= 0.0 {
+        return a;
+    }
+    if t >= 1.0 {
+        return b;
+    }
+    let (sa, ra, ta) = a.to_scale_rotation_translation();
+    let (sb, rb, tb) = b.to_scale_rotation_translation();
+    Mat4::from_scale_rotation_translation(sa.lerp(sb, t), Quat::slerp(ra, rb, t), ta.lerp(tb, t))
+}
+
+/// Catmull-Rom subdivision so fast swings draw an arc instead of a polygon at low frame rates.
+fn smooth_trail(points: &VecDeque<(Vec3, Vec3, f32)>) -> Vec<(Vec3, Vec3, f32)> {
+    const STEPS: usize = 5;
+    let at = |i: isize| points[i.clamp(0, points.len() as isize - 1) as usize];
+    let spline = |a: Vec3, b: Vec3, c: Vec3, d: Vec3, t: f32| {
+        0.5 * (2.0 * b + (c - a) * t + (2.0 * a - 5.0 * b + 4.0 * c - d) * t * t + (3.0 * (b - c) + d - a) * t * t * t)
+    };
+    let mut out = Vec::with_capacity(points.len() * STEPS);
+    for i in 0..points.len() as isize - 1 {
+        let [p0, p1, p2, p3] = [at(i - 1), at(i), at(i + 1), at(i + 2)];
+        for s in 0..STEPS {
+            let t = s as f32 / STEPS as f32;
+            out.push((
+                spline(p0.0, p1.0, p2.0, p3.0, t),
+                spline(p0.1, p1.1, p2.1, p3.1, t),
+                p1.2 + (p2.2 - p1.2) * t,
+            ));
+        }
+    }
+    out.extend(points.back().copied());
+    out
+}
+
+/// Projection used for world anchored UI; matches the renderer's camera without jitter.
+pub fn view_projection(camera: &slm_core::view::CameraView, aspect: f32) -> Mat4 {
+    let view = Mat4::from_rotation_translation(camera.rotation, camera.position).inverse();
+    glam::camera::rh::proj::directx::perspective(camera.fov_y, aspect, 0.05, 4000.0) * view
+}
+
+/// Window icon cropped from the crystal of the logo.
+pub fn icon() -> Result<Texture> {
+    let image = image::open(slm_core::assets::path("ui/icon.png"))?.to_rgba8();
+    Ok(Texture { width: image.width(), height: image.height(), rgba: image.into_raw(), srgb: true })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn trail_passes_through_samples_and_keeps_order() {
+        let points: VecDeque<_> =
+            (0..5).map(|i| (Vec3::X * i as f32, Vec3::X * i as f32 + Vec3::Y, 1.0 - i as f32 * 0.2)).collect();
+        let smooth = smooth_trail(&points);
+        assert_eq!(smooth.last().unwrap().0, Vec3::X * 4.0);
+        assert!(smooth.windows(2).all(|w| w[1].2 <= w[0].2 + 1e-5));
+    }
+
+    #[test]
+    fn rigid_mix_hits_both_ends() {
+        let a = Mat4::from_translation(Vec3::X);
+        let b = Mat4::from_rotation_y(1.0);
+        assert_eq!(mix_rigid(a, b, 0.0), a);
+        assert_eq!(mix_rigid(a, b, 1.0), b);
+    }
+}

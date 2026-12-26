@@ -1,0 +1,97 @@
+//! *Silver and the Last Meridian* — application entry point.
+
+// Release builds on Windows do not open a console next to the game window.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
+mod audio;
+mod fx;
+mod headless;
+mod input;
+mod preferences;
+mod stage;
+mod window;
+
+use anyhow::{Context, Result, bail};
+use slm_core::i18n::Language;
+use slm_core::settings::{GraphicsSettings, Preset, Settings};
+
+const HELP: &str = "\
+Silver and the Last Meridian
+
+USAGE: silver [OPTIONS]
+
+  --lang <en|es|ja>          Language for this run
+  --preset <low|medium|high|ultra>
+                             Graphics preset for this run
+  --headless                 Let the bot play without a window and save pictures
+
+Headless options:
+  --size <WxH>               Picture size (default 1280x720)
+  --fps <N>                  Simulated frame rate (default 30)
+  --checkpoint <NAME>        Start at a checkpoint (for example GardenEdge)
+  --skip <SECONDS>           Simulate without drawing first
+  --seconds <SECONDS>        Length of the capture (default 10)
+  --every <N>                Save one PNG every N frames, 0 = none (default 30)
+  --out <DIR>                Output folder (default captures)
+  --video <FILE.mp4>         Also encode a video with sound (needs ffmpeg)
+  --title                    Capture the title screen
+  --seed <N>                 Bot seed
+";
+
+fn main() -> Result<()> {
+    env_logger::Builder::from_env(
+        env_logger::Env::default().default_filter_or("info,wgpu_core=warn,wgpu_hal=error,naga=warn"),
+    )
+    .init();
+
+    let mut args = std::env::args().skip(1);
+    let mut language = None;
+    let mut preset = None;
+    let mut headless = false;
+    let mut options = headless::Options::default();
+    while let Some(arg) = args.next() {
+        let mut value = || args.next().with_context(|| format!("{arg} needs a value"));
+        match arg.as_str() {
+            "--help" | "-h" => {
+                print!("{HELP}");
+                return Ok(());
+            }
+            "--lang" => language = Some(Language::from_locale(&value()?)),
+            "--preset" => {
+                preset = Some(match value()?.as_str() {
+                    "low" => Preset::Low,
+                    "medium" => Preset::Medium,
+                    "high" => Preset::High,
+                    "ultra" => Preset::Ultra,
+                    other => bail!("unknown preset {other}"),
+                });
+            }
+            "--headless" => headless = true,
+            "--size" => {
+                let text = value()?;
+                let (w, h) = text.split_once('x').context("--size expects WxH")?;
+                options.size = (w.parse()?, h.parse()?);
+            }
+            "--fps" => options.fps = value()?.parse::<u32>()?.max(1),
+            "--checkpoint" => options.checkpoint = Some(value()?),
+            "--skip" => options.skip = value()?.parse()?,
+            "--seconds" => options.seconds = value()?.parse()?,
+            "--every" => options.every = value()?.parse()?,
+            "--out" => options.out = value()?.into(),
+            "--video" => options.video = Some(value()?.into()),
+            "--title" => options.title = true,
+            "--seed" => options.seed = value()?.parse()?,
+            other => bail!("unknown option {other}\n\n{HELP}"),
+        }
+    }
+
+    // Captures must not depend on whatever the user configured on this machine.
+    let mut settings = if headless { Settings::default() } else { preferences::load() };
+    if let Some(language) = language {
+        settings.language = language;
+    }
+    if let Some(preset) = preset {
+        settings.graphics = GraphicsSettings { fullscreen: settings.graphics.fullscreen, ..GraphicsSettings::preset(preset) };
+    }
+    if headless { headless::run(settings, &options) } else { window::run(settings) }
+}

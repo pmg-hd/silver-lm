@@ -1,0 +1,947 @@
+//! The fight, driven straight on the simulation with the same input a player has.
+
+mod common;
+
+use common::{Pad, clear_field, sim_with};
+use glam::{Vec2, Vec3};
+use slm_core::events::GameEvent;
+use slm_core::input::Buttons;
+use slm_core::view::Motion;
+use slm_game::STEP;
+use slm_game::combat::shots::Bullet;
+use slm_game::combat::{PlayerActs, tuning as t};
+use slm_game::enemies::{Act, Encounter, Status};
+use slm_game::player::State;
+use slm_game::sim::Sim;
+use slm_level::terrain;
+
+/// Duel ring in front of the shrine.
+fn duel(distance: f32) -> Pad {
+    let guardian = slm_level::layout().guardian;
+    let z = guardian.z + distance;
+    Pad::new(sim_with(
+        terrain::point(0.0, z),
+        0.0,
+        &[Encounter::Guardian],
+    ))
+}
+
+/// The same with a guardian that is awake and about to attack.
+fn awake_duel(distance: f32) -> Pad {
+    let mut pad = duel(distance);
+    pad.sim
+        .enemies
+        .wake(Encounter::Guardian, &mut pad.sim.events);
+    pad
+}
+
+fn guardian(sim: &Sim) -> &slm_game::enemies::Enemy {
+    sim.enemies.get(Encounter::Guardian.first_id()).unwrap()
+}
+
+/// Waits for an attack that will connect in `lead` seconds.
+fn wait_for_contact(pad: &mut Pad, lead: f32) {
+    pad.until(20.0, "an attack", |sim| {
+        sim.enemies
+            .next_contact()
+            .is_some_and(|(_, left)| left <= lead)
+    });
+}
+
+// --- Sword --------------------------------------------------------------------------------------
+
+#[test]
+fn mashing_gives_the_whole_combo() {
+    let mut pad = Pad::new(clear_field());
+    let mut swings = Vec::new();
+    for i in 0..240 {
+        // Six presses per second, never in time with the moves.
+        let held = if i % 20 < 8 {
+            Buttons::LIGHT
+        } else {
+            Buttons::empty()
+        };
+        pad.step(held, Vec2::ZERO);
+        for event in pad.sim.events.drain(..) {
+            if let GameEvent::SwordSwing { combo, .. } = event {
+                swings.push((i as f32 * STEP, combo));
+            }
+        }
+    }
+    let combos: Vec<u8> = swings.iter().map(|s| s.1).collect();
+    assert_eq!(&combos[..5], &[0, 1, 2, 3, 0], "{swings:?}");
+    let first_four = swings[3].0 - swings[0].0;
+    assert!((0.7..1.15).contains(&first_four), "{first_four}");
+}
+
+#[test]
+fn any_moment_of_a_cut_turns_into_a_dodge_or_a_parry() {
+    for moment in [0.02, 0.1, 0.2, 0.35] {
+        for (button, wanted) in [
+            (Buttons::DODGE, Motion::Dodge { dir: Vec3::Z }),
+            (Buttons::PARRY, Motion::ParryStance),
+        ] {
+            let mut pad = Pad::new(clear_field());
+            pad.tap(Buttons::LIGHT);
+            pad.wait(moment);
+            pad.tap(button);
+            pad.wait(0.02);
+            let same = std::mem::discriminant(&pad.motion()) == std::mem::discriminant(&wanted);
+            assert!(same, "{button:?} at {moment}: {:?}", pad.motion());
+        }
+    }
+}
+
+#[test]
+fn a_finished_cut_turns_into_a_jump_or_pistols() {
+    let mut pad = Pad::new(clear_field());
+    pad.tap(Buttons::LIGHT);
+    pad.wait(0.12);
+    pad.tap(Buttons::JUMP);
+    pad.wait(0.1);
+    assert!(!pad.sim.player.grounded(), "{:?}", pad.sim.player.state);
+
+    let mut pad = Pad::new(clear_field());
+    pad.tap(Buttons::LIGHT);
+    pad.hold(Buttons::AIM | Buttons::FIRE, 0.6);
+    let shots = pad.count(|e| matches!(e, GameEvent::PistolShot { .. }));
+    assert!((2..=4).contains(&shots), "{shots}");
+    let hands: Vec<bool> = pad
+        .sim
+        .events
+        .iter()
+        .filter_map(|e| match e {
+            GameEvent::PistolShot { left_hand, .. } => Some(*left_hand),
+            _ => None,
+        })
+        .collect();
+    assert!(hands.windows(2).all(|w| w[0] != w[1]), "hands alternate");
+}
+
+#[test]
+fn a_cut_closes_the_distance_and_connects() {
+    for distance in [1.6, 3.0, 4.5, 5.5] {
+        let mut pad = awake_duel(distance);
+        pad.wait(1.75);
+        // Looking a bit to the side: the sword finds the enemy, the camera stays where it is.
+        let view = pad.sim.camera.direction().yaw;
+        pad.tap(Buttons::LIGHT);
+        pad.wait(0.3);
+        assert!(
+            pad.acts.contains(PlayerActs::HIT),
+            "nothing hit from {distance} m, now {}",
+            pad.sim.player.pos.distance(guardian(&pad.sim).pos)
+        );
+        let turned = (pad.sim.camera.direction().yaw - view).abs();
+        assert!(turned < 0.02, "the camera was yanked by {turned}");
+    }
+}
+
+#[test]
+fn nothing_works_before_the_altar() {
+    let mut sim = sim_with(Vec3::new(0.0, 3.0, -120.6), 0.0, &[]);
+    sim.player.arms = Default::default();
+    sim.level.sword_in_altar = true;
+    let mut pad = Pad::new(sim);
+    for button in [Buttons::HEAVY, Buttons::PARRY, Buttons::AIM | Buttons::FIRE] {
+        pad.hold(button, 0.2);
+        assert_eq!(pad.motion(), Motion::Ground, "{button:?}");
+    }
+    assert!(pad.sim.combat.bullets.is_empty());
+    pad.tap(Buttons::INTERACT);
+    pad.wait(0.1);
+    assert_eq!(pad.motion(), Motion::TakeSword);
+    pad.wait(2.3);
+    assert!(pad.acts.contains(PlayerActs::TAKE_WEAPONS));
+    assert!(pad.sim.player.arms.sword && pad.sim.player.arms.pistols);
+    assert!(!pad.sim.level.sword_in_altar);
+    pad.tap(Buttons::LIGHT);
+    pad.wait(0.05);
+    assert_eq!(pad.motion(), Motion::Light { step: 0 });
+}
+
+// --- Defence ------------------------------------------------------------------------------------
+
+#[test]
+fn every_glint_comes_one_lead_before_contact() {
+    let mut pad = awake_duel(3.0);
+    pad.sim.debug.immortal = true;
+    // Glints and the moments at which something reached her.
+    let (mut glints, mut hits) = (Vec::new(), Vec::new());
+    for i in 0..(30.0 / STEP) as u32 {
+        pad.step(Buttons::empty(), Vec2::ZERO);
+        for event in pad.sim.events.drain(..) {
+            match event {
+                GameEvent::EnemyTelegraph { unblockable, .. } => {
+                    assert!(!unblockable);
+                    glints.push(i as f32 * STEP);
+                }
+                GameEvent::PlayerHurt { .. } => hits.push(i as f32 * STEP),
+                _ => {}
+            }
+        }
+    }
+    assert!(hits.len() >= 6, "{hits:?}");
+    for hit in &hits {
+        let glint = glints.iter().rev().find(|g| *g < hit).unwrap();
+        assert!(
+            (hit - glint - t::PARRY_LEAD).abs() < 1.6 * STEP,
+            "{}",
+            hit - glint
+        );
+    }
+}
+
+#[test]
+fn a_parry_is_judged_by_its_timing() {
+    // Seconds between the press and contact, and what it is worth.
+    for (early, perfect, blocked) in [
+        (0.02, true, false),
+        (0.10, true, false),
+        (0.15, true, false),
+        (0.19, false, true),
+        (0.28, false, true),
+        (0.60, false, false),
+    ] {
+        let mut pad = awake_duel(2.5);
+        wait_for_contact(&mut pad, early);
+        let health = pad.sim.player.health;
+        pad.acts = PlayerActs::empty();
+        pad.tap(Buttons::PARRY);
+        pad.wait(early + 0.05);
+        let got = (
+            pad.acts.contains(PlayerActs::PARRY_PERFECT),
+            pad.acts.contains(PlayerActs::PARRY_OK),
+        );
+        assert_eq!(got, (perfect, perfect || blocked), "{early} s early");
+        let lost = health - pad.sim.player.health;
+        if perfect {
+            assert_eq!(lost, 0.0);
+            assert!(guardian(&pad.sim).stagger > 0.3);
+            assert!(matches!(guardian(&pad.sim).act, Act::Reel { .. }));
+        } else if blocked {
+            assert!(lost > 0.0 && lost < 0.06, "{lost}");
+        } else {
+            assert!(lost > 0.1, "{lost}");
+        }
+    }
+}
+
+#[test]
+fn timing_assist_widens_the_window() {
+    let mut pad = awake_duel(2.5);
+    pad.sim.gameplay.timing_assist = 2.0;
+    wait_for_contact(&mut pad, 0.27);
+    pad.acts = PlayerActs::empty();
+    pad.tap(Buttons::PARRY);
+    pad.wait(0.32);
+    assert!(pad.acts.contains(PlayerActs::PARRY_PERFECT));
+}
+
+#[test]
+fn a_perfect_parry_leads_to_a_riposte() {
+    let mut pad = awake_duel(2.5);
+    wait_for_contact(&mut pad, 0.08);
+    pad.tap(Buttons::PARRY);
+    pad.wait(0.12);
+    let health = guardian(&pad.sim).health;
+    pad.tap(Buttons::LIGHT);
+    pad.wait(0.02);
+    assert_eq!(pad.motion(), Motion::Light { step: 3 });
+    pad.wait(0.5);
+    let dealt = health - guardian(&pad.sim).health;
+    assert!(dealt > t::LIGHT[3].damage * 1.5, "{dealt}");
+}
+
+#[test]
+fn a_dodge_in_time_slows_the_world_and_not_silver() {
+    for (early, perfect) in [(0.05, true), (0.16, true), (0.26, false)] {
+        let mut pad = awake_duel(2.5);
+        wait_for_contact(&mut pad, early);
+        let health = pad.sim.player.health;
+        pad.acts = PlayerActs::empty();
+        pad.tap(Buttons::DODGE);
+        // Real seconds from the evasion until the world is back to normal.
+        let mut real = 0.0;
+        for _ in 0..((early + 0.03) / STEP) as u32 {
+            pad.step(Buttons::empty(), Vec2::ZERO);
+            if pad.sim.atmosphere.focus_time > 0.0 {
+                real += STEP / pad.sim.combat.tempo.scale();
+            }
+        }
+        assert_eq!(pad.sim.player.health, health, "{early}");
+        assert_eq!(
+            pad.acts.contains(PlayerActs::DODGE_PERFECT),
+            perfect,
+            "{early}"
+        );
+        if perfect {
+            assert!(pad.sim.atmosphere.time_scale < 0.35);
+            assert!(pad.sim.atmosphere.focus_time > 0.9);
+            while pad.sim.atmosphere.focus_time > 0.0 {
+                real += STEP / pad.sim.combat.tempo.scale();
+                pad.step(Buttons::empty(), Vec2::ZERO);
+            }
+            assert!((real - t::FOCUS_TIME).abs() < 0.08, "{real}");
+        }
+    }
+}
+
+#[test]
+fn an_untouched_dodge_is_nothing_special() {
+    let mut pad = Pad::new(clear_field());
+    pad.tap(Buttons::DODGE);
+    pad.wait(0.5);
+    assert!(pad.acts.contains(PlayerActs::DODGE));
+    assert!(
+        !pad.acts
+            .intersects(PlayerActs::DODGE_OK | PlayerActs::DODGE_PERFECT)
+    );
+    assert_eq!(pad.sim.atmosphere.time_scale, 1.0);
+}
+
+#[test]
+fn parries_break_the_guard_and_open_a_takedown() {
+    let mut pad = awake_duel(2.5);
+    for _ in 0..3 {
+        if guardian(&pad.sim).is_open() {
+            break;
+        }
+        wait_for_contact(&mut pad, 0.08);
+        pad.tap(Buttons::PARRY);
+        pad.wait(0.4);
+    }
+    assert!(guardian(&pad.sim).is_open());
+    let health = guardian(&pad.sim).health;
+    pad.tap(Buttons::LIGHT);
+    pad.wait(0.1);
+    assert_eq!(pad.motion(), Motion::Takedown);
+    pad.wait(1.2);
+    assert!(pad.acts.contains(PlayerActs::TAKEDOWN));
+    assert!(guardian(&pad.sim).health <= health - t::TAKEDOWN_DAMAGE + 0.1);
+    assert!(pad.sim.player.health > 0.95);
+}
+
+// --- Air ----------------------------------------------------------------------------------------
+
+/// A lone trooper that already fights, a few steps away.
+fn lone_trooper(distance: f32) -> (Pad, u32) {
+    let mut sim = sim_with(terrain::point(0.0, -134.0), 0.0, &[Encounter::Camp]);
+    let id = Encounter::Camp.first_id();
+    sim.enemies.keep_only(Encounter::Camp, id, &mut sim.physics);
+    sim.enemies.wake(Encounter::Camp, &mut sim.events);
+    let at = terrain::point(0.0, -134.0 - distance);
+    sim.enemies.get_mut(id).unwrap().pos = at;
+    (Pad::new(sim), id)
+}
+
+#[test]
+fn launcher_air_combo_and_pistols_keep_somebody_up() {
+    let (mut pad, id) = lone_trooper(1.8);
+    pad.hold(Buttons::HEAVY, 0.35);
+    assert!(
+        pad.acts
+            .contains(PlayerActs::LAUNCHER | PlayerActs::LAUNCH_OK)
+    );
+    assert!(pad.sim.enemies.get(id).unwrap().is_juggled());
+    assert!(
+        !pad.sim.player.grounded(),
+        "holding the button follows it up"
+    );
+    for _ in 0..2 {
+        pad.tap(Buttons::LIGHT);
+        pad.wait(0.26);
+    }
+    assert!(pad.acts.contains(PlayerActs::AIR_COMBO));
+    let enemy = pad.sim.enemies.get(id).unwrap();
+    assert!(enemy.is_juggled(), "{:?}", enemy.act);
+    assert!(enemy.pos.y > terrain::height(0.0, enemy.pos.z) + 1.0);
+
+    // Pistols alone hold it up for longer than it would take to fall.
+    let (mut pad, id) = lone_trooper(1.8);
+    pad.sim.enemies.get_mut(id).unwrap().health = 500.0;
+    pad.hold(Buttons::HEAVY, 0.05);
+    pad.wait(0.25);
+    let fall = 2.0 * t::LAUNCH_SPEED / t::JUGGLE_GRAVITY;
+    pad.hold(Buttons::AIM | Buttons::FIRE, fall + 0.8);
+    assert!(pad.sim.enemies.get(id).unwrap().is_juggled());
+    pad.hold(Buttons::AIM | Buttons::FIRE, 6.0);
+    assert!(
+        !pad.sim.enemies.get(id).unwrap().is_juggled(),
+        "nobody floats for ever"
+    );
+}
+
+#[test]
+fn a_plunge_hits_everything_around() {
+    let (mut pad, _) = lone_trooper(1.8);
+    pad.tap(Buttons::JUMP);
+    pad.wait(0.3);
+    pad.tap(Buttons::HEAVY);
+    pad.wait(0.45);
+    assert!(
+        pad.acts.contains(PlayerActs::PLUNGE | PlayerActs::HIT),
+        "{:?}",
+        pad.acts
+    );
+    assert!(pad.sim.player.grounded());
+}
+
+#[test]
+fn somebody_who_lands_on_her_slides_her_aside() {
+    for offset in [
+        Vec3::ZERO,
+        Vec3::new(0.1, 0.0, 0.0),
+        Vec3::new(-0.2, 0.0, 0.25),
+    ] {
+        let (mut pad, id) = lone_trooper(6.0);
+        let feet = pad.sim.player.pos;
+        let enemy = pad.sim.enemies.get_mut(id).unwrap();
+        enemy.pos = feet + offset;
+        let mut last = feet;
+        for _ in 0..120 {
+            pad.step(Buttons::empty(), Vec2::ZERO);
+            let now = pad.sim.player.pos;
+            assert!(
+                now.distance(last) < 0.08,
+                "{:.2} m in one step",
+                now.distance(last)
+            );
+            last = now;
+        }
+        let gap = pad.sim.enemies.get(id).unwrap().pos.distance(last);
+        assert!(gap > 0.6, "still inside each other: {gap}");
+    }
+}
+
+#[test]
+fn a_locked_view_does_not_whip_when_the_target_passes_overhead() {
+    let (mut pad, id) = lone_trooper(3.0);
+    pad.tap(Buttons::LOCK_ON);
+    assert_eq!(pad.sim.combat.lock, Some(id));
+    pad.wait(0.4);
+    let mut last = pad.sim.camera.direction().yaw;
+    for i in 0..120 {
+        // Flies over her from the front to the back in half a second.
+        let k = (i as f32 / 60.0).min(1.0);
+        let feet = pad.sim.player.pos;
+        let enemy = pad.sim.enemies.get_mut(id).unwrap();
+        enemy.pos = feet + Vec3::new(0.05, 3.0, -3.0 + 6.0 * k);
+        enemy.vel = Vec3::ZERO;
+        pad.step(Buttons::empty(), Vec2::ZERO);
+        let yaw = pad.sim.camera.direction().yaw;
+        let rate = slm_core::math::wrap_angle(yaw - last).abs() / STEP;
+        assert!(rate < 4.0, "{rate:.1} rad/s");
+        last = yaw;
+    }
+    // And it does get there in the end.
+    pad.wait(1.2);
+    assert_eq!(pad.sim.combat.lock, Some(id));
+}
+
+#[test]
+fn an_encounter_is_won_the_moment_the_last_one_falls() {
+    let (mut pad, id) = lone_trooper(6.0);
+    pad.sim.enemies.get_mut(id).unwrap().health = 1.0;
+    // With a bullet: those arrive after the enemies have moved.
+    for _ in 0..(6.0 / STEP) as u32 {
+        pad.step(Buttons::AIM | Buttons::FIRE, Vec2::ZERO);
+        let status = pad.sim.enemies.status(Encounter::Camp);
+        let wanted = if pad.sim.enemies.alive(Encounter::Camp) > 0 {
+            Status::Fighting
+        } else {
+            Status::Defeated
+        };
+        assert_eq!(status, wanted);
+    }
+    assert_eq!(pad.sim.enemies.status(Encounter::Camp), Status::Defeated);
+}
+
+// --- Warden -------------------------------------------------------------------------------------
+
+fn arena(distance: f32) -> Pad {
+    let layout = slm_level::layout();
+    let feet = layout.warden + Vec3::Z * distance;
+    let mut sim = sim_with(feet, 0.0, &[Encounter::Warden]);
+    sim.enemies.wake(Encounter::Warden, &mut sim.events);
+    Pad::new(sim)
+}
+
+#[test]
+fn the_shield_stops_blades_and_the_beam_tears_it_off() {
+    let mut pad = arena(3.4);
+    let id = Encounter::Warden.first_id();
+    pad.wait(1.75);
+    let health = pad.sim.enemies.get(id).unwrap().health;
+    pad.tap(Buttons::LIGHT);
+    pad.wait(0.3);
+    assert_eq!(
+        pad.sim.enemies.get(id).unwrap().health,
+        health,
+        "behind the shield"
+    );
+    assert!(pad.count(|e| matches!(e, GameEvent::SwordHit { .. })) > 0);
+
+    pad.sim
+        .place(slm_level::layout().warden + Vec3::Z * 11.0, 0.0);
+    pad.wait(0.2);
+    // The first pull drags the shield aside, which lets a blade through for a moment.
+    pad.hold(Buttons::GRAPPLE, 0.2);
+    pad.until(2.0, "the shield dragged aside", |sim| {
+        matches!(sim.enemies.get(id).unwrap().act, Act::Reel { .. })
+    });
+    assert!(pad.sim.enemies.get(id).unwrap().shield);
+    assert!(!pad.acts.contains(PlayerActs::SHIELD_TEAR));
+    pad.wait(t::WARDEN_DRAGGED + 0.1);
+    pad.hold(Buttons::GRAPPLE, 0.2);
+    pad.until(2.0, "the shield torn", |sim| {
+        !sim.enemies.get(id).unwrap().shield
+    });
+    let warden = pad.sim.enemies.get(id).unwrap();
+    assert!(warden.is_open() && warden.phase == 2);
+    assert!(pad.acts.contains(PlayerActs::SHIELD_TEAR));
+    assert_eq!(pad.count(|e| matches!(e, GameEvent::ShieldTorn { .. })), 1);
+    pad.wait(2.0);
+    let mut props = Vec::new();
+    pad.sim.combat.props(&mut props);
+    let at = props[0].transform.w_axis.truncate();
+    assert!(
+        (at.y - 4.0).abs() < 0.4,
+        "the shield lies on the floor: {at}"
+    );
+}
+
+#[test]
+fn the_last_phase_asks_for_a_dodge() {
+    let mut pad = arena(4.0);
+    pad.sim.debug.immortal = true;
+    let id = Encounter::Warden.first_id();
+    pad.wait(1.75);
+    let warden = pad.sim.enemies.get_mut(id).unwrap();
+    warden.tear_shield(&mut pad.sim.events);
+    warden.phase = 3;
+    let mut seen = (0, 0);
+    for _ in 0..(40.0 / STEP) as u32 {
+        pad.step(Buttons::empty(), Vec2::ZERO);
+        for event in pad.sim.events.drain(..) {
+            if let GameEvent::EnemyTelegraph { unblockable, .. } = event {
+                if unblockable {
+                    seen.1 += 1
+                } else {
+                    seen.0 += 1
+                }
+            }
+        }
+    }
+    assert!(seen.0 >= 6 && seen.1 >= 2, "{seen:?}");
+
+    // A guard does not stop it.
+    pad.until(20.0, "a slam", |sim| {
+        let act = sim.enemies.get(id).unwrap().act;
+        matches!(act, Act::Swing(s) if s.unblockable)
+            && sim.enemies.next_contact().is_some_and(|(_, s)| s < 0.08)
+    });
+    pad.acts = PlayerActs::empty();
+    pad.tap(Buttons::PARRY);
+    pad.wait(0.1);
+    assert!(pad.acts.contains(PlayerActs::HURT) && !pad.acts.contains(PlayerActs::PARRY_OK));
+}
+
+// --- Syndicate ----------------------------------------------------------------------------------
+
+#[test]
+fn rifle_bullets_can_be_sent_back() {
+    let (mut pad, id) = lone_trooper(9.0);
+    pad.until(12.0, "a burst", |sim| {
+        sim.enemies
+            .next_contact()
+            .is_some_and(|(_, left)| left < 0.10)
+    });
+    let health = pad.sim.enemies.get(id).unwrap().health;
+    pad.acts = PlayerActs::empty();
+    pad.tap(Buttons::PARRY);
+    pad.wait(0.9);
+    assert!(pad.acts.contains(PlayerActs::PARRY_PERFECT));
+    assert!(pad.sim.player.health > 0.99, "the whole burst is deflected");
+    assert!(pad.sim.enemies.get(id).is_none_or(|e| e.health < health));
+}
+
+#[test]
+fn low_walls_are_cover() {
+    // Silver kneels right behind the wall in the middle of the camp, the trooper is beyond it.
+    let wall = slm_level::layout()
+        .solids
+        .iter()
+        .filter(|s| s.name == "camp_cover")
+        .nth(2)
+        .unwrap();
+    let behind = |d: f32| terrain::point(wall.position.x, wall.position.z + d);
+    let run = |held: Buttons| {
+        let mut sim = sim_with(behind(0.75), 0.0, &[Encounter::Camp]);
+        let id = Encounter::Camp.first_id();
+        sim.enemies.keep_only(Encounter::Camp, id, &mut sim.physics);
+        sim.enemies.get_mut(id).unwrap().pos = behind(-9.0);
+        sim.enemies.get_mut(id).unwrap().yaw = std::f32::consts::PI;
+        sim.enemies.wake(Encounter::Camp, &mut sim.events);
+        let mut pad = Pad::new(sim);
+        pad.hold(held, 5.0);
+        let shots = pad.count(|e| matches!(e, GameEvent::EnemyShot { .. }));
+        (pad.sim.player.health, shots)
+    };
+    let (standing, _) = run(Buttons::empty());
+    let (kneeling, _) = run(Buttons::CROUCH);
+    assert!(standing < 0.95, "{standing}");
+    assert!(kneeling > 0.999, "{kneeling}");
+}
+
+#[test]
+fn drones_fly_in_and_fall_to_the_pistols() {
+    let mut sim = sim_with(terrain::point(0.0, -136.0), 0.0, &[]);
+    sim.enemies.spawn(Encounter::Drones, &mut sim.physics);
+    let mut pad = Pad::new(sim);
+    pad.sim.debug.immortal = true;
+    pad.wait(6.0);
+    for drone in pad.sim.enemies.of(Encounter::Drones) {
+        let height = drone.pos.y - terrain::height(drone.pos.x, drone.pos.z);
+        let distance = drone.pos.distance(pad.sim.player.pos);
+        assert!((2.0..5.0).contains(&height), "{height}");
+        assert!((5.0..13.0).contains(&distance), "{distance}");
+    }
+    for _ in 0..30 {
+        if pad.sim.enemies.alive(Encounter::Drones) == 0 {
+            break;
+        }
+        pad.look_at_enemies();
+        pad.hold(Buttons::AIM | Buttons::FIRE, 0.5);
+    }
+    pad.wait(0.2);
+    assert_eq!(pad.sim.enemies.alive(Encounter::Drones), 0);
+    assert!(pad.acts.contains(PlayerActs::SHOOT_HIT | PlayerActs::KILL));
+    pad.wait(4.0);
+    assert_eq!(pad.sim.enemies.status(Encounter::Drones), Status::Defeated);
+    assert_eq!(
+        pad.sim.enemies.of(Encounter::Drones).count(),
+        0,
+        "wrecks dissolve"
+    );
+}
+
+#[test]
+fn light_enemies_come_on_the_beam() {
+    let (mut pad, id) = lone_trooper(12.0);
+    pad.wait(0.1);
+    pad.hold(Buttons::GRAPPLE, 0.2);
+    pad.until(2.0, "the trooper pulled in", |sim| {
+        sim.enemies.get(id).unwrap().is_open()
+    });
+    let gap = pad
+        .sim
+        .enemies
+        .get(id)
+        .unwrap()
+        .pos
+        .distance(pad.sim.player.pos);
+    assert!(gap < 2.2, "{gap}");
+    assert!(pad.acts.contains(PlayerActs::GRAPPLE_FOE));
+}
+
+// --- Stealth ------------------------------------------------------------------------------------
+
+/// Awareness of a lone, still trooper that looks towards +Z after a while.
+fn noticed(offset: Vec3, stick: Vec2, held: Buttons, seconds: f32) -> f32 {
+    // An open lane along the camp.
+    let post = terrain::point(-7.0, -164.0);
+    let at = post + offset;
+    let feet = terrain::point(at.x, at.z);
+    let mut sim = sim_with(feet, 0.0, &[Encounter::Camp]);
+    let id = Encounter::Camp.first_id() + 1;
+    sim.enemies.keep_only(Encounter::Camp, id, &mut sim.physics);
+    let trooper = sim.enemies.get_mut(id).unwrap();
+    trooper.post(post, std::f32::consts::PI);
+    // Whatever it saw from its old place while everything settled.
+    trooper.awareness = 0.0;
+    let mut pad = Pad::new(sim);
+    let mut most = 0.0f32;
+    for _ in 0..(seconds / STEP) as u32 {
+        pad.step(held, stick);
+        let e = pad.sim.enemies.get(id).unwrap();
+        most = most.max(if e.alert { 1.0 } else { e.awareness });
+    }
+    most
+}
+
+#[test]
+fn sight_depends_on_distance_angle_and_posture() {
+    let still = Vec2::ZERO;
+    let none = Buttons::empty();
+    assert_eq!(noticed(Vec3::Z * 5.0, still, none, 1.0), 1.0, "in the face");
+    assert_eq!(
+        noticed(Vec3::NEG_Z * 6.0, still, none, 3.0),
+        0.0,
+        "behind the back"
+    );
+    let far = noticed(Vec3::Z * 16.0, still, none, 0.6);
+    let low = noticed(Vec3::Z * 16.0, still, Buttons::CROUCH, 0.6);
+    assert!(far > 0.1 && far < 1.0 && low < 0.75 * far, "{far} {low}");
+    // Walking up from behind: running is heard, sneaking is not.
+    let run = noticed(Vec3::NEG_Z * 9.0, Vec2::new(0.0, -1.0), none, 1.3);
+    let sneak = noticed(
+        Vec3::NEG_Z * 9.0,
+        Vec2::new(0.0, -1.0),
+        Buttons::CROUCH,
+        2.4,
+    );
+    assert!(run > 0.2, "{run}");
+    assert_eq!(sneak, 0.0);
+}
+
+#[test]
+fn tall_grass_hides_a_crouching_body() {
+    let grass = slm_level::layout().tall_grass[0].center;
+    let spot = terrain::point(grass.x, grass.y);
+    let seen = |held: Buttons| {
+        let mut sim = sim_with(spot, 0.0, &[Encounter::Camp]);
+        let id = Encounter::Camp.first_id();
+        sim.enemies.keep_only(Encounter::Camp, id, &mut sim.physics);
+        let trooper = sim.enemies.get_mut(id).unwrap();
+        trooper.post(
+            terrain::point(grass.x + 8.0, grass.y),
+            std::f32::consts::FRAC_PI_2,
+        );
+        let mut pad = Pad::new(sim);
+        pad.hold(held, 2.5);
+        pad.sim.enemies.get(id).unwrap().alert
+    };
+    assert!(seen(Buttons::empty()));
+    assert!(!seen(Buttons::CROUCH));
+}
+
+#[test]
+fn a_silent_takedown_leaves_the_others_calm() {
+    // The one that stands still in the middle of the camp, with its two comrades on patrol.
+    let id = Encounter::Camp.first_id() + 1;
+    let patrol = &slm_level::layout().troopers[1];
+    let behind = patrol.points[0] - slm_core::math::yaw_forward(patrol.yaw) * 2.2;
+    let feet = terrain::point(behind.x, behind.z);
+    let sim = sim_with(feet, patrol.yaw, &[Encounter::Camp]);
+    let mut pad = Pad::new(sim);
+    pad.hold(Buttons::CROUCH, 0.3);
+    pad.step(Buttons::CROUCH | Buttons::LIGHT, Vec2::ZERO);
+    pad.wait(1.3);
+    assert!(
+        pad.acts
+            .contains(PlayerActs::TAKEDOWN | PlayerActs::STEALTH_KILL | PlayerActs::KILL)
+    );
+    assert!(pad.sim.enemies.get(id).is_none_or(|e| !e.alive()));
+    assert_eq!(pad.sim.enemies.alive(Encounter::Camp), 2);
+    assert!(pad.sim.enemies.of(Encounter::Camp).all(|e| !e.alert));
+    assert_eq!(pad.count(|e| matches!(e, GameEvent::EnemyAlert { .. })), 0);
+    assert!(!pad.sim.combat.fighting);
+}
+
+#[test]
+fn a_stray_shot_does_not_give_her_away() {
+    let shoot = |target: Option<u32>| {
+        let sim = sim_with(terrain::point(-7.0, -160.0), 0.0, &[Encounter::Camp]);
+        let mut pad = Pad::new(sim);
+        let id = Encounter::Camp.first_id() + 1;
+        pad.sim
+            .enemies
+            .keep_only(Encounter::Camp, id, &mut pad.sim.physics);
+        let trooper = pad.sim.enemies.get_mut(id).unwrap();
+        // With its back to her.
+        trooper.post(terrain::point(-7.0, -166.0), 0.0);
+        let muzzle = pad.sim.player.pos + Vec3::Y * 1.3;
+        let dir = (pad.sim.enemies.get(id).unwrap().center() - muzzle).normalize();
+        pad.sim
+            .combat
+            .bullets
+            .push(Bullet::from_silver(muzzle, dir, target));
+        pad.wait(0.3);
+        pad.sim.enemies.get(id).unwrap().alert
+    };
+    let trooper = Encounter::Camp.first_id() + 1;
+    let drone = Encounter::Drones.first_id();
+    assert!(!shoot(Some(drone)), "a miss that was meant for a drone");
+    assert!(shoot(Some(trooper)) && shoot(None));
+}
+
+#[test]
+fn soft_aim_stays_in_the_fight() {
+    let spot = terrain::point(-7.0, -160.0);
+    let mut sim = sim_with(spot, 0.0, &[Encounter::Camp]);
+    let first = Encounter::Camp.first_id();
+    // One right in front that knows nothing, and maybe one that attacks from the side.
+    let calm = sim.enemies.get_mut(first).unwrap();
+    calm.post(terrain::point(-7.0, -167.0), 0.0);
+    let calm = first;
+    let foes = |sim: &Sim| slm_game::combat::aim::foes(&sim.enemies, None);
+    let aim = |sim: &Sim| {
+        let view = sim.camera.direction();
+        slm_game::combat::aim::for_pistols(&foes(sim), view, None, false, |_| true)
+            .map(|(foe, _)| foe.id)
+    };
+    assert_eq!(aim(&sim), Some(calm), "an ambush is helped");
+    let other = sim.enemies.get_mut(first + 1).unwrap();
+    other.pos = terrain::point(-1.0, -161.0);
+    other.alert = true;
+    assert_eq!(aim(&sim), None, "somebody else is attacking her");
+}
+
+#[test]
+fn an_alarm_reaches_the_whole_camp() {
+    let post = slm_level::layout().troopers[0].points[0];
+    let sim = sim_with(post + Vec3::Z * 9.0, 0.0, &[Encounter::Camp]);
+    let mut pad = Pad::new(sim);
+    pad.sim.debug.immortal = true;
+    pad.hold(Buttons::AIM | Buttons::FIRE, 0.4);
+    pad.wait(3.0);
+    assert!(pad.sim.enemies.of(Encounter::Camp).all(|e| e.alert));
+    assert!(pad.sim.combat.fighting);
+    assert_eq!(pad.count(|e| matches!(e, GameEvent::CombatStart)), 1);
+    assert!(pad.sim.enemies.tokens().holders() <= t::ATTACK_TOKENS);
+}
+
+#[test]
+fn a_hit_in_the_water_does_not_stop_the_swim() {
+    let lake = slm_level::layout().water;
+    let feet = Vec3::new(lake.center.x, lake.level - 1.4, lake.center.y);
+    let mut pad = Pad::new(sim_with(feet, 0.0, &[]));
+    pad.wait(0.5);
+    assert_eq!(pad.motion(), Motion::Swim);
+    let hit = slm_game::player::Incoming {
+        damage: 0.1,
+        dir: Vec3::X,
+        unblockable: false,
+        knocks: true,
+    };
+    let answer = pad.sim.player.receive(&hit, 1.0, false);
+    assert_eq!(answer, slm_game::player::Answer::Hurt { amount: 0.1 });
+    pad.wait(0.05);
+    assert_eq!(pad.motion(), Motion::Swim);
+}
+
+// --- Failure ------------------------------------------------------------------------------------
+
+#[test]
+fn a_defeat_starts_the_same_fight_again() {
+    let mut pad = awake_duel(3.0);
+    pad.sim
+        .enemies
+        .get_mut(Encounter::Guardian.first_id())
+        .unwrap()
+        .health = 60.0;
+    pad.sim.player.health = 0.05;
+    pad.until(20.0, "a defeat", |sim| {
+        matches!(sim.player.state, State::Fallen)
+    });
+    assert_eq!(pad.count(|e| matches!(e, GameEvent::PlayerDown { .. })), 1);
+    pad.wait(1.6);
+    assert_eq!(pad.sim.player.health, 1.0);
+    assert_eq!(pad.motion(), Motion::Ground);
+    assert_eq!(pad.count(|e| matches!(e, GameEvent::PlayerDown { .. })), 1);
+    let g = guardian(&pad.sim);
+    assert_eq!(g.health, t::GUARDIAN_HEALTH);
+    assert!(g.pos.distance(slm_level::layout().guardian) < 6.0);
+    assert_eq!(
+        pad.sim.enemies.status(Encounter::Guardian),
+        Status::Fighting
+    );
+}
+
+#[test]
+fn the_pause_menu_puts_everything_back() {
+    let mut pad = awake_duel(3.0);
+    pad.wait(4.0);
+    pad.sim.restart_checkpoint();
+    assert_eq!(pad.sim.enemies.status(Encounter::Guardian), Status::Unaware);
+    assert!(matches!(guardian(&pad.sim).act, Act::Dormant));
+    assert!(pad.sim.combat.bullets.is_empty() && !pad.sim.combat.fighting);
+}
+
+#[test]
+fn health_returns_only_in_peace_and_vials_work_on_the_move() {
+    let mut pad = awake_duel(12.0);
+    pad.sim.player.health = 0.4;
+    pad.sim.player.vials = 1;
+    pad.step(Buttons::empty(), Vec2::ZERO);
+    pad.wait(1.0);
+    assert_eq!(pad.sim.player.health, 0.4, "no regeneration in a fight");
+    let from = pad.sim.player.pos;
+    for i in 0..(t::DRINK_TIME / STEP) as u32 {
+        let held = if i == 0 {
+            Buttons::HEAL
+        } else {
+            Buttons::empty()
+        };
+        pad.step(held, Vec2::new(1.0, 0.0));
+        if i == 40 {
+            assert_eq!(pad.motion(), Motion::Drink);
+        }
+    }
+    assert!(pad.acts.contains(PlayerActs::HEAL));
+    assert!((pad.sim.player.health - 0.4 - t::VIAL_HEALTH).abs() < 1e-4);
+    assert!(pad.sim.player.pos.distance(from) > 2.0);
+    assert_eq!(pad.sim.player.vials, 0);
+
+    let mut pad = Pad::new(clear_field());
+    pad.sim.player.health = 0.5;
+    pad.wait(6.0);
+    assert!(pad.sim.player.health > 0.75);
+}
+
+// --- Sanity -------------------------------------------------------------------------------------
+
+/// Random but legal input at every fight of the level.
+fn chaos(seed: u64, seconds: f32) -> (Vec3, u64) {
+    let mut rng = slm_core::math::Rng::new(seed);
+    let mut digest = 0u64;
+    let spots = [
+        (terrain::point(0.0, -137.0), Encounter::Guardian),
+        (terrain::point(0.0, -150.0), Encounter::Camp),
+        (Vec3::new(0.0, 4.0, -206.0), Encounter::Warden),
+        (terrain::point(-3.0, -136.0), Encounter::Drones),
+    ];
+    let mut last = Vec3::ZERO;
+    for (spot, encounter) in spots {
+        let mut sim = sim_with(spot, 0.0, &Encounter::ALL);
+        if encounter == Encounter::Drones {
+            sim.enemies.spawn(encounter, &mut sim.physics);
+        }
+        sim.enemies.wake(encounter, &mut sim.events);
+        let mut pad = Pad::new(sim);
+        let (mut held, mut stick) = (Buttons::empty(), Vec2::ZERO);
+        for i in 0..(seconds / STEP) as u32 {
+            if i % 11 == 0 {
+                held = Buttons::from_bits_truncate(rng.next_u64() as u32 & 0xFFF)
+                    & Buttons::from_bits_truncate(rng.next_u64() as u32 & 0xFFF);
+                stick = rng.in_circle(1.0);
+                pad.sim
+                    .camera
+                    .look(rng.range(-0.4, 0.4), rng.range(-0.1, 0.1));
+            }
+            pad.step(held, stick);
+            let p = &pad.sim.player;
+            assert!(p.pos.is_finite() && p.vel.is_finite() && p.yaw.is_finite());
+            assert!((0.0..=1.0).contains(&p.health));
+            for e in pad.sim.enemies.iter() {
+                assert!(e.pos.is_finite() && e.vel.is_finite() && e.yaw.is_finite());
+                assert!((0.0..=1.0).contains(&e.stagger) && e.health >= 0.0);
+                assert!(e.pos.y > -40.0, "{:?} fell out of the world", e.kind);
+                digest = digest.rotate_left(5) ^ u64::from(e.pos.x.to_bits() ^ e.health.to_bits());
+            }
+            assert!(pad.sim.enemies.tokens().holders() <= t::ATTACK_TOKENS);
+            pad.sim.events.clear();
+        }
+        last += pad.sim.player.pos;
+        digest = digest.rotate_left(9) ^ u64::from(last.x.to_bits() ^ last.z.to_bits());
+    }
+    (last, digest)
+}
+
+#[test]
+fn random_fights_stay_sane_and_repeatable() {
+    for seed in [3, 17] {
+        assert_eq!(chaos(seed, 20.0), chaos(seed, 20.0));
+    }
+}

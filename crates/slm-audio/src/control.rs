@@ -1,0 +1,552 @@
+//! Game-thread half: decides which sounds an event makes, with enough chance that nothing is
+//! heard twice the same way.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::thread::JoinHandle;
+
+use glam::Vec3;
+use slm_core::audio::{AudioState, MusicArea, UiSound};
+use slm_core::events::{GameEvent, PropSound, SurfaceKind};
+use slm_core::settings::AudioSettings;
+use slm_core::ui_model::Speaker;
+use slm_core::view::ActorKind;
+
+use crate::ring::Sender;
+use crate::score::stingers::Cue;
+use crate::sfx::Sfx;
+use crate::shared::Shared;
+use crate::voices::{Command, Place, Shot};
+
+/// Perfect parries this close together climb the theme.
+const CHAIN_SECS: f32 = 3.5;
+/// Checkpoints closer together than this share one chime.
+const CHIME_SECS: f32 = 12.0;
+/// Head of the theme, in semitones above the ring of the first parry.
+const CHAIN: [f32; 6] = [0.0, 2.0, 7.0, 9.0, 12.0, 14.0];
+
+/// Background work that renders effects and score.
+pub(crate) struct Loader {
+    pub thread: Option<JoinHandle<()>>,
+    pub abandon: Arc<AtomicBool>,
+}
+
+impl Drop for Loader {
+    fn drop(&mut self) {
+        self.abandon.store(true, Relaxed);
+    }
+}
+
+/// Forwards the game to the audio thread. Lives on the game thread.
+pub struct AudioControl {
+    shared: Arc<Shared>,
+    outbox: Sender,
+    loader: Loader,
+    rng: u32,
+    /// Last variant used of every sound.
+    last: Vec<u8>,
+    state: AudioState,
+    chain: usize,
+    since_perfect: f32,
+    since_chime: f32,
+    /// Seconds until the place makes a small sound of its own.
+    next_life: f32,
+}
+
+/// A sound about to be sent, with the usual amount of chance.
+struct Ask {
+    sfx: Sfx,
+    place: Place,
+    gain: f32,
+    pitch: f32,
+    delay: f32,
+    hold: f32,
+    /// How far pitch and level may stray.
+    loose: f32,
+}
+
+fn at(sfx: Sfx, pos: Vec3) -> Ask {
+    Ask {
+        sfx,
+        place: Place::At(pos),
+        gain: 1.0,
+        pitch: 1.0,
+        delay: 0.0,
+        hold: 0.0,
+        loose: 1.0,
+    }
+}
+
+fn inside(sfx: Sfx) -> Ask {
+    Ask {
+        place: Place::Nowhere,
+        ..at(sfx, Vec3::ZERO)
+    }
+}
+
+impl Ask {
+    fn gain(self, gain: f32) -> Self {
+        Self { gain, ..self }
+    }
+
+    fn pitch(self, pitch: f32) -> Self {
+        Self { pitch, ..self }
+    }
+
+    fn after(self, delay: f32) -> Self {
+        Self { delay, ..self }
+    }
+
+    /// Sustains a loop, moving along with the listener.
+    fn held(self, hold: f32) -> Self {
+        let place = match self.place {
+            Place::At(p) => Place::With(p),
+            other => other,
+        };
+        Self {
+            hold,
+            place,
+            ..self
+        }
+    }
+
+    /// Cues the player must recognise, and anything tuned, stay the way they are.
+    fn exact(self) -> Self {
+        Self { loose: 0.0, ..self }
+    }
+}
+
+impl AudioControl {
+    pub(crate) fn new(shared: Arc<Shared>, outbox: Sender, loader: Loader) -> Self {
+        Self {
+            shared,
+            outbox,
+            loader,
+            rng: 0x5117_BE4D,
+            last: vec![u8::MAX; Sfx::ALL.len()],
+            state: AudioState::default(),
+            chain: 0,
+            since_perfect: f32::INFINITY,
+            since_chime: f32::INFINITY,
+            next_life: 3.0,
+        }
+    }
+
+    /// Blocks until every effect and the whole score are rendered. Only offline captures need this:
+    /// during play sounds join by themselves as soon as they are ready.
+    pub fn wait_until_ready(&mut self) {
+        if let Some(thread) = self.loader.thread.take() {
+            // A panic while rendering leaves gaps in the banks, which playback tolerates.
+            let _ = thread.join();
+        }
+    }
+
+    /// Call once per frame.
+    pub fn update(&mut self, state: &AudioState, dt: f32) {
+        self.shared.publish(state);
+        self.state = *state;
+        self.since_perfect += dt;
+        self.since_chime += dt;
+        if !state.paused {
+            self.next_life -= dt;
+            if self.next_life <= 0.0 {
+                self.next_life = self.live();
+            }
+        }
+    }
+
+    pub fn set_settings(&mut self, settings: &AudioSettings) {
+        self.shared.publish_volumes(settings);
+    }
+
+    pub fn ui(&mut self, sound: UiSound) {
+        let sfx = match sound {
+            UiSound::Move => Sfx::UiMove,
+            UiSound::Accept => Sfx::UiAccept,
+            UiSound::Back => Sfx::UiBack,
+            UiSound::Toggle => Sfx::UiToggle,
+            UiSound::Slider => Sfx::UiSlider,
+            UiSound::StartGame => Sfx::UiStart,
+        };
+        self.play(inside(sfx).exact());
+    }
+
+    pub fn event(&mut self, event: &GameEvent) {
+        match *event {
+            GameEvent::Footstep {
+                pos,
+                surface,
+                intensity,
+            } => self.footstep(pos, surface, intensity),
+            GameEvent::Jump { pos } => {
+                self.play(at(Sfx::Jump, pos));
+                self.play(at(Sfx::Gear, pos).gain(0.8).after(0.03));
+            }
+            GameEvent::Land {
+                pos,
+                surface,
+                impact,
+            } => {
+                let impact = impact.clamp(0.0, 1.0);
+                self.play(at(step_on(surface), pos).gain(1.1 + impact));
+                if impact > 0.6 {
+                    self.play(at(Sfx::LandHard, pos).gain(0.5 + 0.5 * impact));
+                    self.play(at(Sfx::Gear, pos).gain(2.0).after(0.05));
+                    self.play(at(Sfx::Cloth, pos).gain(2.0).after(0.18));
+                } else {
+                    self.play(at(Sfx::LandSoft, pos).gain(0.5 + 0.8 * impact));
+                    self.play(at(Sfx::Gear, pos).gain(1.2).after(0.03));
+                }
+            }
+            GameEvent::SlideStart { pos } => {
+                self.play(at(Sfx::SlideStart, pos));
+                self.play(at(Sfx::SlideScrape, pos).held(1.4));
+            }
+            GameEvent::SlideEnd { pos } => {
+                self.send(Command::Release(Sfx::SlideScrape));
+                self.play(at(Sfx::SlideEnd, pos));
+            }
+            GameEvent::WallRunStart { pos } => {
+                self.play(at(Sfx::WallRun, pos));
+                self.play(at(Sfx::Cloth, pos).gain(1.8));
+            }
+            GameEvent::LedgeGrab { pos } => {
+                self.play(at(Sfx::LedgeGrab, pos));
+                self.play(at(Sfx::Gear, pos).gain(1.6).after(0.05));
+            }
+            GameEvent::Climb { pos } => {
+                self.play(at(Sfx::Climb, pos));
+                self.play(at(Sfx::Cloth, pos).gain(1.5).after(0.08));
+            }
+            GameEvent::GrappleFire { from, .. } => {
+                self.play(at(Sfx::GrappleFire, from));
+                self.play(at(Sfx::GrappleHum, from).after(0.08).held(6.0).exact());
+            }
+            GameEvent::GrappleAttach { pos } => self.play(at(Sfx::GrappleAttach, pos)),
+            GameEvent::GrappleRelease { pos } => {
+                self.send(Command::Release(Sfx::GrappleHum));
+                self.play(at(Sfx::GrappleRelease, pos));
+            }
+            GameEvent::WaterEnter { pos, speed } => {
+                if speed > 4.5 {
+                    self.play(at(Sfx::SplashBig, pos).gain((speed / 11.0).clamp(0.6, 1.2)));
+                } else {
+                    self.play(at(Sfx::SplashSmall, pos).gain((speed / 3.0).clamp(0.5, 1.2)));
+                }
+            }
+            GameEvent::WaterExit { pos } => self.play(at(Sfx::WaterExit, pos)),
+            GameEvent::Submerge => self.play(inside(Sfx::Submerge)),
+            GameEvent::Surface => self.play(inside(Sfx::Emerge)),
+            GameEvent::SwimStroke { pos } => self.play(at(Sfx::SwimStroke, pos)),
+            GameEvent::GrassRustle { pos, intensity } => {
+                self.play(at(Sfx::Grass, pos).gain(0.45 + 0.75 * intensity.clamp(0.0, 1.0)));
+            }
+
+            GameEvent::SwordDraw { pos } => self.play(at(Sfx::SwordDraw, pos)),
+            GameEvent::SwordSwing {
+                pos, combo, heavy, ..
+            } => {
+                let sfx = match (heavy, combo % 4) {
+                    (true, _) => Sfx::SwingHeavy,
+                    (_, 0) => Sfx::SwingFirst,
+                    (_, 1) => Sfx::SwingSecond,
+                    (_, 2) => Sfx::SwingThird,
+                    _ => Sfx::SwingLast,
+                };
+                self.play(at(sfx, pos));
+                self.play(at(Sfx::Cloth, pos).gain(1.6));
+            }
+            GameEvent::SwordHit {
+                pos,
+                surface,
+                heavy,
+                ..
+            } => {
+                let sfx = match surface {
+                    SurfaceKind::Stone => Sfx::HitStone,
+                    SurfaceKind::Metal => Sfx::HitMetal,
+                    SurfaceKind::Crystal => Sfx::HitCrystal,
+                    SurfaceKind::Grass | SurfaceKind::Dirt | SurfaceKind::Water => Sfx::HitBody,
+                };
+                self.play(at(sfx, pos));
+                if heavy {
+                    self.play(at(Sfx::HitWeight, pos));
+                    self.send(Command::Duck {
+                        depth: 0.6,
+                        secs: 0.16,
+                    });
+                }
+            }
+            GameEvent::PistolDraw { pos } => self.play(at(Sfx::PistolDraw, pos)),
+            GameEvent::PistolShot {
+                muzzle, left_hand, ..
+            } => {
+                self.play(at(
+                    if left_hand {
+                        Sfx::PistolLeft
+                    } else {
+                        Sfx::PistolRight
+                    },
+                    muzzle,
+                ));
+            }
+            GameEvent::EnemyShot { muzzle, .. } => self.play(at(Sfx::RifleShot, muzzle)),
+            GameEvent::BulletImpact { pos, surface, .. } => {
+                let sfx = match surface {
+                    SurfaceKind::Stone => Sfx::ImpactStone,
+                    SurfaceKind::Metal => Sfx::ImpactMetal,
+                    SurfaceKind::Crystal => Sfx::ImpactCrystal,
+                    SurfaceKind::Grass | SurfaceKind::Dirt => Sfx::ImpactSoft,
+                    SurfaceKind::Water => Sfx::ImpactWater,
+                };
+                self.play(at(sfx, pos));
+            }
+            GameEvent::EnemyTelegraph { pos, unblockable } => {
+                let sfx = if unblockable {
+                    Sfx::TelegraphDanger
+                } else {
+                    Sfx::Telegraph
+                };
+                self.play(at(sfx, pos).exact());
+            }
+            GameEvent::Parry {
+                pos,
+                perfect: false,
+                ..
+            } => self.play(at(Sfx::Parry, pos)),
+            GameEvent::Parry {
+                pos, perfect: true, ..
+            } => {
+                self.chain = if self.since_perfect < CHAIN_SECS {
+                    (self.chain + 1).min(CHAIN.len() - 1)
+                } else {
+                    0
+                };
+                self.since_perfect = 0.0;
+                let climb = 2f32.powf(CHAIN[self.chain] / 12.0);
+                self.play(at(Sfx::ParryPerfect, pos));
+                self.play(inside(Sfx::ParryRing).pitch(climb).exact());
+                self.send(Command::Duck {
+                    depth: 0.45,
+                    secs: 0.45,
+                });
+            }
+            GameEvent::Dodge { pos, perfect } => {
+                self.play(at(Sfx::Dodge, pos));
+                if perfect {
+                    self.play(inside(Sfx::DodgePerfect).exact());
+                    self.send(Command::Duck {
+                        depth: 0.55,
+                        secs: 0.6,
+                    });
+                }
+            }
+            GameEvent::PlayerHurt { pos, amount } => {
+                self.play(at(Sfx::Hurt, pos).gain((0.7 + amount).clamp(0.7, 1.4)));
+                self.play(at(Sfx::Gear, pos).gain(2.2).after(0.02));
+                self.send(Command::Duck {
+                    depth: 0.65,
+                    secs: 0.25,
+                });
+            }
+            GameEvent::PlayerDown { .. } => {
+                self.play(inside(Sfx::Down).exact());
+                self.send(Command::Duck {
+                    depth: 0.2,
+                    secs: 2.6,
+                });
+            }
+            GameEvent::PlayerRespawn { .. } => self.play(inside(Sfx::Respawn).exact()),
+            GameEvent::Heal { .. } => self.play(inside(Sfx::Heal).exact()),
+            GameEvent::EnemyAlert { pos } => self.play(at(Sfx::Alert, pos)),
+            GameEvent::EnemyStagger { pos } => self.play(at(Sfx::Stagger, pos)),
+            GameEvent::EnemyDeath { pos, kind } => self.death(pos, kind),
+            GameEvent::ShieldTorn { pos } => {
+                self.play(at(Sfx::ShieldTorn, pos).exact());
+                self.send(Command::Duck {
+                    depth: 0.5,
+                    secs: 1.2,
+                });
+            }
+            GameEvent::Takedown { pos } => self.play(at(Sfx::Takedown, pos)),
+            GameEvent::CombatStart => self.send(Command::Cue(Cue::FightStart)),
+            GameEvent::CombatEnd => self.send(Command::Cue(Cue::FightEnd)),
+
+            GameEvent::Prop { pos, sound } => self.prop(pos, sound),
+            GameEvent::Checkpoint => {
+                let fleeing = self.state.area == MusicArea::Escape;
+                if !fleeing && self.since_chime > CHIME_SECS {
+                    self.since_chime = 0.0;
+                    self.send(Command::Cue(Cue::Checkpoint));
+                }
+            }
+            GameEvent::PickupVial { pos } => self.play(at(Sfx::Vial, pos)),
+            GameEvent::PickupRelic { pos } => {
+                self.play(at(Sfx::RelicGlow, pos).exact());
+                self.send(Command::Cue(Cue::Relic));
+            }
+            GameEvent::Quake { strength, seconds } => {
+                let gain = 0.35 + 0.85 * strength.clamp(0.0, 1.0);
+                self.play(inside(Sfx::Quake).gain(gain).held(seconds.max(0.2)));
+            }
+            GameEvent::Collapse { pos, size } => {
+                if size > 2.5 {
+                    self.play(at(Sfx::CollapseBig, pos).gain((size / 6.0).clamp(0.6, 1.2)));
+                } else {
+                    self.play(at(Sfx::CollapseSmall, pos).gain((size / 1.6).clamp(0.5, 1.2)));
+                }
+            }
+            GameEvent::EchoFulfilled { pos } => self.play(at(Sfx::EchoFulfilled, pos).exact()),
+            GameEvent::Line { speaker, .. } => {
+                let sfx = match speaker {
+                    Speaker::Silver => Sfx::VoiceSilver,
+                    Speaker::Soren => Sfx::VoiceSoren,
+                    Speaker::Echo => Sfx::VoiceEcho,
+                    Speaker::Trooper => Sfx::VoiceTrooper,
+                };
+                self.play(inside(sfx));
+                self.send(Command::Duck {
+                    depth: 0.7,
+                    secs: 2.6,
+                });
+            }
+            GameEvent::PrologueComplete => self.send(Command::Cue(Cue::Finale)),
+        }
+    }
+
+    fn footstep(&mut self, pos: Vec3, surface: SurfaceKind, intensity: f32) {
+        let force = intensity.clamp(0.0, 1.0);
+        self.play(
+            at(step_on(surface), pos)
+                .gain(0.35 + 0.75 * force)
+                .pitch(0.96 + 0.06 * force),
+        );
+        if self.chance(0.35 + 0.4 * force) {
+            self.play(at(Sfx::Cloth, pos).gain(0.4 + 0.7 * force).after(0.02));
+        }
+        if self.chance(0.2 + 0.5 * force) {
+            self.play(at(Sfx::Gear, pos).gain(0.35 + 0.65 * force).after(0.03));
+        }
+    }
+
+    fn death(&mut self, pos: Vec3, kind: ActorKind) {
+        match kind {
+            ActorKind::Guardian => self.play(at(Sfx::DeathStone, pos)),
+            ActorKind::Warden => {
+                self.play(at(Sfx::DeathWarden, pos).exact());
+                self.send(Command::Cue(Cue::WardenFalls));
+            }
+            ActorKind::Trooper | ActorKind::Soren => self.play(at(Sfx::DeathTrooper, pos)),
+            ActorKind::Drone => self.play(at(Sfx::DeathDrone, pos)),
+            ActorKind::Echo => self.play(at(Sfx::EchoFulfilled, pos)),
+            ActorKind::Silver => self.play(inside(Sfx::Down).exact()),
+        }
+    }
+
+    fn prop(&mut self, pos: Vec3, sound: PropSound) {
+        let sfx = match sound {
+            PropSound::PodOpen => Sfx::PodOpen,
+            PropSound::AltarRelease => Sfx::AltarRelease,
+            PropSound::GateGrind => Sfx::GateGrind,
+            PropSound::GateThud => Sfx::GateThud,
+            PropSound::StatueAwaken => Sfx::StatueAwaken,
+            PropSound::BarrierUp => Sfx::BarrierUp,
+            PropSound::BarrierDown => Sfx::BarrierDown,
+            PropSound::MechanismClick => Sfx::Mechanism,
+            PropSound::CoreHum => Sfx::CoreSurge,
+            PropSound::ChargeBeep => Sfx::ChargeBeep,
+            PropSound::ChargeExplosion => Sfx::ChargeBlast,
+        };
+        let ask = at(sfx, pos);
+        self.play(if sound == PropSound::ChargeBeep {
+            ask.exact()
+        } else {
+            ask
+        });
+        if sound == PropSound::ChargeExplosion {
+            self.send(Command::Duck {
+                depth: 0.35,
+                secs: 0.9,
+            });
+        }
+    }
+
+    /// Drips in the ruins, birds in the garden. Returns the seconds until the next one.
+    fn live(&mut self) -> f32 {
+        let luck = self.unit();
+        let (sfx, pause) = match self.state.area {
+            MusicArea::Ruins if luck < 0.12 => (Sfx::Creak, (4.0, 9.0)),
+            MusicArea::Ruins => (Sfx::Drip, (1.6, 6.0)),
+            MusicArea::Temple if luck < 0.4 => (Sfx::Creak, (9.0, 20.0)),
+            MusicArea::Temple => (Sfx::Drip, (5.0, 12.0)),
+            MusicArea::Garden | MusicArea::Resolution => (Sfx::Bird, (2.0, 8.0)),
+            MusicArea::Title | MusicArea::Escape => return 2.0,
+        };
+        // Birds fall silent near a fight, and nothing drips under water.
+        let calm = self.state.threat < 0.2 || sfx != Sfx::Bird;
+        if calm && self.state.underwater < 0.3 {
+            let turn = self.range(0.0, std::f32::consts::TAU);
+            let away = self.range(6.0, 16.0);
+            let up = self.range(2.0, 7.0);
+            let pos = self.state.listener_pos + Vec3::new(turn.cos() * away, up, turn.sin() * away);
+            let gain = self.range(0.5, 1.1);
+            self.play(at(sfx, pos).gain(gain));
+        }
+        self.range(pause.0, pause.1)
+    }
+
+    fn play(&mut self, ask: Ask) {
+        let spec = ask.sfx.spec();
+        let last = self.last[ask.sfx as usize];
+        let mut variant = (self.unit() * spec.variants as f32) as u8;
+        if variant == last {
+            variant += 1;
+        }
+        variant %= spec.variants;
+        self.last[ask.sfx as usize] = variant;
+        let pitch = ask.pitch * 2f32.powf(self.range(-1.0, 1.0) * 0.07 * ask.loose);
+        let gain = ask.gain * 10f32.powf(self.range(-1.0, 1.0) * 1.5 * ask.loose / 20.0);
+        self.send(Command::Play(Shot {
+            sfx: ask.sfx,
+            variant,
+            gain,
+            pitch,
+            place: ask.place,
+            delay: ask.delay,
+            hold: ask.hold,
+        }));
+    }
+
+    fn send(&mut self, command: Command) {
+        if !self.outbox.send(command.encode()) {
+            log::debug!("audio queue is full, dropped {command:?}");
+        }
+    }
+
+    /// Uniform in `0.0..1.0`.
+    fn unit(&mut self) -> f32 {
+        self.rng ^= self.rng << 13;
+        self.rng ^= self.rng >> 17;
+        self.rng ^= self.rng << 5;
+        (self.rng >> 8) as f32 / (1u32 << 24) as f32
+    }
+
+    fn range(&mut self, from: f32, to: f32) -> f32 {
+        from + (to - from) * self.unit()
+    }
+
+    fn chance(&mut self, probability: f32) -> bool {
+        self.unit() < probability
+    }
+}
+
+fn step_on(surface: SurfaceKind) -> Sfx {
+    match surface {
+        SurfaceKind::Stone => Sfx::StepStone,
+        SurfaceKind::Grass => Sfx::StepGrass,
+        SurfaceKind::Dirt => Sfx::StepDirt,
+        SurfaceKind::Water => Sfx::StepWater,
+        SurfaceKind::Metal => Sfx::StepMetal,
+        SurfaceKind::Crystal => Sfx::StepCrystal,
+    }
+}

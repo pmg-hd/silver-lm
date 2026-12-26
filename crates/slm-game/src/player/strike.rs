@@ -1,0 +1,558 @@
+//! Silver's sword: the light combo, the launcher, the air, the plunge and takedowns.
+//!
+//! A move owns its timing (see [`Cut`]); the target only bends it. She turns to whoever the player
+//! means and closes the distance during the wind-up, so a press always becomes a hit if there is
+//! somebody to hit. While the blade is dangerous [`Player::strike`] is set and the combat system
+//! decides who it touched.
+
+use glam::Vec3;
+use slm_core::events::{GameEvent, PropSound};
+use slm_core::input::Buttons;
+use slm_core::math::{damp, damp_vec3, flat, yaw_of};
+use slm_core::view::ActorId;
+use slm_level::metrics;
+
+use super::{Air, Ctx, Player, State};
+use crate::combat::aim::{self, Foe};
+use crate::combat::tuning::{self as t, Cut};
+use crate::combat::{PlayerActs, Strike, StrikeKind};
+use crate::motor::{self, Stance};
+use crate::physics::group;
+
+/// Length of pulling the sword out of the altar, and when it is hers.
+pub(super) const TAKE_SWORD_TIME: f32 = 2.2;
+pub(super) const TAKE_SWORD_GRAB: f32 = 0.95;
+/// Moving cuts it from here on.
+const TAKE_SWORD_CUT: f32 = 1.5;
+/// Lowest height a plunge starts from; a press below it becomes a launcher after landing.
+const PLUNGE_HEIGHT: f32 = 0.35;
+/// Distance to the altar at which the weapons can be taken.
+const ALTAR_REACH: f32 = 2.1;
+
+const TAKEDOWN_CUT: Cut = Cut {
+    duration: t::TAKEDOWN_TIME,
+    contact: t::TAKEDOWN_TIME * t::TAKEDOWN_CONTACT,
+    damage: t::TAKEDOWN_DAMAGE,
+    stagger: 0.0,
+    hitstop: 0.13,
+    push: 0.0,
+    ..t::PLUNGE
+};
+
+#[derive(Clone, Copy, Debug)]
+pub struct Attack {
+    pub kind: StrikeKind,
+    pub cut: &'static Cut,
+    pub dir: Vec3,
+    pub target: Option<ActorId>,
+    /// Damage factor: above 1 for a riposte.
+    pub bonus: f32,
+    /// Seconds the wind-up was held to reach a distant target.
+    dash: f32,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Takedown {
+    pub foe: ActorId,
+    from: Vec3,
+    to: Vec3,
+    dir: Vec3,
+}
+
+/// Memory between attacks.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Combo {
+    /// Next step of the ground combo.
+    next: u8,
+    /// Seconds since the last attack ended.
+    rest: f32,
+    /// Cuts used in this flight.
+    air: u8,
+    /// Seconds left to answer a perfect parry.
+    pub riposte: f32,
+    /// Counts swings, so that nobody is hit twice by one.
+    serial: u32,
+    /// The current launcher threw somebody up.
+    launched: bool,
+}
+
+impl Combo {
+    pub(super) fn step(&mut self, attacking: bool, grounded: bool, dt: f32) {
+        self.riposte = (self.riposte - dt).max(0.0);
+        self.rest = if attacking { 0.0 } else { self.rest + dt };
+        if self.rest > t::COMBO_MEMORY {
+            self.next = 0;
+        }
+        if grounded {
+            self.air = 0;
+        }
+    }
+}
+
+impl Player {
+    /// Starts whatever attack is buffered. The first press next to somebody who does not expect
+    /// it, or whose guard is broken, is a takedown.
+    pub(super) fn try_attack(&mut self, ctx: &mut Ctx) -> bool {
+        if self.try_altar(ctx) {
+            return true;
+        }
+        if !self.arms.sword || self.depth > 0.9 || self.guns.raised {
+            return false;
+        }
+        if !self.grounded() {
+            return self.try_air_attack(ctx);
+        }
+        let light = ctx.controls.peek(Buttons::LIGHT, t::ATTACK_BUFFER);
+        let use_it = ctx.controls.peek(Buttons::INTERACT, t::ATTACK_BUFFER);
+        if (light || use_it)
+            && let Some(foe) = self.takedown_target(ctx)
+        {
+            ctx.controls.take_within(Buttons::LIGHT, t::ATTACK_BUFFER);
+            ctx.controls
+                .take_within(Buttons::INTERACT, t::ATTACK_BUFFER);
+            self.start_takedown(ctx, foe);
+            return true;
+        }
+        if ctx.controls.take_within(Buttons::HEAVY, t::ATTACK_BUFFER) {
+            self.begin(ctx, StrikeKind::Launcher, &t::LAUNCHER);
+            *ctx.acts |= PlayerActs::LAUNCHER;
+            self.combo.next = 0;
+            return true;
+        }
+        if ctx.controls.take_within(Buttons::LIGHT, t::ATTACK_BUFFER) {
+            // A riposte goes straight to the strongest cut.
+            let step = if self.combo.riposte > 0.0 {
+                3
+            } else {
+                self.combo.next
+            };
+            self.begin(ctx, StrikeKind::Light(step), &t::LIGHT[step as usize]);
+            *ctx.acts |= PlayerActs::LIGHT;
+            if step == 3 {
+                *ctx.acts |= PlayerActs::COMBO;
+            }
+            self.combo.next = (step + 1) % 4;
+            return true;
+        }
+        false
+    }
+
+    pub(super) fn try_air_attack(&mut self, ctx: &mut Ctx) -> bool {
+        if !self.arms.sword || self.guns.raised || self.depth > 0.0 {
+            return false;
+        }
+        if ctx.controls.peek(Buttons::HEAVY, t::ATTACK_BUFFER) && self.height(ctx) > PLUNGE_HEIGHT {
+            ctx.controls.take_within(Buttons::HEAVY, t::ATTACK_BUFFER);
+            self.combo.serial += 1;
+            self.vel = flat(self.vel) * 0.3;
+            self.enter(State::Plunge { landed: false });
+            *ctx.acts |= PlayerActs::PLUNGE;
+            return true;
+        }
+        let step = self.combo.air;
+        if step as usize >= t::AIR_LIGHT.len()
+            || !ctx.controls.take_within(Buttons::LIGHT, t::ATTACK_BUFFER)
+        {
+            return false;
+        }
+        self.combo.air += 1;
+        self.begin(ctx, StrikeKind::Air(step), &t::AIR_LIGHT[step as usize]);
+        true
+    }
+
+    /// Free space under the feet, up to a few metres.
+    fn height(&self, ctx: &Ctx) -> f32 {
+        let from = self.pos + Vec3::Y * 0.2;
+        ctx.physics
+            .ray(from, Vec3::NEG_Y, 6.0, group::WALKABLE)
+            .map_or(6.0, |h| h.distance - 0.2)
+    }
+
+    fn begin(&mut self, ctx: &mut Ctx, kind: StrikeKind, cut: &'static Cut) {
+        let airborne = matches!(kind, StrikeKind::Air(_));
+        let wish = ctx.controls.wish;
+        let facing = self.facing();
+        let foe = aim::for_sword(ctx.foes, self.pos, wish, facing, ctx.view.forward, airborne);
+        let ahead = if wish.length() > 0.3 {
+            wish.normalize()
+        } else {
+            facing
+        };
+        let dir = foe.map_or(ahead, |f| flat(f.center - self.pos).normalize_or(ahead));
+        self.face_now(dir);
+        self.stance = Stance::STAND;
+        self.combo.serial += 1;
+        self.combo.launched = false;
+        let bonus = if self.combo.riposte > 0.0 {
+            t::RIPOSTE_BONUS
+        } else {
+            1.0
+        };
+        self.combo.riposte = 0.0;
+        self.enter(State::Attack(Attack {
+            kind,
+            cut,
+            dir,
+            target: foe.map(|f| f.id),
+            bonus,
+            dash: 0.0,
+        }));
+        let combo = match kind {
+            StrikeKind::Light(step) | StrikeKind::Air(step) => step,
+            _ => 0,
+        };
+        ctx.events.push(GameEvent::SwordSwing {
+            pos: self.center() + dir * 0.6,
+            dir,
+            combo,
+            heavy: matches!(kind, StrikeKind::Launcher),
+        });
+    }
+
+    pub(super) fn attack_step(&mut self, ctx: &mut Ctx, mut attack: Attack) {
+        let cut = attack.cut;
+        if self.combo.launched && self.time > cut.contact + 0.05 {
+            let follow = ctx.controls.held(Buttons::HEAVY)
+                || ctx.controls.peek(Buttons::JUMP, crate::input::BUFFER);
+            if follow && self.grounded() {
+                ctx.controls.take(Buttons::JUMP);
+                return self.rise(ctx, attack.dir);
+            }
+        }
+        if self.try_actions(ctx) {
+            return;
+        }
+        if self.guns.raised && self.time > cut.contact + t::CUT_WINDOW {
+            return self.resume();
+        }
+        let foe = attack
+            .target
+            .and_then(|id| ctx.foes.iter().find(|f| f.id == id).copied());
+        if self.time <= cut.contact
+            && let Some(foe) = foe
+        {
+            attack.dir = flat(foe.center - self.pos).normalize_or(attack.dir);
+            self.face_now(attack.dir);
+            // The blade waits for the legs: a cut that would fall short holds its wind-up.
+            let ready = self.time >= cut.contact - 0.02;
+            if ready && foe.gap(self.pos) > cut.reach * 0.7 && attack.dash < t::DASH_TIME {
+                attack.dash += ctx.dt;
+                self.time -= ctx.dt;
+            }
+        }
+        self.state = State::Attack(attack);
+        if matches!(attack.kind, StrikeKind::Air(_)) {
+            self.hover(ctx, &attack, foe);
+        } else {
+            self.lunge(ctx, &attack, foe);
+        }
+        if !matches!(self.state, State::Attack(_)) {
+            return;
+        }
+        if (cut.contact..cut.contact + t::CUT_WINDOW).contains(&self.time) {
+            self.strike = Some(Strike {
+                kind: attack.kind,
+                cut,
+                feet: self.pos,
+                dir: attack.dir,
+                serial: self.combo.serial,
+                bonus: attack.bonus,
+            });
+        }
+        let moving = ctx.controls.wish.length() > 0.3 && self.time >= cut.free;
+        if self.time >= cut.duration || moving {
+            self.resume();
+        }
+    }
+
+    /// Closes the distance during the wind-up and stops dead after the blow.
+    fn lunge(&mut self, ctx: &mut Ctx, attack: &Attack, foe: Option<Foe>) {
+        let left = attack.cut.contact - self.time;
+        if left > 0.0 {
+            let speed = match foe {
+                Some(foe) => {
+                    let gap = (foe.gap(self.pos) - t::STANDOFF).max(0.0);
+                    (gap / (left + 0.02)).min(t::LUNGE_SPEED)
+                }
+                None if ctx.controls.wish.length() > 0.3 => 4.6,
+                None => 1.8,
+            };
+            self.vel = attack.dir * speed;
+        } else {
+            self.vel = damp_vec3(flat(self.vel), Vec3::ZERO, 16.0, ctx.dt);
+        }
+        let dir = flat(self.vel).normalize_or_zero();
+        self.vel = flat(self.vel).clamp_length_max(self.safe_speed(ctx, dir));
+        self.walk(ctx);
+    }
+
+    /// Cutting in the air keeps her there, next to whoever she is cutting.
+    fn hover(&mut self, ctx: &mut Ctx, attack: &Attack, foe: Option<Foe>) {
+        let cut = attack.cut;
+        if self.time > cut.chain + 0.04 {
+            let level = damp_vec3(flat(self.vel), ctx.controls.wish * 2.0, 5.0, ctx.dt);
+            self.vel = level + Vec3::Y * self.vel.y;
+            self.fly(ctx, metrics::GRAVITY);
+            return;
+        }
+        let (level, climb) = match foe {
+            Some(foe) => {
+                let gap = foe.gap(self.pos) - t::STANDOFF * 0.8;
+                let left = (cut.contact - self.time).max(0.03);
+                let speed = (gap / left).clamp(-2.0, t::LUNGE_SPEED);
+                let rise = (foe.feet.y - 0.1 - self.pos.y) * 9.0;
+                (attack.dir * speed, rise.clamp(-7.0, 9.0))
+            }
+            None => (attack.dir * 2.5, 0.4),
+        };
+        let rate = if self.time < cut.contact { 26.0 } else { 10.0 };
+        let level = damp_vec3(flat(self.vel), level, rate, ctx.dt);
+        self.vel = level + Vec3::Y * damp(self.vel.y, climb, 22.0, ctx.dt);
+        self.fly(ctx, 0.0);
+    }
+
+    /// Goes up with the enemy she launched.
+    fn rise(&mut self, ctx: &mut Ctx, dir: Vec3) {
+        self.vel = dir * 1.2 + Vec3::Y * t::FOLLOW_SPEED;
+        self.take_off(
+            ctx,
+            Air {
+                jumped: true,
+                thrown: true,
+                committed: 0.25,
+            },
+        );
+        ctx.events.push(GameEvent::Jump { pos: self.pos });
+    }
+
+    /// The launcher threw somebody into the air.
+    pub fn launched(&mut self) {
+        self.combo.launched = true;
+    }
+
+    /// The blade met a shield: this combo ends here.
+    pub fn bounce(&mut self) {
+        self.vel = -self.facing() * 3.0;
+        self.combo.next = 0;
+    }
+
+    // --- Plunge -------------------------------------------------------------------------------
+
+    pub(super) fn plunge_step(&mut self, ctx: &mut Ctx, landed: bool) {
+        if landed {
+            if self.time < t::CUT_WINDOW {
+                self.strike = Some(Strike {
+                    kind: StrikeKind::Plunge,
+                    cut: &t::PLUNGE,
+                    feet: self.pos,
+                    dir: self.facing(),
+                    serial: self.combo.serial,
+                    bonus: 1.0,
+                });
+            }
+            if self.try_actions(ctx) {
+                return;
+            }
+            let moving = ctx.controls.wish.length() > 0.3 && self.time >= t::PLUNGE.free;
+            if self.time >= t::PLUNGE.duration || moving {
+                return self.resume();
+            }
+            self.vel = Vec3::ZERO;
+            return self.walk(ctx);
+        }
+        // Falls onto somebody if they are close to where she would land.
+        let foe = aim::for_sword(
+            ctx.foes,
+            self.pos,
+            ctx.controls.wish,
+            self.facing(),
+            ctx.view.forward,
+            true,
+        );
+        let drift = match foe {
+            Some(foe) if foe.gap(self.pos) < 3.6 => {
+                let to = flat(foe.center - self.pos);
+                self.face_now(to);
+                to.normalize_or_zero() * ((foe.gap(self.pos) - 0.45) * 7.0).clamp(0.0, 11.0)
+            }
+            _ => ctx.controls.wish * 3.0,
+        };
+        let level = damp_vec3(flat(self.vel), drift, 14.0, ctx.dt);
+        let fall = if self.time < t::PLUNGE_HANG {
+            1.2
+        } else {
+            -t::PLUNGE_SPEED
+        };
+        self.vel = level + Vec3::Y * fall;
+        let delta = self.vel * ctx.dt;
+        // Falls through bodies: the shock decides, not a collision with a head.
+        let out = motor::slide(
+            ctx.physics,
+            self.stance,
+            self.pos,
+            delta,
+            false,
+            group::WALKABLE,
+        );
+        self.pos = out.feet;
+        let Some(ground) = motor::probe(ctx.physics, self.stance, self.pos, 0.05, group::WALKABLE)
+        else {
+            return;
+        };
+        if fall > 0.0 {
+            return;
+        }
+        self.pos.y = ground.height;
+        self.ground = Some(ground);
+        self.vel = Vec3::ZERO;
+        self.last_wall = None;
+        self.enter(State::Plunge { landed: true });
+        let surface = self.surface_below(ctx);
+        ctx.events.push(GameEvent::Land {
+            pos: self.pos,
+            surface,
+            impact: 0.75,
+        });
+        ctx.events.push(GameEvent::SwordSwing {
+            pos: self.pos,
+            dir: Vec3::NEG_Y,
+            combo: 3,
+            heavy: true,
+        });
+    }
+
+    // --- Takedown -----------------------------------------------------------------------------
+
+    fn takedown_target(&self, ctx: &Ctx) -> Option<Foe> {
+        let ahead = if ctx.controls.wish.length() > 0.3 {
+            ctx.controls.wish
+        } else {
+            self.facing()
+        };
+        ctx.foes
+            .iter()
+            .filter(|f| (f.unaware || f.open) && !f.juggled)
+            .filter(|f| {
+                let gap = f.gap(self.pos);
+                let to = flat(f.center - self.pos);
+                gap < t::TAKEDOWN_RANGE
+                    && (gap < 0.8 || to.angle_between(ahead) < 1.2)
+                    && (f.feet.y - self.pos.y).abs() < 1.4
+                    && ctx.physics.clear(self.center(), f.center, group::OPAQUE)
+            })
+            .min_by(|a, b| a.gap(self.pos).total_cmp(&b.gap(self.pos)))
+            .copied()
+    }
+
+    fn start_takedown(&mut self, ctx: &mut Ctx, foe: Foe) {
+        let dir = flat(foe.center - self.pos).normalize_or(self.facing());
+        let to = (foe.feet - dir * (foe.radius + 0.78)).with_y(self.pos.y);
+        self.combo.serial += 1;
+        self.combo.next = 0;
+        self.combo.riposte = 0.0;
+        self.stance = Stance::STAND;
+        ctx.controls.stand_up();
+        self.face_now(dir);
+        self.grabbed = Some((foe.id, if foe.unaware { foe.facing } else { -dir }));
+        self.enter(State::Takedown(Takedown {
+            foe: foe.id,
+            from: self.pos,
+            to,
+            dir,
+        }));
+        ctx.events.push(GameEvent::SwordSwing {
+            pos: self.center(),
+            dir,
+            combo: 3,
+            heavy: true,
+        });
+    }
+
+    pub(super) fn takedown_step(&mut self, ctx: &mut Ctx, down: Takedown) {
+        if self.try_actions(ctx) {
+            return;
+        }
+        // Covers the last metre in the first moments, along the ground.
+        let approach = (0.16f32).min(TAKEDOWN_CUT.contact * 0.6);
+        let speed = if self.time < approach {
+            flat(down.to - down.from).length() / approach
+        } else {
+            0.0
+        };
+        let travel = flat(down.to - self.pos).normalize_or_zero();
+        self.vel = travel * speed.min(self.safe_speed(ctx, travel));
+        self.walk(ctx);
+        if !matches!(self.state, State::Takedown(_)) {
+            return;
+        }
+        self.face_now(down.dir);
+        let window = TAKEDOWN_CUT.contact..TAKEDOWN_CUT.contact + t::CUT_WINDOW;
+        if window.contains(&self.time) {
+            self.strike = Some(Strike {
+                kind: StrikeKind::Takedown(down.foe),
+                cut: &TAKEDOWN_CUT,
+                feet: self.pos,
+                dir: down.dir,
+                serial: self.combo.serial,
+                bonus: 1.0,
+            });
+        }
+        if self.time >= t::TAKEDOWN_TIME {
+            self.resume();
+        }
+    }
+
+    // --- Altar --------------------------------------------------------------------------------
+
+    /// Takes the weapons out of the altar. Reaching for them with the attack button works too.
+    fn try_altar(&mut self, ctx: &mut Ctx) -> bool {
+        if self.arms.sword || !ctx.level.sword_in_altar || !self.grounded() {
+            return false;
+        }
+        let altar = slm_level::layout().altar;
+        let to = flat(altar - self.pos);
+        let asked = ctx.controls.peek(Buttons::INTERACT, crate::input::BUFFER)
+            || ctx.controls.peek(Buttons::LIGHT, crate::input::BUFFER);
+        if !asked || to.length() > ALTAR_REACH || (altar.y - self.pos.y).abs() > 1.6 {
+            return false;
+        }
+        ctx.controls.take(Buttons::INTERACT);
+        ctx.controls.take(Buttons::LIGHT);
+        self.face_now(to);
+        self.vel = Vec3::ZERO;
+        self.stance = Stance::STAND;
+        self.enter(State::TakeSword);
+        true
+    }
+
+    pub(super) fn take_sword_step(&mut self, ctx: &mut Ctx) {
+        let before = self.time - ctx.dt;
+        if before < TAKE_SWORD_GRAB && self.time >= TAKE_SWORD_GRAB {
+            let altar = slm_level::layout().altar;
+            self.arms.sword = true;
+            self.arms.pistols = true;
+            ctx.level.sword_in_altar = false;
+            *ctx.acts |= PlayerActs::TAKE_WEAPONS;
+            ctx.events.push(GameEvent::Prop {
+                pos: altar,
+                sound: PropSound::AltarRelease,
+            });
+            ctx.events.push(GameEvent::SwordDraw { pos: self.center() });
+        }
+        if self.try_actions(ctx) {
+            return;
+        }
+        let moving = ctx.controls.wish != Vec3::ZERO && self.time >= TAKE_SWORD_CUT;
+        if self.time >= TAKE_SWORD_TIME || moving {
+            return self.resume();
+        }
+        self.vel = Vec3::ZERO;
+        self.walk(ctx);
+    }
+
+    pub(super) fn face_now(&mut self, dir: Vec3) {
+        if dir.length_squared() > 1e-4 {
+            self.yaw = yaw_of(dir);
+        }
+    }
+}

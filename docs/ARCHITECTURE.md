@@ -1,0 +1,59 @@
+# Architecture
+
+*Silver and the Last Meridian* is a Cargo workspace. Each crate has one job and talks to the
+others through plain data defined in `slm-core`.
+
+```text
+                    ┌────────────┐
+ SDL3 input ───────▶│            │──▶ InputFrame ──▶ slm-game ──▶ GameView
+                    │   silver   │                     ▲  (ECS + rapier3d, no GPU)
+ SDL3 window  ◀─────│   (app)    │                     │
+ SDL3 audio   ◀─────│            │                 slm-level (blockout, metrics)
+                    └─────┬──────┘                     │
+       GameView ──────────┤                            ▼
+          ├─▶ slm-anim    │ poses, hair, cloth     slm-world (art for the blockout)
+          ├─▶ slm-render  │ SceneFrame ─▶ wgpu         │ StaticScene, props
+          ├─▶ slm-ui      │ HudModel ─▶ SDF overlay ◀──┘
+          └─▶ slm-audio   │ AudioState + events ─▶ tono
+```
+
+| Crate | Responsibility | Must not depend on |
+| --- | --- | --- |
+| `slm-core` | Contracts: math, input, events, view, scene, HUD model, settings, i18n | anything else in the workspace |
+| `slm-level` | Where everything is: solids, terrain, zones, spawns; movement metrics | GPU, physics |
+| `slm-game` | Simulation at a fixed 120 Hz: player, combat, AI, camera, tutorial director, story, bot | GPU, window, audio |
+| `slm-anim` | glTF characters, clip blending, IK, spring bones | game, GPU |
+| `slm-world` | Procedural level art and props built on the blockout | game, GPU |
+| `slm-render` | wgpu passes and WGSL shaders | game |
+| `slm-ui` | SDF vector UI, text, menus, HUD | game, renderer internals |
+| `slm-audio` | Adaptive score and sound effects through `tono` | game, audio device |
+| `silver` | Window, input mapping, glue, headless runner | — |
+
+## Rules
+
+* All code, comments, commits and documentation are in **English**; every string a player can read
+  lives in `assets/locales/<lang>/*.json` (English, neutral Spanish, Japanese).
+* The simulation is deterministic for a given input sequence. `slm-game::bot` finishes the whole
+  level using only `InputFrame`s; that run is a test.
+* Units are metres, seconds and radians. Right-handed, Y up, characters face -Z.
+* Third-party assets are only accepted when compatible with MIT and are listed in
+  `ASSETS_LICENSE.md`.
+
+## Frame
+
+1. SDL3 events become one `InputFrame` (and a `Pointer` for menus).
+2. `Game::update` steps the simulation 0..n times and interpolates a `GameView`.
+3. `slm-anim` turns every `ActorView` into a matrix palette and weapon sockets.
+4. The application builds a `SceneFrame` (instances, ribbons, particle bursts, lights).
+5. `Renderer::render` draws the scene, then calls the UI overlay on the tone mapped image so
+   interface pixels never go through temporal filters.
+6. `AudioControl` receives the `AudioState` and events; the audio thread only mixes.
+
+## Renderer passes
+
+Shadow cascades → depth/velocity prepass → GTAO → forward opaque (environment PBR, cel skin/hair/
+cloth, PBR metal with image based reflections) → outline hulls → sky → grass → water (refraction,
+caustics, foam) → particles and ribbons → TAA → bloom, god rays → tone mapping → UI overlay.
+
+Motion vectors and depth are produced every frame; the frame generation pass of milestone 3 will
+be inserted between tone mapping and the UI overlay.

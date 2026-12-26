@@ -1,0 +1,96 @@
+//! One-shot things that happened during a simulation tick.
+//!
+//! The application forwards them to audio (sounds and stingers), to the renderer (particle bursts,
+//! see [`crate::scene::FxBurst`]) and to pad rumble. The simulation never waits for an answer.
+
+use glam::Vec3;
+
+/// What a foot, a blade or a bullet touched.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum SurfaceKind {
+    #[default]
+    Stone,
+    Grass,
+    Dirt,
+    Water,
+    Metal,
+    Crystal,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum PropSound {
+    PodOpen,
+    AltarRelease,
+    GateGrind,
+    GateThud,
+    StatueAwaken,
+    BarrierUp,
+    BarrierDown,
+    MechanismClick,
+    CoreHum,
+    ChargeBeep,
+    ChargeExplosion,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum GameEvent {
+    // --- Locomotion ---
+    Footstep { pos: Vec3, surface: SurfaceKind, intensity: f32 },
+    Jump { pos: Vec3 },
+    /// `impact` 0..1; above ~0.6 the character rolls out of it.
+    Land { pos: Vec3, surface: SurfaceKind, impact: f32 },
+    SlideStart { pos: Vec3 },
+    SlideEnd { pos: Vec3 },
+    WallRunStart { pos: Vec3 },
+    LedgeGrab { pos: Vec3 },
+    Climb { pos: Vec3 },
+    GrappleFire { from: Vec3, to: Vec3 },
+    GrappleAttach { pos: Vec3 },
+    GrappleRelease { pos: Vec3 },
+    WaterEnter { pos: Vec3, speed: f32 },
+    WaterExit { pos: Vec3 },
+    Submerge,
+    Surface,
+    SwimStroke { pos: Vec3 },
+    GrassRustle { pos: Vec3, intensity: f32 },
+
+    // --- Combat ---
+    SwordDraw { pos: Vec3 },
+    /// `combo` counts from 0; `heavy` marks launcher and plunge attacks.
+    SwordSwing { pos: Vec3, dir: Vec3, combo: u8, heavy: bool },
+    SwordHit { pos: Vec3, dir: Vec3, surface: SurfaceKind, heavy: bool },
+    PistolDraw { pos: Vec3 },
+    PistolShot { muzzle: Vec3, dir: Vec3, left_hand: bool },
+    EnemyShot { muzzle: Vec3, dir: Vec3 },
+    BulletImpact { pos: Vec3, normal: Vec3, surface: SurfaceKind },
+    /// Bright glint shown exactly one parry lead time before an attack connects.
+    EnemyTelegraph { pos: Vec3, unblockable: bool },
+    Parry { pos: Vec3, dir: Vec3, perfect: bool },
+    Dodge { pos: Vec3, perfect: bool },
+    PlayerHurt { pos: Vec3, amount: f32 },
+    PlayerDown { pos: Vec3 },
+    PlayerRespawn { pos: Vec3 },
+    Heal { pos: Vec3 },
+    EnemyAlert { pos: Vec3 },
+    EnemyStagger { pos: Vec3 },
+    EnemyDeath { pos: Vec3, kind: crate::view::ActorKind },
+    ShieldTorn { pos: Vec3 },
+    Takedown { pos: Vec3 },
+    CombatStart,
+    CombatEnd,
+
+    // --- World and story ---
+    Prop { pos: Vec3, sound: PropSound },
+    Checkpoint,
+    PickupVial { pos: Vec3 },
+    PickupRelic { pos: Vec3 },
+    /// Ground shake; `strength` 0..1.
+    Quake { strength: f32, seconds: f32 },
+    /// A piece of the bridge let go.
+    Collapse { pos: Vec3, size: f32 },
+    /// The player performed a move being taught by an echo; the echo dissolves in approval.
+    EchoFulfilled { pos: Vec3 },
+    /// A spoken line started. `key` is the localisation key.
+    Line { key: &'static str, speaker: crate::ui_model::Speaker },
+    PrologueComplete,
+}

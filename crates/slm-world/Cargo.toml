@@ -1,0 +1,20 @@
+[package]
+name = "slm-world"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+glam.workspace = true
+image.workspace = true
+log.workspace = true
+rayon.workspace = true
+slm-core.workspace = true
+slm-level.workspace = true
+
+[dev-dependencies]
+anyhow.workspace = true
+env_logger.workspace = true
+slm-render.workspace = true

@@ -1,0 +1,76 @@
+//! The tower shield of the Warden once the beam has torn it off.
+
+use glam::{Mat4, Quat, Vec3};
+use slm_core::math::{flat, yaw_forward};
+use slm_core::view::{Fx, PropKind, PropView};
+
+use crate::physics::{Physics, group};
+
+const GRAVITY: f32 = 18.0;
+/// Half the thickness: how high it lies over the floor.
+const REST: f32 = 0.12;
+
+/// Flies past Silver, turning over, and stays where it lands.
+#[derive(Clone, Copy, Debug)]
+pub struct TornShield {
+    position: Vec3,
+    velocity: Vec3,
+    yaw: f32,
+    /// Turned forwards; a quarter turn lies flat.
+    tilt: f32,
+    spin: f32,
+    lying: bool,
+}
+
+impl TornShield {
+    /// Torn off at `at` by a beam held at `hand`.
+    pub fn torn(at: Vec3, hand: Vec3, yaw: f32) -> Self {
+        let beside = yaw_forward(yaw - std::f32::consts::FRAC_PI_2) * 2.4;
+        let to = flat(hand + beside - at);
+        Self {
+            position: at,
+            velocity: to * 0.85 + Vec3::Y * 5.5,
+            yaw,
+            tilt: 0.0,
+            spin: 7.0,
+            lying: false,
+        }
+    }
+
+    pub fn step(&mut self, physics: &Physics, dt: f32) {
+        if self.lying {
+            return;
+        }
+        self.velocity.y -= GRAVITY * dt;
+        self.tilt += self.spin * dt;
+        let step = self.velocity * dt;
+        let floor = physics.ray(
+            self.position + Vec3::Y * 0.5,
+            Vec3::NEG_Y,
+            0.5 + REST - step.y.min(0.0),
+            group::WALKABLE,
+        );
+        self.position += step;
+        if let Some(floor) = floor.filter(|_| self.velocity.y < 0.0) {
+            self.position.y = floor.point.y + REST;
+            if self.velocity.y < -5.0 {
+                // One heavy bounce.
+                self.velocity = Vec3::new(self.velocity.x * 0.35, 2.2, self.velocity.z * 0.35);
+                self.spin *= 0.4;
+            } else {
+                self.tilt = std::f32::consts::FRAC_PI_2;
+                self.lying = true;
+            }
+        }
+    }
+
+    pub fn view(&self) -> PropView {
+        let turn = Quat::from_rotation_y(self.yaw) * Quat::from_rotation_x(-self.tilt);
+        PropView {
+            kind: PropKind::WardenShield,
+            transform: Mat4::from_rotation_translation(turn, self.position),
+            state: 1.0,
+            fx: Fx::default(),
+        }
+    }
+}

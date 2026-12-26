@@ -1,0 +1,472 @@
+//! The simulation: owns every system and runs them in a fixed order at 120 Hz.
+
+use glam::Vec3;
+use slm_core::events::{GameEvent, PropSound};
+use slm_core::math::{approach, damp, damp_vec3, smoothstep};
+use slm_core::settings::{ControlSettings, GameplaySettings};
+use slm_core::view::Atmosphere;
+use slm_level::{CheckpointId, kill_height, terrain};
+
+use crate::camera::{Camera, CameraAsk};
+use crate::director::Director;
+use crate::combat::tuning::DOWN_TIME;
+use crate::combat::{self, Combat};
+use crate::enemies::{Encounter, Enemies, Soren};
+use crate::grapple::{Candidate, HookKind, Target};
+use crate::input::Controls;
+use crate::level::{LevelState, Pickup, Place};
+use crate::physics::{ColliderKind, Physics};
+use crate::player::{Arms, Ctx, Player, State, depth_at};
+use crate::rescue::{Rescue, Spot};
+use crate::story::Story;
+use crate::{DebugFlags, STEP};
+
+pub struct Sim {
+    pub physics: Physics,
+    pub level: LevelState,
+    pub player: Player,
+    pub camera: Camera,
+    pub controls: Controls,
+    /// Pickups and crates.
+    pub world: hecs::World,
+    pub enemies: Enemies,
+    pub combat: Combat,
+    /// On stage while the story wants him there.
+    pub soren: Option<Soren>,
+    pub rescue: Rescue,
+    pub director: Director,
+    pub story: Story,
+    pub events: Vec<GameEvent>,
+    pub atmosphere: Atmosphere,
+    /// Requests of lock-on and aiming for the camera.
+    pub camera_ask: CameraAsk,
+    pub gameplay: GameplaySettings,
+    pub debug: DebugFlags,
+    pub time: f64,
+    /// Seconds since the final balcony was reached.
+    pub finale: Option<f32>,
+    /// 0..1, the camera is under water.
+    pub underwater: f32,
+    begun: bool,
+    /// She lost all her health and has not been put back yet.
+    defeated: bool,
+    rustle: f32,
+}
+
+impl Sim {
+    pub fn new(gameplay: GameplaySettings, controls: ControlSettings) -> Self {
+        let layout = slm_level::layout();
+        let mut physics = Physics::new();
+        let level = LevelState::new(&mut physics);
+        let mut world = hecs::World::new();
+        level.populate(&mut world, &mut physics);
+        let enemies = Enemies::new(&mut physics);
+        let mut camera = Camera::title(layout.player_yaw, layout.player_start);
+        camera.set_shake_scale(gameplay.camera_shake);
+        let mut rescue = Rescue::default();
+        rescue.reset(Spot {
+            feet: layout.player_start,
+            yaw: layout.player_yaw,
+        });
+        Self {
+            physics,
+            level,
+            player: Player::asleep(layout.pod, layout.player_yaw),
+            camera,
+            controls: Controls::new(controls),
+            world,
+            enemies,
+            combat: Combat::default(),
+            soren: None,
+            rescue,
+            director: Director::new(),
+            story: Story::default(),
+            events: Vec::new(),
+            atmosphere: Atmosphere::default(),
+            camera_ask: CameraAsk::default(),
+            gameplay,
+            debug: DebugFlags::default(),
+            time: 0.0,
+            finale: None,
+            underwater: 0.0,
+            begun: false,
+            defeated: false,
+            rustle: 0.0,
+        }
+    }
+
+    pub fn has_begun(&self) -> bool {
+        self.begun
+    }
+
+    /// A tremor cracks the pod: Silver wakes and the title camera starts its flight.
+    pub fn begin(&mut self) {
+        if self.begun {
+            return;
+        }
+        self.begun = true;
+        let pos = slm_level::layout().pod;
+        self.events.push(GameEvent::Quake {
+            strength: 0.3,
+            seconds: 0.9,
+        });
+        self.events.push(GameEvent::Prop {
+            pos,
+            sound: PropSound::PodOpen,
+        });
+        self.player.wake();
+        self.camera.begin();
+        self.controls.flush();
+    }
+
+    pub fn step(&mut self) {
+        let dt = STEP;
+        self.time += dt as f64;
+        let view = self.camera.direction();
+        // During a perfect dodge the world is slow and Silver is not.
+        let haste = self.combat.tempo.haste();
+        self.controls.step(view.yaw, dt * haste);
+        if !self.begun {
+            self.controls.flush();
+        }
+        let first_event = self.events.len();
+
+        self.level.step(&mut self.physics, &mut self.events, dt);
+        self.level.pod_open = approach(
+            self.level.pod_open,
+            if self.begun { 1.0 } else { 0.0 },
+            dt / 1.1,
+        );
+        self.physics.step();
+
+        let hooks = self.hooks();
+        let foes = combat::aim::foes(&self.enemies, self.combat.lock);
+        self.combat.begin();
+        self.player.step(&mut Ctx {
+            dt: dt * haste,
+            controls: &mut self.controls,
+            physics: &self.physics,
+            level: &mut self.level,
+            events: &mut self.events,
+            hooks: &hooks,
+            foes: &foes,
+            acts: &mut self.combat.acts,
+            view,
+        });
+        let chosen = self
+            .player
+            .grapple
+            .marker
+            .and_then(|m| match m.hook.target {
+                Target::Point(i) => Some((i, m.ready)),
+                Target::Foe(_) => None,
+            });
+        self.level.highlight(chosen, dt);
+        combat::step(self, first_event, dt);
+        if let Some(soren) = &mut self.soren {
+            soren.step(dt);
+        }
+
+        if self.debug.immortal {
+            self.player.health = 1.0;
+            self.player.oxygen = 1.0;
+        }
+        self.step_world(dt);
+        self.step_failure(dt);
+        self.step_direction(first_event, dt);
+        self.step_air(dt);
+
+        for event in &self.events[first_event..] {
+            self.camera.on_event(event);
+        }
+        let cue = self.player.camera_cue(self.controls.sprint());
+        self.camera.step(
+            &cue,
+            self.camera_ask,
+            self.controls.device,
+            &self.physics,
+            dt,
+        );
+    }
+
+    fn hooks(&self) -> Vec<Candidate> {
+        let mut hooks: Vec<Candidate> = self.level.hooks().collect();
+        hooks.extend(self.enemies.iter().filter_map(|e| {
+            let (action, position) = e.hook()?;
+            Some(Candidate {
+                target: Target::Foe(e.id),
+                kind: HookKind::Foe(action),
+                position,
+            })
+        }));
+        hooks
+    }
+
+    /// Tutorial and story look at what happened in this step and react to it.
+    fn step_direction(&mut self, first_event: usize, dt: f32) {
+        let mut director = std::mem::take(&mut self.director);
+        director.step(self, first_event, dt);
+        self.director = director;
+        let mut story = std::mem::take(&mut self.story);
+        story.step(self, first_event, dt);
+        self.story = story;
+    }
+
+    /// What the place does with her: slabs, checkpoints, pickups, tall grass, the finale.
+    fn step_world(&mut self, dt: f32) {
+        let feet = self.player.pos;
+        let under = self
+            .player
+            .ground
+            .map(|g| self.physics.info(g.collider).kind);
+        self.level.stand_on(match under {
+            Some(ColliderKind::Dynamic(id)) => Some(id),
+            _ => None,
+        });
+        if under.is_some() && self.level.reach_checkpoint(feet) {
+            self.events.push(GameEvent::Checkpoint);
+        }
+
+        let mut taken = Vec::new();
+        for (entity, place, pickup) in self.world.query_mut::<(hecs::Entity, &Place, &Pickup)>() {
+            let reach = if *pickup == Pickup::Relic { 1.5 } else { 1.1 };
+            if place.position.distance(self.player.center()) < reach {
+                taken.push((entity, *pickup, place.position));
+            }
+        }
+        for (entity, pickup, pos) in taken {
+            self.world
+                .despawn(entity)
+                .expect("the entity was just found");
+            match pickup {
+                Pickup::Vial => {
+                    self.player.vials += 1;
+                    self.events.push(GameEvent::PickupVial { pos });
+                }
+                Pickup::Relic => self.events.push(GameEvent::PickupRelic { pos }),
+            }
+        }
+
+        // Tall grass hides a crouching body and complains when crossed.
+        let grass = slm_level::layout()
+            .tall_grass
+            .iter()
+            .map(|patch| patch.cover(feet.x, feet.z))
+            .fold(0.0, f32::max);
+        let on_ground = matches!(under, Some(ColliderKind::Terrain));
+        let inside = if on_ground {
+            smoothstep(0.02, 0.16, grass)
+        } else {
+            0.0
+        };
+        let crouched = matches!(self.player.state, State::Crouch | State::Slide(_));
+        self.player.cover = if crouched { inside } else { 0.0 };
+        self.atmosphere.grass_hidden =
+            damp(self.atmosphere.grass_hidden, self.player.cover, 6.0, dt);
+        let speed = self.player.speed();
+        if inside > 0.3 && speed > 0.6 {
+            self.rustle += speed * dt;
+            if self.rustle > 0.95 {
+                self.rustle = 0.0;
+                let intensity = (speed / 8.0).clamp(0.08, 1.0) * inside;
+                self.events.push(GameEvent::GrassRustle {
+                    pos: feet,
+                    intensity,
+                });
+            }
+        }
+
+        if let Some(t) = &mut self.finale {
+            *t += dt;
+        } else if under.is_some() && slm_level::layout().finale.contains(feet) {
+            self.finale = Some(0.0);
+            self.events.push(GameEvent::PrologueComplete);
+        }
+    }
+
+    fn step_failure(&mut self, dt: f32) {
+        self.rescue
+            .observe(&self.player, &self.level, &self.physics);
+        if self.player.health <= 0.0 {
+            if !self.defeated {
+                self.defeated = true;
+                self.events.push(GameEvent::PlayerDown {
+                    pos: self.player.pos,
+                });
+            }
+            // Beaten by an enemy she goes down first; under water there is nothing to see.
+            if !matches!(self.player.state, State::Fallen) || self.player.time > DOWN_TIME {
+                self.rescue.trigger();
+            }
+        }
+        if self.player.pos.y < kill_height(self.player.pos.z) {
+            self.rescue.trigger();
+        }
+        if self.rescue.step(dt) {
+            let spot = if std::mem::take(&mut self.defeated) {
+                combat::retry(self);
+                self.retry_spot()
+            } else {
+                self.rescue_spot()
+            };
+            self.put_back(spot, None);
+        }
+    }
+
+    /// Where a lost fight starts again. In the arena that is inside the barrier, so it can stay up.
+    fn retry_spot(&mut self) -> Spot {
+        let layout = slm_level::layout();
+        let feet = self.player.pos;
+        if feet.distance(layout.arena_center) < layout.arena_radius {
+            return Spot {
+                feet: layout.arena_center + Vec3::Z * 11.0,
+                yaw: 0.0,
+            };
+        }
+        if self.level.escape_time().is_some() {
+            return self.rescue_spot();
+        }
+        self.checkpoint_spot()
+    }
+
+    /// Last solid ground, or the checkpoint when the way she came from no longer exists.
+    fn rescue_spot(&mut self) -> Spot {
+        let checkpoint = self.checkpoint_spot();
+        let last = self.rescue.last_spot().unwrap_or(checkpoint);
+        if self.level.escape_time().is_none() {
+            return last;
+        }
+        self.level.restore_bridge();
+        // The level runs along -Z: whichever is further ahead.
+        if last.feet.z < checkpoint.feet.z {
+            last
+        } else {
+            checkpoint
+        }
+    }
+
+    fn checkpoint_spot(&self) -> Spot {
+        let id = self.level.checkpoint;
+        let c = slm_level::layout()
+            .checkpoints
+            .iter()
+            .find(|c| c.id == id)
+            .expect("every checkpoint is in the layout");
+        Spot {
+            feet: c.spawn,
+            yaw: c.yaw,
+        }
+    }
+
+    /// `camera_yaw` turns the camera as well; otherwise it keeps looking where the player left it.
+    fn put_back(&mut self, spot: Spot, camera_yaw: Option<f32>) {
+        self.player.place(spot.feet, spot.yaw);
+        if self.player.health <= 0.0 {
+            self.player.health = 1.0;
+        }
+        self.rescue.placed();
+        self.controls.flush();
+        self.camera.snap(&self.physics, spot.feet, camera_yaw);
+        self.events
+            .push(GameEvent::PlayerRespawn { pos: spot.feet });
+    }
+
+    /// Pause menu: back to the last checkpoint, healthy.
+    pub fn restart_checkpoint(&mut self) {
+        let spot = self.checkpoint_spot();
+        self.level.restore_bridge();
+        self.rescue.reset(spot);
+        combat::restart(self);
+        self.defeated = false;
+        self.player.health = 1.0;
+        self.put_back(spot, Some(spot.yaw));
+        self.camera.cut_to_play();
+        self.begun = true;
+    }
+
+    /// Jumps to a checkpoint with the level in the state the story would have left it in.
+    pub fn teleport(&mut self, id: CheckpointId) {
+        let past = |other: CheckpointId| {
+            let order = |id| {
+                slm_level::layout()
+                    .checkpoints
+                    .iter()
+                    .position(|c| c.id == id)
+            };
+            order(id) >= order(other)
+        };
+        self.level.checkpoint = id;
+        self.level.pod_open = 1.0;
+        if past(CheckpointId::Camp) {
+            self.level.sword_in_altar = false;
+            self.player.arms = Arms::all();
+            self.enemies.skip(Encounter::Guardian, &mut self.physics);
+        }
+        if past(CheckpointId::Hall) {
+            self.level.force_gate();
+            self.enemies.skip(Encounter::Drones, &mut self.physics);
+            self.enemies.skip(Encounter::Camp, &mut self.physics);
+        }
+        if past(CheckpointId::EscapeStart) {
+            self.enemies.skip(Encounter::Warden, &mut self.physics);
+        }
+        if past(CheckpointId::EscapeStart) {
+            self.level.start_escape(&mut self.events);
+        }
+        self.story.start_from(id);
+        // Moved solids have to be in place before anybody stands on them.
+        self.level.step(&mut self.physics, &mut self.events, STEP);
+        self.physics.step();
+        self.restart_checkpoint();
+    }
+
+    /// Drops her anywhere, awake and with the camera behind her.
+    pub fn place(&mut self, feet: Vec3, yaw: f32) {
+        let spot = Spot { feet, yaw };
+        self.rescue.reset(spot);
+        self.put_back(spot, Some(yaw));
+        self.camera.cut_to_play();
+        self.level.pod_open = 1.0;
+        self.begun = true;
+    }
+
+    /// Wind, sky and the ear under water.
+    fn step_air(&mut self, dt: f32) {
+        let eye = self.camera.direction().eye;
+        let t = self.time as f32;
+        let exposure = exposure(self.player.pos);
+        let gust = 1.0 + 0.35 * (t * 0.43).sin() + 0.2 * (t * 1.13 + 1.0).sin();
+        let strength = exposure * gust * (1.0 + 0.6 * self.atmosphere.fracture);
+        let target = Vec3::new(1.7, 0.0, -0.85) * strength;
+        self.atmosphere.wind = damp_vec3(self.atmosphere.wind, target, 1.2, dt);
+        self.atmosphere.fade = self.rescue.fade();
+        self.atmosphere.fade_white = true;
+        let deep = if depth_at(eye) > 0.0 { 1.0 } else { 0.0 };
+        self.underwater = approach(self.underwater, deep, dt / 0.12);
+    }
+
+    pub fn finished(&self) -> bool {
+        self.story.finished()
+    }
+
+    /// Loudness of the wind at the ear, 0..1.
+    pub fn wind_level(&self) -> f32 {
+        let speed = smoothstep(4.0, 22.0, self.player.vel.length());
+        let place = exposure(self.player.pos) * 0.42;
+        (place + 0.55 * speed + 0.12 * self.atmosphere.fracture).min(1.0)
+            * (1.0 - 0.9 * self.underwater)
+    }
+}
+
+/// How open to the sky a place is: 0 inside the sanctum, above 1 out on the bridges.
+fn exposure(p: Vec3) -> f32 {
+    let indoors = |from: f32, to: f32| {
+        smoothstep(from + 3.0, from - 3.0, p.z) * smoothstep(to - 3.0, to + 3.0, p.z)
+    };
+    let shelter = (indoors(9.0, -22.0) * 0.9)
+        .max(indoors(-184.0, -196.0) * 0.7)
+        .max(indoors(-229.0, -240.0) * 0.6);
+    let island = if terrain::inside(p.x, p.z) { 0.72 } else { 1.0 };
+    let height = 1.0 + 0.045 * (p.y - 2.0).clamp(0.0, 12.0);
+    (island * height * (1.0 - shelter)).max(0.06)
+}

@@ -1,0 +1,508 @@
+//! Behaviour of the whole animator, driven the way the application drives it.
+
+use std::sync::OnceLock;
+
+use glam::{Quat, Vec3};
+use slm_core::settings::PhysicsRate;
+use slm_core::view::{ActorKind, ActorView, Motion};
+
+use crate::animator::{AnimEnv, Animator};
+use crate::asset::CharacterAsset;
+use crate::skeleton::{LEFT, RIGHT, SPRING_PREFIX};
+use crate::testing::{actor, character, library, motions};
+
+const KINDS: [ActorKind; 5] = [
+    ActorKind::Silver,
+    ActorKind::Guardian,
+    ActorKind::Warden,
+    ActorKind::Trooper,
+    ActorKind::Soren,
+];
+
+fn silver() -> &'static CharacterAsset {
+    static ASSET: OnceLock<CharacterAsset> = OnceLock::new();
+    ASSET.get_or_init(character)
+}
+
+/// An animator, its character and a clock.
+struct Stage {
+    asset: &'static CharacterAsset,
+    animator: Animator,
+    time: f32,
+    wind: Vec3,
+    rate: PhysicsRate,
+}
+
+impl Stage {
+    fn new() -> Self {
+        let asset = silver();
+        let animator = Animator::new(asset, library());
+        Self {
+            asset,
+            animator,
+            time: 0.0,
+            wind: Vec3::ZERO,
+            rate: PhysicsRate::Full,
+        }
+    }
+
+    fn step(&mut self, actor: &ActorView, dt: f32) {
+        let env = AnimEnv {
+            wind: self.wind,
+            time: self.time,
+            underwater: actor.body.motion == Motion::Dive,
+            physics: self.rate,
+            ground: &|_| Some((0.0, Vec3::Y)),
+        };
+        self.animator.update(self.asset, library(), actor, &env, dt);
+        self.time += dt;
+    }
+
+    fn joint(&self, name: &str) -> Vec3 {
+        self.animator.joint_position(self.asset, name).unwrap()
+    }
+
+    fn joints(&self) -> Vec<Vec3> {
+        let joints = &self.asset.skeleton.joints;
+        joints.iter().map(|j| self.joint(&j.name)).collect()
+    }
+
+    fn assert_finite(&self, what: &dyn std::fmt::Debug) {
+        assert!(
+            self.animator.palette().iter().all(|m| m.is_finite()),
+            "palette of {what:?}"
+        );
+        let s = self.animator.sockets();
+        let sockets = [
+            s.hand_left,
+            s.hand_right,
+            s.holster_left,
+            s.holster_right,
+            s.hip,
+            s.forearm_left,
+            s.head,
+            s.chest,
+        ];
+        assert!(sockets.iter().all(|m| m.is_finite()), "sockets of {what:?}");
+    }
+
+    /// Largest relative error of the length of a simulated bone.
+    fn stretch(&self) -> f32 {
+        let skeleton = &self.asset.skeleton;
+        let is_spring = |j: usize| skeleton.joints[j].name.starts_with(SPRING_PREFIX);
+        let mut worst = 0.0f32;
+        for (i, joint) in skeleton.joints.iter().enumerate() {
+            let Some(parent) = joint.parent.filter(|&p| is_spring(i) && is_spring(p)) else {
+                continue;
+            };
+            let length = self
+                .joint(&joint.name)
+                .distance(self.joint(&skeleton.joints[parent].name));
+            worst = worst.max((length / joint.translation.length() - 1.0).abs());
+        }
+        worst
+    }
+}
+
+/// Everything a motion may need: edges to hold, something to aim at.
+fn acting(kind: ActorKind, motion: Motion, t: f32) -> ActorView {
+    let mut a = actor(kind);
+    a.body.motion = motion;
+    a.body.time = t;
+    a.body.progress = (t / 0.8).min(1.0);
+    a.loadout.sword_out = 1.0;
+    a.loadout.shield = kind == ActorKind::Warden;
+    match motion {
+        Motion::LedgeHang | Motion::LedgeClimb | Motion::Vault => {
+            a.body.hand_holds = Some([Vec3::new(-0.2, 2.0, -0.35), Vec3::new(0.2, 2.0, -0.35)]);
+        }
+        Motion::Swing | Motion::Zip | Motion::Pull => {
+            a.body.reach = Some(Vec3::new(0.5, 6.0, -4.0))
+        }
+        Motion::EnemyAim => a.body.aim = Some(Vec3::new(0.2, 0.1, -1.0).normalize()),
+        Motion::Air | Motion::Juggled => a.body.grounded = false,
+        _ => {}
+    }
+    a
+}
+
+#[test]
+fn every_motion_of_every_character_is_finite_and_keeps_its_bones() {
+    for kind in KINDS {
+        for motion in motions() {
+            let mut stage = Stage::new();
+            for i in 0..50 {
+                stage.step(&acting(kind, motion, i as f32 / 60.0), 1.0 / 60.0);
+            }
+            stage.assert_finite(&(kind, motion));
+            assert!(
+                stage.stretch() < 1e-3,
+                "{kind:?} {motion:?} stretched {}",
+                stage.stretch()
+            );
+            let head = stage.joint("Head");
+            assert!(
+                head.length() < 4.0,
+                "{kind:?} {motion:?} left the actor: {head}"
+            );
+        }
+    }
+}
+
+#[test]
+fn invalid_input_never_reaches_the_picture() {
+    let bad = Vec3::new(f32::NAN, f32::INFINITY, 0.0);
+    for motion in motions() {
+        let mut stage = Stage::new();
+        for i in 0..30 {
+            let mut a = acting(ActorKind::Silver, motion, i as f32 / 60.0);
+            let mut dt = 1.0 / 60.0;
+            if i % 3 == 1 {
+                a.position = bad;
+                a.rotation = Quat::from_xyzw(0.0, 0.0, 0.0, 0.0);
+                a.body.velocity = bad;
+                a.body.aim = Some(Vec3::ZERO);
+                a.body.look_at = Some(bad);
+                a.body.reach = Some(bad);
+                a.body.hand_holds = Some([bad; 2]);
+                a.body.time = f32::NAN;
+                a.body.progress = f32::NAN;
+                a.body.exertion = f32::NAN;
+                a.body.recoil = [f32::NAN; 2];
+                a.body.ground_normal = Vec3::ZERO;
+                a.fx.wetness = f32::NAN;
+                stage.wind = bad;
+            }
+            if i % 7 == 2 {
+                dt = [f32::NAN, -1.0, 0.0, 9.0][i / 7 % 4];
+            }
+            stage.step(&a, dt);
+            stage.assert_finite(&(motion, i));
+        }
+    }
+}
+
+/// The feet of someone walking in any direction stay where they land.
+#[test]
+fn planted_feet_do_not_slide() {
+    for (velocity, aiming) in [
+        (Vec3::NEG_Z * 1.2, false),
+        (Vec3::NEG_Z * 2.0, false),
+        (Vec3::NEG_Z * 5.4, false),
+        (Vec3::NEG_Z * 8.4, false),
+        (Vec3::X * 3.4, true),
+        (Vec3::Z * 3.0, true),
+        (Vec3::new(-2.4, 0.0, -2.4), true),
+    ] {
+        let mut stage = Stage::new();
+        let mut a = actor(ActorKind::Silver);
+        a.body.velocity = velocity;
+        a.body.aim = aiming.then_some(Vec3::NEG_Z);
+        a.loadout.pistols_out = if aiming { 1.0 } else { 0.0 };
+        let dt = 1.0 / 120.0;
+        let names = ["ball_l", "ball_r"];
+        let mut anchor: [Option<Vec3>; 2] = [None; 2];
+        let (mut worst, mut planted) = (0.0f32, 0);
+        for i in 0..360 {
+            a.position += velocity * dt;
+            stage.step(&a, dt);
+            let feet = names.map(|n| stage.joint(n));
+            for side in [LEFT, RIGHT] {
+                let down = stage.animator.contacts()[side] && i > 90;
+                anchor[side] = down.then(|| anchor[side].unwrap_or(feet[side]));
+                if let Some(start) = anchor[side] {
+                    planted += 1;
+                    worst = worst.max((feet[side] - start).with_y(0.0).length());
+                }
+            }
+        }
+        assert!(planted > 40, "{velocity} hardly touched the ground");
+        assert!(worst < 0.03, "{velocity} slides {worst} m");
+    }
+}
+
+#[test]
+fn changing_motion_never_teleports_a_limb() {
+    let watched = [
+        "Head",
+        "hand_l",
+        "hand_r",
+        "foot_l",
+        "foot_r",
+        "pelvis",
+        "lowerarm_l",
+        "calf_r",
+    ];
+    let dt = 1.0 / 60.0;
+    let motions = motions();
+    for (i, &from) in motions.iter().enumerate() {
+        // Every motion after every fifth one: a few hundred pairs that cover all of them.
+        for &to in motions.iter().skip(i % 5).step_by(5) {
+            let mut stage = Stage::new();
+            for k in 0..18 {
+                stage.step(&acting(ActorKind::Silver, from, k as f32 * dt), dt);
+            }
+            let mut before = watched.map(|n| stage.joint(n));
+            for k in 0..6 {
+                stage.step(&acting(ActorKind::Silver, to, k as f32 * dt), dt);
+                let now = watched.map(|n| stage.joint(n));
+                for ((name, a), b) in watched.iter().zip(before).zip(now) {
+                    // The hand swings the sword at some 30 m/s; a pop would be several times that.
+                    let speed = a.distance(b) / dt;
+                    assert!(
+                        speed < 46.0,
+                        "{name} at {speed} m/s, {from:?} -> {to:?}, frame {k}"
+                    );
+                }
+                before = now;
+            }
+        }
+    }
+}
+
+fn hair_tips(stage: &Stage) -> [Vec3; 3] {
+    [
+        "spring_hair_tail_l_0_8",
+        "spring_hair_tail_r_1_8",
+        "spring_skirt_r_2_3",
+    ]
+    .map(|n| stage.joint(n))
+}
+
+/// Where hair and cloth trail on average while running at some frame rate.
+fn trailing(fps: usize) -> [Vec3; 3] {
+    let mut stage = Stage::new();
+    stage.wind = Vec3::new(1.2, 0.0, -0.6);
+    let mut a = actor(ActorKind::Silver);
+    a.body.velocity = Vec3::NEG_Z * 5.0;
+    let dt = 1.0 / fps as f32;
+    let mut mean = [Vec3::ZERO; 3];
+    for i in 0..fps * 4 {
+        a.position += a.body.velocity * dt;
+        stage.step(&a, dt);
+        if i >= fps * 2 {
+            for (sum, tip) in mean.iter_mut().zip(hair_tips(&stage)) {
+                *sum += (tip - a.position) / (fps * 2) as f32;
+            }
+        }
+    }
+    mean
+}
+
+#[test]
+fn hair_trails_alike_at_every_frame_rate() {
+    let reference = trailing(120);
+    assert!(
+        reference[0].z > 0.25,
+        "hair does not trail: {}",
+        reference[0]
+    );
+    for fps in [30, 60, 144, 240] {
+        for (&a, b) in reference.iter().zip(trailing(fps)) {
+            assert!(
+                a.distance(b) < 0.08,
+                "{fps} fps: {b}, {} m away from {a}",
+                a.distance(b)
+            );
+        }
+    }
+}
+
+#[test]
+fn hair_survives_sudden_turns_and_teleports() {
+    for rate in [
+        PhysicsRate::Full,
+        PhysicsRate::Half,
+        PhysicsRate::Simplified,
+    ] {
+        let mut stage = Stage::new();
+        stage.rate = rate;
+        let mut a = actor(ActorKind::Silver);
+        let dt = 1.0 / 60.0;
+        for i in 0..240 {
+            if i % 40 == 20 {
+                a.rotation *= Quat::from_rotation_y(std::f32::consts::PI);
+            }
+            if i == 130 {
+                a.position += Vec3::new(120.0, 30.0, -300.0);
+            }
+            stage.step(&a, dt);
+            assert!(stage.stretch() < 1e-3);
+            for tip in hair_tips(&stage) {
+                assert!(
+                    tip.distance(a.position + Vec3::Y) < 2.4,
+                    "{rate:?} frame {i}: {tip}"
+                );
+            }
+        }
+        // Everything calms down within seconds.
+        for _ in 0..240 {
+            stage.step(&a, dt);
+        }
+        let before = stage.joints();
+        stage.step(&a, dt);
+        let moved = before
+            .iter()
+            .zip(stage.joints())
+            .map(|(a, b)| a.distance(b))
+            .fold(0.0, f32::max);
+        assert!(
+            moved / dt < 0.35,
+            "{rate:?} still moves at {} m/s",
+            moved / dt
+        );
+    }
+}
+
+/// Strands never end up inside the trunk.
+#[test]
+fn hair_stays_outside_the_body() {
+    let dt = 1.0 / 60.0;
+    let asset = silver();
+    let skeleton = &asset.skeleton;
+    for motion in [
+        Motion::Ground,
+        Motion::Crouch,
+        Motion::Light { step: 2 },
+        Motion::LandRoll,
+        Motion::Air,
+    ] {
+        let mut stage = Stage::new();
+        let mut deepest = 0.0f32;
+        for i in 0..90 {
+            let mut a = acting(ActorKind::Silver, motion, i as f32 * dt);
+            a.rotation = Quat::from_rotation_y((i as f32 * 0.09).sin() * 1.5);
+            stage.step(&a, dt);
+            let frame =
+                |j: usize| stage.animator.palette()[j] * skeleton.joints[j].inverse_bind.inverse();
+            for joint in skeleton
+                .joints
+                .iter()
+                .filter(|j| j.name.starts_with("spring_hair_tail"))
+            {
+                let p = stage.joint(&joint.name);
+                if p.y < 0.12 {
+                    // Squeezed between a rolling body and the floor there is nowhere to go.
+                    continue;
+                }
+                // The chest and the hips: limbs move too fast for strands to always escape.
+                for c in asset.body.capsules.iter().take(7) {
+                    let gap = |p: Vec3, space: glam::Mat4| {
+                        let (from, to) = (space.transform_point3(c.a), space.transform_point3(c.b));
+                        p.distance(crate::body::closest_on_segment(p, from, to))
+                    };
+                    // Strands may lie as close to the body as they were modelled.
+                    let modelled = gap(
+                        joint.inverse_bind.inverse().w_axis.truncate(),
+                        skeleton.joints[c.joint].inverse_bind.inverse(),
+                    );
+                    deepest = deepest.max(c.radius.min(modelled) - gap(p, frame(c.joint)));
+                }
+            }
+        }
+        assert!(deepest < 0.03, "{motion:?}: {deepest} m inside");
+    }
+}
+
+#[test]
+fn weapons_point_where_they_aim() {
+    for (kind, direction) in [
+        (ActorKind::Silver, Vec3::new(0.0, 0.0, -1.0)),
+        (ActorKind::Silver, Vec3::new(0.7, 0.35, -0.6)),
+        (ActorKind::Silver, Vec3::new(-0.8, -0.3, -0.5)),
+        (ActorKind::Trooper, Vec3::new(0.3, 0.2, -0.9)),
+        (ActorKind::Trooper, Vec3::new(-0.4, -0.25, -0.9)),
+    ] {
+        let direction = direction.normalize();
+        let mut stage = Stage::new();
+        let mut a = actor(kind);
+        a.loadout.pistols_out = 1.0;
+        a.body.aim = Some(direction);
+        if kind == ActorKind::Trooper {
+            a.body.motion = Motion::EnemyAim;
+        }
+        for _ in 0..60 {
+            stage.step(&a, 1.0 / 60.0);
+        }
+        let s = stage.animator.sockets();
+        let hands = if kind == ActorKind::Silver {
+            vec![s.hand_left, s.hand_right]
+        } else {
+            vec![s.hand_right]
+        };
+        for hand in hands {
+            let barrel = -hand.z_axis.truncate();
+            assert!(
+                barrel.angle_between(direction) < 0.03,
+                "{kind:?} {direction}: {barrel}"
+            );
+        }
+        if kind == ActorKind::Trooper {
+            let support = stage.joint("hand_l").distance(stage.joint("hand_r"));
+            assert!(
+                (0.18..0.50).contains(&support),
+                "hands {support} m apart on the rifle"
+            );
+        }
+    }
+}
+
+#[test]
+fn hands_hold_the_ledge() {
+    let mut stage = Stage::new();
+    let a = acting(ActorKind::Silver, Motion::LedgeHang, 0.5);
+    for _ in 0..40 {
+        stage.step(&a, 1.0 / 60.0);
+    }
+    for (hand, hold) in ["hand_l", "hand_r"]
+        .into_iter()
+        .zip(a.body.hand_holds.unwrap())
+    {
+        let gap = stage.joint(hand).distance(hold);
+        assert!(gap < 0.12, "{hand} is {gap} m away from the ledge");
+    }
+}
+
+#[test]
+fn statues_do_not_move() {
+    let mut stage = Stage::new();
+    let a = acting(ActorKind::Guardian, Motion::Dormant, 0.0);
+    for _ in 0..60 {
+        stage.step(&a, 1.0 / 60.0);
+    }
+    let body = |s: &Stage| s.joints()[..s.asset.skeleton.body_len].to_vec();
+    let before = body(&stage);
+    for _ in 0..30 {
+        stage.step(&a, 1.0 / 60.0);
+    }
+    let moved = before
+        .iter()
+        .zip(body(&stage))
+        .map(|(a, b)| a.distance(b))
+        .fold(0.0, f32::max);
+    assert!(moved < 1e-3, "moved {moved} m");
+}
+
+#[test]
+fn footfalls_alternate_with_the_stride() {
+    let mut stage = Stage::new();
+    let mut a = actor(ActorKind::Silver);
+    a.body.velocity = Vec3::NEG_Z * 5.4;
+    let mut falls = Vec::new();
+    for _ in 0..240 {
+        a.position += a.body.velocity / 60.0;
+        stage.step(&a, 1.0 / 60.0);
+        let [left, right] = stage.animator.footfalls();
+        assert!(!(left && right));
+        if left || right {
+            falls.push(left);
+        }
+    }
+    let expected = 4.0 * 5.4 / crate::gait::step_length(5.4);
+    assert!(
+        (falls.len() as f32 - expected).abs() < 3.0,
+        "{} steps, expected {expected}",
+        falls.len()
+    );
+    assert!(falls.windows(2).all(|w| w[0] != w[1]));
+}

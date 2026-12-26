@@ -1,0 +1,294 @@
+//! Health, aether, vials and oxygen.
+
+use glam::Vec2;
+
+use super::HudCx;
+use crate::anim::{Feel, Spring, lerp, smooth};
+use crate::draw::{Align, Ink, Rect, Shape};
+use crate::theme::*;
+
+/// A value that shows itself only when it matters.
+#[derive(Default)]
+struct Meter {
+    known: Option<f32>,
+    fill: Spring,
+    /// Lags behind the fill to show what was just lost.
+    trail: f32,
+    trail_hold: f32,
+    /// Seconds left on screen.
+    linger: f32,
+    shown: Spring,
+}
+
+const LINGER: f32 = 2.6;
+
+impl Meter {
+    /// Returns (visibility, fill, trail).
+    fn step(&mut self, value: f32, wanted: bool, dt: f32) -> (f32, f32, f32) {
+        let value = value.clamp(0.0, 1.0);
+        let known = *self.known.get_or_insert_with(|| {
+            self.fill = Spring::at(value);
+            self.trail = value;
+            value
+        });
+        if (value - known).abs() > 1e-3 {
+            self.linger = LINGER;
+            if value < known {
+                self.trail_hold = 0.45;
+            }
+            self.known = Some(value);
+        }
+        self.linger -= dt;
+        self.trail_hold -= dt;
+        let fill = self
+            .fill
+            .step(
+                value,
+                Feel {
+                    frequency: 3.2,
+                    damping: 1.0,
+                },
+                dt,
+            )
+            .clamp(0.0, 1.0);
+        if self.trail_hold <= 0.0 {
+            self.trail = (self.trail - dt * 0.55).max(fill);
+        }
+        self.trail = self.trail.max(fill);
+        let target = wanted || self.linger > 0.0;
+        // Quick to arrive, slow to leave.
+        let feel = if target {
+            Feel::ENTER
+        } else {
+            Feel {
+                frequency: 0.55,
+                damping: 1.0,
+            }
+        };
+        let shown = self
+            .shown
+            .step(f32::from(u8::from(target)), feel, dt)
+            .max(0.0);
+        (shown, fill, self.trail)
+    }
+}
+
+#[derive(Default)]
+pub struct Vitals {
+    health: Meter,
+    aether: Meter,
+    vials: Option<u8>,
+    vial_flash: f32,
+    oxygen: Spring,
+    last_oxygen: f32,
+    /// Hidden by a cinematic moment.
+    hidden: Spring,
+}
+
+const HEALTH_WIDTH: f32 = 340.0;
+const AETHER_WIDTH: f32 = 252.0;
+
+impl Vitals {
+    pub fn run(&mut self, cx: &mut HudCx<'_>) {
+        let model = cx.model;
+        let low = model.health < 0.35;
+        let vials_changed = self.vials.is_some_and(|v| v != model.vials);
+        self.vials = Some(model.vials);
+        self.vial_flash = if vials_changed {
+            1.0
+        } else {
+            (self.vial_flash - cx.dt * 0.8).max(0.0)
+        };
+        if vials_changed {
+            self.health.linger = LINGER;
+        }
+        let (shown, fill, trail) = self
+            .health
+            .step(model.health, model.in_combat || low, cx.dt);
+        let (aether_shown, aether, spent) = self.aether.step(model.aether, model.in_combat, cx.dt);
+
+        // Cinematic framing and the last title card clear the stage.
+        let staged = model.letterbox > 0.01 || model.card.is_some_and(super::story::is_final);
+        let hidden = self
+            .hidden
+            .step(f32::from(u8::from(staged)), Feel::ENTER, cx.dt);
+        let (shown, aether_shown) = (shown * (1.0 - hidden), aether_shown * (1.0 - hidden));
+
+        // Wide screens keep the bars near the action instead of in a far corner.
+        let left = 76.0 + ((cx.canvas.size.x - 2200.0) * 0.5).max(0.0);
+        let bottom = cx.canvas.size.y - 74.0;
+
+        if shown > 0.01 {
+            let saved = cx
+                .canvas
+                .push(Vec2::new(lerp(-46.0, 0.0, shown), 0.0), shown);
+            let at = Vec2::new(left, bottom - 22.0);
+            let beat = if low {
+                (cx.time * 7.0).sin() * 0.5 + 0.5
+            } else {
+                0.0
+            };
+            let calm = [PEARL, SILVER];
+            let [from, to] = calm.map(|c| c.mix(CORAL, if low { 0.55 + 0.45 * beat } else { 0.0 }));
+            bar(cx, at, HEALTH_WIDTH, 7.0, fill, trail, (from, to));
+            self.draw_vials(cx, at + Vec2::new(HEALTH_WIDTH + 34.0, 0.0));
+            // The crystal both bars grow from.
+            let gem = Vec2::new(left - 20.0, bottom - 14.0);
+            cx.canvas.add(
+                Shape::diamond(gem, Vec2::new(9.0, 16.0))
+                    .gradient(AETHER_PALE, AETHER, Vec2::Y)
+                    .border(1.4, PEARL),
+            );
+            cx.canvas.pop(saved);
+        }
+        if aether_shown > 0.01 {
+            let saved = cx
+                .canvas
+                .push(Vec2::new(lerp(-46.0, 0.0, aether_shown), 0.0), aether_shown);
+            let at = Vec2::new(left, bottom - 6.0);
+            bar(
+                cx,
+                at,
+                AETHER_WIDTH,
+                4.5,
+                aether,
+                spent,
+                (AETHER, AETHER_PALE),
+            );
+            cx.canvas.pop(saved);
+        }
+        self.draw_oxygen(cx);
+    }
+
+    fn draw_vials(&self, cx: &mut HudCx<'_>, at: Vec2) {
+        let count = cx.model.vials;
+        let drawn = count.min(5);
+        for i in 0..drawn {
+            let pop = if i + 1 == drawn { self.vial_flash } else { 0.0 };
+            let center = at + Vec2::new(19.0 * f32::from(i), 0.0);
+            let half = Vec2::new(5.5, 9.5) * (1.0 + 0.5 * pop);
+            cx.canvas.add(
+                Shape::diamond(center, half)
+                    .gradient(AETHER_PALE.mix(PEARL, pop), AETHER.fade(0.55), Vec2::Y)
+                    .border(1.2, PEARL.fade(0.9)),
+            );
+        }
+        if count > 5 {
+            let label = format!("+{}", count - 5);
+            let place = at + Vec2::new(19.0 * 5.0, 0.0);
+            cx.canvas.text(
+                &label,
+                SMALL,
+                place,
+                Align::Left,
+                Ink::from(PEARL).halo(0.8),
+            );
+        }
+    }
+
+    /// Thin ring beside Silver; warmer and restless as the air runs out.
+    fn draw_oxygen(&mut self, cx: &mut HudCx<'_>) {
+        let target = f32::from(u8::from(cx.model.oxygen.is_some()));
+        let shown = self.oxygen.step(target, Feel::ENTER, cx.dt).clamp(0.0, 1.0);
+        if let Some(oxygen) = cx.model.oxygen {
+            self.last_oxygen = oxygen.clamp(0.0, 1.0);
+        }
+        if shown < 0.01 {
+            return;
+        }
+        let left = self.last_oxygen;
+        let danger = smooth(0.4, 0.15, left);
+        let shake = (cx.time * 9.0).sin() * 0.5 + 0.5;
+        let anchor = cx
+            .view
+            .project(cx.model.player_anchor + glam::Vec3::Y * 0.5);
+        let (at, _) = cx.view.clamp(anchor, Vec2::splat(140.0));
+        // Prompts live on her right, so the ring takes the left.
+        let at = at + Vec2::new(-118.0, -36.0);
+        let radius = 25.0 * lerp(0.6, 1.0, shown) * (1.0 + 0.07 * danger * shake);
+        let color = AETHER_PALE.mix(CORAL, danger);
+        let saved = cx.canvas.push(Vec2::ZERO, shown);
+        cx.canvas
+            .add(Shape::circle(at, radius).soft(9.0).fill(INK.fade(0.4)));
+        cx.canvas
+            .add(Shape::ring(at, radius, 3.4).fill(PEARL.fade(0.2)));
+        let sweep = std::f32::consts::TAU * left;
+        cx.canvas
+            .add(Shape::arc(at, radius, 3.4, 0.0, sweep).fill(color));
+        // Bubbles: two circles say "air" in every language.
+        cx.canvas
+            .add(Shape::circle(at + Vec2::new(-2.5, 2.5), 6.0).border(1.6, color));
+        cx.canvas
+            .add(Shape::circle(at + Vec2::new(6.0, -5.5), 3.0).border(1.4, color));
+        cx.canvas.pop(saved);
+    }
+}
+
+type Fill = (crate::draw::Color, crate::draw::Color);
+
+/// Slim bar with a slanted end. `at` is the middle of its left edge.
+fn bar(cx: &mut HudCx<'_>, at: Vec2, width: f32, height: f32, fill: f32, trail: f32, colors: Fill) {
+    let rect = Rect::new(at.x, at.y - height * 0.5, width, height);
+    let shape = |r: Rect| Shape::cut(r, height * 0.95, [0.0, 0.0, 1.0, 0.0]);
+    cx.canvas
+        .add(shape(rect.grow(1.0)).soft(6.0).fill(BLACK.fade(0.42)));
+    cx.canvas.add(
+        shape(rect)
+            .fill(INK.fade(0.6))
+            .border(1.0, SILVER.fade(0.4)),
+    );
+    if trail > fill + 0.004 {
+        let part = Rect::new(rect.min.x, rect.min.y, width * trail, height);
+        cx.canvas.add(shape(part).fill(CORAL.fade(0.9)));
+    }
+    if fill > 0.004 {
+        let part = Rect::new(rect.min.x, rect.min.y, width * fill, height);
+        cx.canvas
+            .add(shape(part).gradient(colors.0, colors.1, Vec2::X));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn run(meter: &mut Meter, value: f32, wanted: bool, seconds: f32) -> f32 {
+        let mut shown = 0.0;
+        for _ in 0..(seconds * 60.0) as i32 {
+            shown = meter.step(value, wanted, 1.0 / 60.0).0;
+        }
+        shown
+    }
+
+    #[test]
+    fn meters_stay_hidden_until_something_happens() {
+        let mut meter = Meter::default();
+        assert!(
+            run(&mut meter, 0.7, false, 1.0) < 0.01,
+            "the first value is not news"
+        );
+        assert!(
+            run(&mut meter, 0.6, false, 0.6) > 0.8,
+            "a change shows the bar"
+        );
+        assert!(
+            run(&mut meter, 0.6, false, 8.0) < 0.03,
+            "and it leaves again"
+        );
+        assert!(run(&mut meter, 0.6, true, 1.0) > 0.9, "combat keeps it");
+    }
+
+    #[test]
+    fn trail_lags_behind_losses_and_never_shows_gains() {
+        let mut meter = Meter::default();
+        run(&mut meter, 1.0, true, 0.5);
+        let (_, fill, trail) = (0..20)
+            .map(|_| meter.step(0.5, true, 1.0 / 60.0))
+            .last()
+            .unwrap();
+        assert!(trail > fill + 0.2);
+        run(&mut meter, 0.5, true, 2.0);
+        let (_, fill, trail) = meter.step(0.9, true, 1.0 / 60.0);
+        assert!(trail - fill < 0.01);
+    }
+}

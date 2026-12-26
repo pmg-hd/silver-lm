@@ -1,0 +1,262 @@
+// Who says what, and when. Text lives in assets/locales/<lang>/story.json.
+//
+// on        moment of the story (slm-game, `story::script::Cue`)
+// priority  Bark: now or never. Comment (default): waits a little for its turn. Story: waits as
+//           long as it takes and goes before everything else.
+// once      true by default
+// every     seconds before the same cue may speak again (0 by default)
+// pick      All (default) says every line in order, One chooses a line each time
+// delay     seconds after the cue, or after the previous line has ended
+// duration  seconds on screen; a test checks that all three languages can be read in that time
+[
+
+    // --- Sanctum and causeway ----------------------------------------------------------------
+    (on: Wake, priority: Story, lines: [
+        (key: "line.wake", speaker: Silver, delay: 2.4, duration: 3.5),
+    ]),
+    (on: Sanctum, lines: [
+        (key: "line.sanctum.watch", speaker: Silver, delay: 0.6, duration: 3.7),
+        (key: "line.sanctum.sisters", speaker: Silver, delay: 0.9, duration: 3.3),
+    ]),
+    (on: Vista, priority: Story, lines: [
+        (key: "line.vista", speaker: Silver, delay: 1.8, duration: 3.7),
+    ]),
+    (on: Flicker, priority: Story, lines: [
+        (key: "line.flicker", speaker: Silver, delay: 0.9, duration: 4.1),
+    ]),
+    (on: Chasm, lines: [
+        (key: "line.chasm", speaker: Silver, delay: 0.5, duration: 4.1),
+    ]),
+
+    // --- Garden ------------------------------------------------------------------------------
+    (on: Garden, lines: [
+        (key: "line.garden", speaker: Silver, delay: 0.3, duration: 4.4),
+    ]),
+    (on: ShrineEcho, priority: Story, lines: [
+        (key: "line.shrine.blade", speaker: Echo, delay: 0.3, duration: 3.4),
+        (key: "line.shrine.cross", speaker: Echo, delay: 0.5, duration: 3.7),
+        (key: "line.shrine.denial", speaker: Silver, delay: 0.4, duration: 2.1),
+    ]),
+    (on: SwordTaken, priority: Story, lines: [
+        (key: "line.sword", speaker: Silver, delay: 0.5, duration: 2.4),
+    ]),
+    (on: GuardianWakes, priority: Story, lines: [
+        (key: "line.guardian.friend", speaker: Silver, delay: 0.7, duration: 2.7),
+        (key: "line.guardian.stranger", speaker: Silver, delay: 0.8, duration: 2.9),
+    ]),
+    (on: GuardianFalls, priority: Story, lines: [
+        (key: "line.guardian.rest", speaker: Silver, delay: 1.0, duration: 2.7),
+    ]),
+    (on: DronesArrive, priority: Story, lines: [
+        (key: "line.drones", speaker: Silver, delay: 0.8, duration: 2.9),
+    ]),
+    (on: DronesFall, lines: [
+        (key: "line.drones.manners", speaker: Silver, delay: 0.9, duration: 3.3),
+    ]),
+    (on: CampSeen, lines: [
+        (key: "line.camp", speaker: Silver, delay: 0.4, duration: 3.3),
+    ]),
+    (on: CampSilent, lines: [
+        (key: "line.camp.silent", speaker: Silver, delay: 1.0, duration: 3.8),
+    ]),
+    (on: CampClear, lines: [
+        (key: "line.camp.clear", speaker: Silver, delay: 1.0, duration: 2.9),
+    ]),
+
+    // --- Lake: the relic is optional and so is everything it tells ---------------------------
+    (on: Soaked, lines: [
+        (key: "line.soaked", speaker: Silver, delay: 0.8, duration: 2.6),
+    ]),
+    (on: Relic, priority: Story, lines: [
+        (key: "line.relic.inside", speaker: Echo, delay: 0.6, duration: 4.2),
+        (key: "line.relic.nap", speaker: Echo, delay: 0.6, duration: 4.9),
+    ]),
+    (on: RelicAnswer, priority: Story, lines: [
+        (key: "line.relic.answer", speaker: Silver, delay: 0.6, duration: 1.8),
+    ]),
+
+    // --- Temple ------------------------------------------------------------------------------
+    (on: GateSeen, lines: [
+        (key: "line.gate", speaker: Silver, delay: 0.5, duration: 3.4),
+    ]),
+    (on: GateOpens, lines: [
+        (key: "line.gate.works", speaker: Silver, delay: 1.4, duration: 3.3),
+    ]),
+    (on: Hall, lines: [
+        (key: "line.hall", speaker: Silver, delay: 0.8, duration: 3.4),
+    ]),
+    (on: WardenWakes, priority: Story, lines: [
+        (key: "line.warden", speaker: Silver, delay: 1.2, duration: 4.2),
+    ]),
+    (on: WardenShieldTorn, priority: Story, lines: [
+        (key: "line.warden.shield", speaker: Silver, delay: 0.8, duration: 3.5),
+    ]),
+    (on: WardenDesperate, priority: Story, lines: [
+        (key: "line.warden.serious", speaker: Silver, delay: 0.8, duration: 3.3),
+    ]),
+    (on: WardenFalls, priority: Story, lines: [
+        (key: "line.warden.dismissed", speaker: Silver, delay: 1.2, duration: 3.4),
+    ]),
+
+    // --- Soren Halberg. The player keeps control during the whole conversation ---------------
+    (on: Soren, priority: Story, lines: [
+        (key: "line.soren.thanks", speaker: Soren, delay: 0.6, duration: 5.8),
+        (key: "line.soren.balcony", speaker: Silver, delay: 0.3, duration: 2.9),
+        (key: "line.soren.name", speaker: Soren, delay: 0.5, duration: 5.7),
+        (key: "line.soren.failing", speaker: Soren, delay: 0.4, duration: 5.0),
+        (key: "line.soren.where", speaker: Soren, delay: 0.5, duration: 3.0),
+        (key: "line.soren.people", speaker: Silver, delay: 0.3, duration: 2.8),
+        (key: "line.soren.number", speaker: Soren, delay: 0.7, duration: 3.5),
+        (key: "line.soren.done", speaker: Soren, delay: 0.6, duration: 5.3),
+    ]),
+    (on: SorenStruck, pick: One, lines: [
+        (key: "line.soren.struck.strength", speaker: Soren, delay: 0.1, duration: 3.6),
+        (key: "line.soren.struck.please", speaker: Soren, delay: 0.1, duration: 3.3),
+    ]),
+    (on: Charges, priority: Story, lines: [
+        (key: "line.charges", speaker: Soren, delay: 0.3, duration: 2.9),
+    ]),
+    (on: Collapse, priority: Story, lines: [
+        (key: "line.collapse", speaker: Silver, delay: 0.6, duration: 2.9),
+    ]),
+    (on: BridgeSwing, lines: [
+        (key: "line.bridge.down", speaker: Silver, duration: 2.7),
+    ]),
+    (on: Tower, lines: [
+        (key: "line.tower", speaker: Silver, delay: 0.2, duration: 2.7),
+    ]),
+    (on: Finale, priority: Story, lines: [
+        (key: "line.finale.lights", speaker: Silver, delay: 1.6, duration: 3.1),
+        (key: "line.finale.watch", speaker: Echo, delay: 0.8, duration: 3.3),
+        (key: "line.finale.mine", speaker: Silver, delay: 0.8, duration: 2.0),
+    ]),
+
+    // --- Barks -------------------------------------------------------------------------------
+    (on: TrooperSuspicious, priority: Bark, once: false, pick: One, every: 8.0, lines: [
+        (key: "line.trooper.what", speaker: Trooper, duration: 1.6),
+        (key: "line.trooper.grass", speaker: Trooper, duration: 2.6),
+        (key: "line.trooper.bird", speaker: Trooper, duration: 2.4),
+    ]),
+    (on: TrooperAlert, priority: Bark, once: false, pick: One, every: 6.0, lines: [
+        (key: "line.trooper.contact", speaker: Trooper, duration: 2.4),
+        (key: "line.trooper.real", speaker: Trooper, duration: 2.8),
+        (key: "line.trooper.fire", speaker: Trooper, duration: 1.6),
+    ]),
+    (on: TrooperLost, priority: Bark, once: false, pick: One, every: 8.0, lines: [
+        (key: "line.trooper.where", speaker: Trooper, delay: 0.3, duration: 1.8),
+        (key: "line.trooper.search", speaker: Trooper, delay: 0.3, duration: 2.6),
+    ]),
+    (on: TrooperDown, priority: Bark, once: false, pick: One, every: 8.0, lines: [
+        (key: "line.trooper.down", speaker: Trooper, delay: 0.4, duration: 1.7),
+        (key: "line.trooper.silence", speaker: Trooper, delay: 0.4, duration: 1.9),
+    ]),
+    (on: PerfectParry, priority: Bark, once: false, pick: One, every: 25.0, lines: [
+        (key: "line.parry.there", speaker: Silver, delay: 0.1, duration: 1.5),
+        (key: "line.parry.remember", speaker: Silver, delay: 0.1, duration: 2.2),
+    ]),
+    (on: PerfectDodge, priority: Bark, once: false, pick: One, every: 30.0, lines: [
+        (key: "line.dodge.slow", speaker: Silver, delay: 0.2, duration: 1.7),
+        (key: "line.dodge.close", speaker: Silver, delay: 0.2, duration: 2.2),
+    ]),
+    (on: Hurt, priority: Bark, once: false, pick: One, every: 45.0, lines: [
+        (key: "line.hurt.morning", speaker: Silver, delay: 0.2, duration: 3.5),
+        (key: "line.hurt.fine", speaker: Silver, delay: 0.2, duration: 2.7),
+    ]),
+    (on: Fall, priority: Bark, once: false, pick: One, every: 25.0, lines: [
+        (key: "line.fall.nobody", speaker: Silver, delay: 0.3, duration: 2.5),
+        (key: "line.fall.better", speaker: Silver, delay: 0.3, duration: 2.6),
+        (key: "line.fall.stiff", speaker: Silver, delay: 0.3, duration: 2.9),
+    ]),
+    (on: BridgeFall, priority: Bark, once: false, pick: One, every: 12.0, lines: [
+        (key: "line.bridge.again", speaker: Silver, delay: 0.1, duration: 1.5),
+        (key: "line.bridge.count", speaker: Silver, delay: 0.1, duration: 2.2),
+    ]),
+
+    // --- Echoes: fragments of what they said when they were here -----------------------------
+    (on: Echo(Move), lines: [
+        (key: "line.echo.move", speaker: Echo, delay: 0.2, duration: 3.1),
+    ]),
+    (on: Echo(Vault), lines: [
+        (key: "line.echo.vault", speaker: Echo, delay: 0.2, duration: 2.7),
+    ]),
+    (on: Echo(Jump), lines: [
+        (key: "line.echo.jump", speaker: Echo, delay: 0.2, duration: 2.7),
+    ]),
+    (on: Echo(Slide), lines: [
+        (key: "line.echo.slide", speaker: Echo, delay: 0.2, duration: 2.7),
+    ]),
+    (on: Echo(WallRun), lines: [
+        (key: "line.echo.wall_run", speaker: Echo, delay: 0.2, duration: 3.3),
+    ]),
+    (on: Echo(Climb), lines: [
+        (key: "line.echo.climb", speaker: Echo, delay: 0.2, duration: 3.7),
+    ]),
+    (on: Echo(Swing), lines: [
+        (key: "line.echo.swing", speaker: Echo, delay: 0.2, duration: 3.4),
+    ]),
+    (on: Echo(Pull), lines: [
+        (key: "line.echo.pull", speaker: Echo, delay: 0.2, duration: 3.3),
+    ]),
+    (on: Echo(Stealth), lines: [
+        (key: "line.echo.stealth", speaker: Echo, delay: 0.2, duration: 3.7),
+    ]),
+    (on: Echo(Parry), lines: [
+        (key: "line.echo.parry", speaker: Echo, delay: 0.2, duration: 3.2),
+    ]),
+    (on: FirstEcho, lines: [
+        (key: "line.echo.known", speaker: Silver, delay: 0.7, duration: 2.6),
+    ]),
+    (on: SecondEcho, lines: [
+        (key: "line.echo.boast", speaker: Silver, delay: 0.7, duration: 3.0),
+    ]),
+
+    // --- Thinking aloud, only after a long hesitation ----------------------------------------
+    (on: Stuck(Move), lines: [
+        (key: "line.think.move", speaker: Silver, delay: 0.2, duration: 2.3),
+    ]),
+    (on: Stuck(Vault), lines: [
+        (key: "line.think.vault", speaker: Silver, delay: 0.2, duration: 3.3),
+    ]),
+    (on: Stuck(Jump), lines: [
+        (key: "line.think.jump", speaker: Silver, delay: 0.2, duration: 2.8),
+    ]),
+    (on: Stuck(Slide), lines: [
+        (key: "line.think.slide", speaker: Silver, delay: 0.2, duration: 3.9),
+    ]),
+    (on: Stuck(WallRun), lines: [
+        (key: "line.think.wall_run", speaker: Silver, delay: 0.2, duration: 3.3),
+    ]),
+    (on: Stuck(Climb), lines: [
+        (key: "line.think.climb", speaker: Silver, delay: 0.2, duration: 2.8),
+    ]),
+    (on: Stuck(Swing), lines: [
+        (key: "line.think.swing", speaker: Silver, delay: 0.2, duration: 4.4),
+    ]),
+    (on: Stuck(TakeWeapons), lines: [
+        (key: "line.think.take_weapons", speaker: Silver, delay: 0.2, duration: 2.9),
+    ]),
+    (on: Stuck(Parry), lines: [
+        (key: "line.think.parry", speaker: Silver, delay: 0.2, duration: 4.0),
+    ]),
+    (on: Stuck(Pistols), lines: [
+        (key: "line.think.pistols", speaker: Silver, delay: 0.2, duration: 3.3),
+    ]),
+    (on: Stuck(Stealth), lines: [
+        (key: "line.think.stealth", speaker: Silver, delay: 0.2, duration: 3.4),
+    ]),
+    (on: Stuck(Pull), lines: [
+        (key: "line.think.pull", speaker: Silver, delay: 0.2, duration: 3.2),
+    ]),
+    (on: Stuck(Heal), lines: [
+        (key: "line.think.heal", speaker: Silver, delay: 0.2, duration: 3.9),
+    ]),
+    (on: Stuck(Zip), lines: [
+        (key: "line.think.zip", speaker: Silver, delay: 0.2, duration: 2.5),
+    ]),
+    (on: StuckOnShield, lines: [
+        (key: "line.think.shield", speaker: Silver, delay: 0.2, duration: 3.7),
+    ]),
+    (on: Stuck(Dive), lines: [
+        (key: "line.think.dive", speaker: Silver, delay: 0.2, duration: 2.7),
+    ]),
+]

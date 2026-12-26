@@ -1,0 +1,137 @@
+{
+  "sections": [
+    {
+      "title": "credits.section.created",
+      "entries": [
+        {
+          "name": "Pablo Medina",
+          "role": "credits.role.author"
+        }
+      ]
+    },
+    {
+      "title": "credits.section.engine",
+      "entries": [
+        {
+          "name": "SDL3",
+          "by": "Sam Lantinga and contributors",
+          "licence": "zlib"
+        },
+        {
+          "name": "sdl3-rs",
+          "by": "Tony Aldridge, Cobrand and contributors",
+          "licence": "MIT"
+        },
+        {
+          "name": "sdl3-sys",
+          "by": "Maia S Ravn",
+          "licence": "zlib"
+        },
+        {
+          "name": "wgpu, naga",
+          "by": "gfx-rs developers",
+          "licence": "MIT / Apache-2.0"
+        },
+        {
+          "name": "rapier3d, nalgebra",
+          "by": "Sébastien Crozet, Dimforge",
+          "licence": "Apache-2.0"
+        },
+        {
+          "name": "tono",
+          "by": "marmikshah",
+          "licence": "MIT"
+        },
+        {
+          "name": "glam",
+          "by": "Cameron Hart",
+          "licence": "MIT / Apache-2.0"
+        },
+        {
+          "name": "hecs",
+          "by": "Benjamin Saunders",
+          "licence": "MIT / Apache-2.0"
+        },
+        {
+          "name": "gltf-rs",
+          "by": "David Harvey-Macaulay",
+          "licence": "MIT / Apache-2.0"
+        },
+        {
+          "name": "fdsm",
+          "by": "+merlan #flirora",
+          "licence": "MIT"
+        },
+        {
+          "name": "ttf-parser",
+          "by": "Yevhenii Reizner and contributors",
+          "licence": "MIT / Apache-2.0"
+        },
+        {
+          "name": "rayon",
+          "by": "Rayon contributors",
+          "licence": "MIT / Apache-2.0"
+        },
+        {
+          "name": "serde, serde_json",
+          "by": "Erick Tryzelaar, David Tolnay",
+          "licence": "MIT / Apache-2.0"
+        },
+        {
+          "name": "ron",
+          "by": "RON developers",
+          "licence": "MIT / Apache-2.0"
+        },
+        {
+          "name": "image",
+          "by": "image-rs developers",
+          "licence": "MIT / Apache-2.0"
+        },
+        {
+          "name": "Rust",
+          "by": "The Rust Project",
+          "licence": "MIT / Apache-2.0"
+        }
+      ]
+    },
+    {
+      "title": "credits.section.assets",
+      "entries": [
+        {
+          "name": "Universal Animation Library 1 & 2",
+          "by": "Quaternius",
+          "licence": "CC0 1.0"
+        },
+        {
+          "name": "MakeHuman base mesh",
+          "by": "MakeHuman Team, Data Collection AB, Joel Palmius, Jonas Hauquier",
+          "licence": "CC0 1.0"
+        }
+      ]
+    },
+    {
+      "title": "credits.section.fonts",
+      "entries": [
+        {
+          "name": "Cinzel",
+          "by": "The Cinzel Project Authors",
+          "licence": "SIL OFL 1.1"
+        },
+        {
+          "name": "Figtree",
+          "by": "The Figtree Project Authors",
+          "licence": "SIL OFL 1.1"
+        },
+        {
+          "name": "Noto Sans CJK, Noto Serif CJK",
+          "by": "Adobe, Google LLC",
+          "licence": "SIL OFL 1.1"
+        }
+      ]
+    }
+  ],
+  "closing": [
+    "credits.closing.thanks",
+    "credits.closing.licence"
+  ]
+}

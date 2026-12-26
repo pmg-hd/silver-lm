@@ -1,0 +1,206 @@
+//! Simulation of the prologue: player, combat, enemies, camera, tutorial director and story.
+//!
+//! No GPU, window or audio device is needed, so the whole level can be played by a bot in tests.
+//!
+//! [`Game`] is what the application sees. It feeds [`sim::Sim`], which advances in fixed steps of
+//! [`STEP`], and interpolates the last two [`view::Snapshot`]s for any frame rate. Only the look
+//! direction of the camera skips that pipeline: it is applied on the very frame it arrives.
+
+pub mod bot;
+pub mod camera;
+pub mod combat;
+pub mod director;
+pub mod enemies;
+pub mod grapple;
+pub mod hud;
+pub mod input;
+pub mod level;
+pub mod motor;
+pub mod physics;
+pub mod player;
+pub mod rescue;
+pub mod sim;
+pub mod story;
+pub mod view;
+
+use glam::Vec3;
+use slm_core::input::InputFrame;
+use slm_core::settings::{ControlSettings, GameplaySettings};
+use slm_core::view::GameView;
+use slm_level::{CheckpointId, DynamicId};
+
+use crate::physics::group;
+use crate::sim::Sim;
+use crate::view::Snapshot;
+
+/// Fixed simulation step. [`Game::update`] accumulates real time and interpolates the view.
+pub const STEP: f32 = 1.0 / 120.0;
+/// Longest frame that is simulated in full; beyond it the game slows down instead of spiralling.
+const LONGEST_FRAME: f32 = 0.1;
+
+/// Switches for the headless runner and tests.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DebugFlags {
+    /// Lungs never empty and health never drops.
+    pub immortal: bool,
+}
+
+pub struct Game {
+    sim: Sim,
+    prev: Snapshot,
+    now: Snapshot,
+    view: GameView,
+    accumulator: f32,
+}
+
+impl Game {
+    /// Builds the level with Silver asleep in the pod and the title camera running.
+    pub fn new(gameplay: GameplaySettings, controls: ControlSettings) -> Self {
+        let mut sim = Sim::new(gameplay, controls);
+        // Two steps give the interpolation something to work with on the first frame.
+        sim.step();
+        let prev = Snapshot::capture(&sim);
+        sim.step();
+        let now = Snapshot::capture(&sim);
+        let mut game = Self {
+            sim,
+            prev,
+            now,
+            view: GameView::default(),
+            accumulator: 0.0,
+        };
+        game.refresh_view();
+        game
+    }
+
+    /// Makes the current view match a simulation that was changed from outside a step.
+    fn resync(&mut self) {
+        self.now = Snapshot::capture(&self.sim);
+        self.prev = self.now.clone();
+        self.refresh_view();
+    }
+
+    /// Leaves the title camera and wakes Silver up without a cut.
+    pub fn begin(&mut self) {
+        self.sim.begin();
+    }
+
+    /// Advances by `real_dt` seconds (any frame rate) and returns the interpolated view.
+    /// `view.events` holds every event since the previous call.
+    pub fn update(&mut self, input: &InputFrame, real_dt: f32) -> &GameView {
+        self.sim.controls.frame(input);
+        self.sim.camera.look(input.look.x, input.look.y);
+        self.sim.director.looked(input.look);
+        self.accumulator += self.sim.combat.tempo.spend(real_dt.clamp(0.0, LONGEST_FRAME));
+        while self.accumulator >= STEP {
+            self.accumulator -= STEP;
+            self.sim.step();
+            // Only the last two steps are ever drawn.
+            if self.accumulator < 2.0 * STEP {
+                std::mem::swap(&mut self.prev, &mut self.now);
+                self.now = Snapshot::capture(&self.sim);
+            }
+        }
+        self.refresh_view();
+        self.view.events.clear();
+        self.view.events.append(&mut self.sim.events);
+        &self.view
+    }
+
+    fn refresh_view(&mut self) {
+        let alpha = self.accumulator / STEP;
+        view::interpolate(&self.prev, &self.now, alpha, &mut self.view);
+        let mut camera = self.sim.camera.view(&self.sim.physics, alpha);
+        if self.sim.finale.is_some() {
+            // The last vista is a landscape: sharp from the balustrade to the horizon.
+            camera.focus = None;
+        }
+        self.view.camera = camera;
+        self.view.audio.listener_pos = camera.position;
+        self.view.audio.listener_right = camera.rotation * Vec3::X;
+        // Dissolves Silver when the camera is squeezed against her.
+        if let Some(silver) = self.view.actors.first_mut() {
+            let chest = silver.position + Vec3::Y * 1.2;
+            let near = camera.position.distance(chest);
+            silver.fx.near_fade = slm_core::math::smoothstep(0.35, 0.85, near);
+        }
+    }
+
+    pub fn view(&self) -> &GameView {
+        &self.view
+    }
+
+    pub fn set_settings(&mut self, gameplay: GameplaySettings, controls: ControlSettings) {
+        self.sim.gameplay = gameplay;
+        self.sim.controls.settings = controls;
+        self.sim.camera.set_shake_scale(gameplay.camera_shake);
+    }
+
+    /// Reloads the last checkpoint (pause menu).
+    pub fn restart_checkpoint(&mut self) {
+        self.sim.restart_checkpoint();
+        self.resync();
+    }
+
+    /// Ground under `point`: `(height, normal)`. Used by foot placement.
+    pub fn ground_probe(&self, point: Vec3) -> Option<(f32, Vec3)> {
+        let from = point + Vec3::Y * 0.6;
+        let hit = self
+            .sim
+            .physics
+            .ray(from, Vec3::NEG_Y, 1.4, group::OPAQUE)?;
+        (hit.distance > 0.0 && hit.normal.y > 0.4).then_some((hit.point.y, hit.normal))
+    }
+
+    /// True once the final card has finished.
+    pub fn finished(&self) -> bool {
+        self.sim.finished()
+    }
+
+    /// Read access to the simulation, for the bot, tests and tools.
+    pub fn sim(&self) -> &Sim {
+        &self.sim
+    }
+
+    // --- Debugging ----------------------------------------------------------------------------
+
+    /// Skips the title and drops Silver at a checkpoint, with the level as the story leaves it.
+    /// Checkpoints on the bridge start the escape.
+    pub fn debug_teleport(&mut self, id: CheckpointId) {
+        self.sim.teleport(id);
+        self.resync();
+    }
+
+    /// Puts Silver anywhere. The caller is responsible for the place making sense.
+    pub fn debug_place(&mut self, feet: Vec3, yaw: f32) {
+        self.sim.place(feet, yaw);
+        self.resync();
+    }
+
+    pub fn debug_flags(&mut self) -> &mut DebugFlags {
+        &mut self.sim.debug
+    }
+
+    /// The level as if this fight had already been won.
+    pub fn debug_win(&mut self, encounter: enemies::Encounter) {
+        self.sim.enemies.skip(encounter, &mut self.sim.physics);
+    }
+
+    /// Blows the supports of the bridge.
+    pub fn debug_start_escape(&mut self) {
+        self.sim.level.start_escape(&mut self.sim.events);
+    }
+
+    /// Empties the level of enemies, to try the traversal in peace.
+    pub fn debug_clear_enemies(&mut self) {
+        for encounter in enemies::Encounter::ALL {
+            self.sim.enemies.remove(encounter, &mut self.sim.physics);
+        }
+        self.resync();
+    }
+
+    /// Raises or lowers an aether barrier.
+    pub fn debug_barrier(&mut self, id: DynamicId, up: bool) {
+        self.sim.level.set_barrier(id, up, &mut self.sim.events);
+    }
+}

@@ -1,0 +1,25 @@
+[package]
+name = "slm-render"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+bytemuck.workspace = true
+glam.workspace = true
+image.workspace = true
+log.workspace = true
+pollster.workspace = true
+rayon.workspace = true
+slm-core.workspace = true
+wgpu.workspace = true
+
+[dev-dependencies]
+env_logger.workspace = true
+naga = { version = "31", features = ["wgsl-in"] }
+slm-anim.workspace = true
+slm-level.workspace = true
+slm-world.workspace = true

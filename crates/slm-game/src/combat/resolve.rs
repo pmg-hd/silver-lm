@@ -1,0 +1,376 @@
+//! Contact: blades, beams and bullets meeting bodies.
+
+use glam::Vec3;
+use slm_core::events::{GameEvent, SurfaceKind};
+use slm_core::math::{flat, yaw_of};
+use slm_core::view::{ActorId, ActorKind};
+
+use super::shield::TornShield;
+use super::shots::{Bullet, End};
+use super::tuning as t;
+use super::{PlayerActs, Strike, StrikeKind};
+use crate::enemies::{Blow, Effect, Enemy, Lift, Source, Wound};
+use crate::grapple::HookAction;
+use crate::player::{Answer, Incoming};
+use crate::sim::Sim;
+
+/// Extra reach around a dodging Silver in which a bullet counts as a near miss.
+const NEAR_MISS: f32 = 0.55;
+
+fn surface(kind: ActorKind) -> SurfaceKind {
+    match kind {
+        ActorKind::Guardian | ActorKind::Warden => SurfaceKind::Stone,
+        _ => SurfaceKind::Metal,
+    }
+}
+
+// --- Silver against enemies ---------------------------------------------------------------------
+
+/// The cut of this step, if the blade is dangerous right now.
+pub fn strike(sim: &mut Sim) {
+    let Some(strike) = sim.player.strike.take() else {
+        return;
+    };
+    if sim.combat.struck.0 != strike.serial {
+        sim.combat.struck = (strike.serial, Vec::new());
+    }
+    let already = &sim.combat.struck.1;
+    let touched: Vec<ActorId> = sim
+        .enemies
+        .iter()
+        .filter(|e| !already.contains(&e.id) && touches(&strike, e))
+        .map(|e| e.id)
+        .collect();
+    for id in touched {
+        sim.combat.struck.1.push(id);
+        cut(sim, &strike, id);
+    }
+}
+
+fn touches(strike: &Strike, enemy: &Enemy) -> bool {
+    if let StrikeKind::Takedown(id) = strike.kind {
+        return enemy.id == id;
+    }
+    let body = enemy.hull();
+    let to = flat(enemy.pos - strike.feet);
+    let gap = to.length() - body.radius;
+    let below = strike.feet.y - (body.feet.y + body.height);
+    let above = body.feet.y - (strike.feet.y + 2.3);
+    let ahead = gap < 0.35 || to.angle_between(strike.dir) < strike.cut.half_arc;
+    gap < strike.cut.reach && ahead && below < 0.35 && above < 0.35
+}
+
+fn cut(sim: &mut Sim, strike: &Strike, id: ActorId) {
+    let Some(enemy) = sim.enemies.get_mut(id) else {
+        return;
+    };
+    let (source, lift) = match strike.kind {
+        StrikeKind::Launcher => (Source::Launcher, Lift::Up(t::LAUNCH_SPEED)),
+        StrikeKind::Air(2) => (Source::Blade, Lift::Slam),
+        StrikeKind::Air(_) | StrikeKind::Light(_) => {
+            (Source::Blade, Lift::Hold(t::JUGGLE_CUT_LIFT))
+        }
+        StrikeKind::Plunge => (Source::Plunge, Lift::Up(t::LAUNCH_SPEED * 0.5)),
+        StrikeKind::Takedown(_) => (Source::Takedown, Lift::None),
+    };
+    let away = flat(enemy.pos - strike.feet).normalize_or(strike.dir);
+    let chest = enemy.center();
+    let point = chest - away * enemy.stance().radius * 0.8;
+    let unaware = enemy.unaware();
+    let wound = Wound {
+        source,
+        damage: strike.cut.damage * strike.bonus,
+        stagger: strike.cut.stagger * strike.bonus,
+        dir: away,
+        push: strike.cut.push,
+        lift,
+        point,
+    };
+    let kind = enemy.kind;
+    let effect = enemy.take(&wound, &mut sim.events);
+    let flying = enemy.is_juggled();
+    if effect == Effect::None {
+        return;
+    }
+    let heavy = strike.cut.hitstop >= 0.08;
+    let blocked = effect == Effect::Blocked;
+    sim.events.push(GameEvent::SwordHit {
+        pos: point,
+        dir: strike.dir,
+        surface: if blocked {
+            SurfaceKind::Metal
+        } else {
+            surface(kind)
+        },
+        heavy: heavy && !blocked,
+    });
+    let last_blow = matches!(effect, Effect::Killed | Effect::Broken);
+    let weight = if last_blow { 1.5 } else { 1.0 };
+    sim.combat.tempo.hit(strike.cut.hitstop * weight);
+    sim.camera
+        .shake(if heavy || last_blow { 0.34 } else { 0.16 });
+    if blocked {
+        sim.player.bounce();
+        return;
+    }
+    let mut acts = PlayerActs::HIT;
+    if effect == Effect::Killed {
+        acts |= PlayerActs::KILL;
+    }
+    match strike.kind {
+        StrikeKind::Launcher if flying => {
+            acts |= PlayerActs::LAUNCH_OK;
+            sim.player.launched();
+        }
+        StrikeKind::Air(_) => acts |= PlayerActs::AIR_COMBO,
+        StrikeKind::Takedown(_) => {
+            acts |= PlayerActs::TAKEDOWN;
+            if unaware {
+                acts |= PlayerActs::STEALTH_KILL;
+            }
+            sim.events.push(GameEvent::Takedown { pos: point });
+            finish_takedown(sim, id, effect);
+        }
+        _ => {}
+    }
+    sim.combat.acts |= acts;
+}
+
+/// Whoever survives a takedown is thrown to the floor.
+fn finish_takedown(sim: &mut Sim, id: ActorId, effect: Effect) {
+    if effect != Effect::Killed
+        && let Some(enemy) = sim.enemies.get_mut(id)
+    {
+        enemy.release();
+    }
+}
+
+/// What the energy beam and a takedown in progress do to enemies.
+pub fn beam(sim: &mut Sim) {
+    if let Some((id, facing)) = sim.player.grabbed.take()
+        && let Some(enemy) = sim.enemies.get_mut(id)
+    {
+        enemy.seize(facing);
+    }
+    for result in std::mem::take(&mut sim.player.grapple.results) {
+        let feet = sim.player.pos;
+        let toward = sim.player.facing();
+        let Some(enemy) = sim.enemies.get_mut(result.foe) else {
+            continue;
+        };
+        if result.action == HookAction::ZipTo {
+            sim.combat.acts |= PlayerActs::GRAPPLE_FOE;
+            continue;
+        }
+        if enemy.shield && enemy.kind == ActorKind::Warden {
+            let Some(at) = enemy.pull_shield(&mut sim.events) else {
+                sim.combat.acts |= PlayerActs::GRAPPLE_FOE;
+                sim.combat.tempo.hit(0.06);
+                sim.camera.shake(0.3);
+                continue;
+            };
+            sim.combat.acts |= PlayerActs::SHIELD_TEAR;
+            sim.combat.shield = Some(TornShield::torn(at, feet, yaw_of(toward)));
+            sim.combat.tempo.hit(0.12);
+            sim.camera.shake(0.5);
+        } else {
+            let away = flat(enemy.pos - feet).normalize_or(toward);
+            let lift = if enemy.kind == ActorKind::Drone {
+                1.25
+            } else {
+                0.0
+            };
+            let to = feet + away * 1.45 + Vec3::Y * lift;
+            enemy.haul(to, &mut sim.events);
+            sim.combat.acts |= PlayerActs::GRAPPLE_FOE;
+        }
+    }
+}
+
+// --- Enemies against Silver ---------------------------------------------------------------------
+
+pub fn blow(sim: &mut Sim, blow: &Blow) {
+    let assist = sim.gameplay.timing_assist;
+    let reaches = |feet: Vec3| {
+        let to = flat(feet - blow.from);
+        let level = feet.y - blow.from.y;
+        let ahead = to.length() < 1.0 || to.angle_between(blow.dir) < blow.swing.half_arc;
+        to.length() < blow.swing.reach && ahead && (-1.5..blow.height * 0.75).contains(&level)
+    };
+    // A dodge in time counts from where it began: getting out of reach is the point of it.
+    let escaped = sim.player.dodge_origin(assist).is_some_and(reaches);
+    if !reaches(sim.player.pos) && !escaped {
+        return;
+    }
+    let hit = Incoming {
+        damage: blow.swing.damage,
+        dir: flat(sim.player.pos - blow.from).normalize_or(blow.dir),
+        unblockable: blow.swing.unblockable,
+        knocks: blow.swing.knocks,
+    };
+    let answer = meet(sim, &hit, blow.from + Vec3::Y * 1.2);
+    if answer == Answer::Deflected
+        && let Some(enemy) = sim.enemies.get_mut(blow.owner)
+    {
+        enemy.parried(&mut sim.events);
+    }
+}
+
+/// Silver's answer to an attack and everything that follows from it on her side.
+fn meet(sim: &mut Sim, hit: &Incoming, from: Vec3) -> Answer {
+    let answer = sim
+        .player
+        .receive(hit, sim.gameplay.timing_assist, sim.debug.immortal);
+    let chest = sim.player.center() + Vec3::Y * 0.3 - hit.dir * 0.45;
+    match answer {
+        Answer::Ignored => {}
+        Answer::Evaded { perfect } => {
+            sim.combat.acts |= PlayerActs::DODGE_OK;
+            if perfect {
+                sim.combat.acts |= PlayerActs::DODGE_PERFECT;
+                sim.combat.tempo.start_focus();
+                sim.events.push(GameEvent::Dodge {
+                    pos: sim.player.center(),
+                    perfect: true,
+                });
+            }
+        }
+        Answer::Deflected | Answer::Blocked => {
+            let perfect = answer == Answer::Deflected;
+            sim.combat.acts |= PlayerActs::PARRY_OK;
+            if perfect {
+                sim.combat.acts |= PlayerActs::PARRY_PERFECT;
+            }
+            sim.events.push(GameEvent::Parry {
+                pos: chest,
+                dir: -hit.dir,
+                perfect,
+            });
+            sim.combat.tempo.hit(if perfect { 0.12 } else { 0.05 });
+            sim.camera.shake(if perfect { 0.3 } else { 0.22 });
+        }
+        Answer::Hurt { amount } => {
+            sim.combat.acts |= PlayerActs::HURT;
+            sim.events
+                .push(GameEvent::PlayerHurt { pos: chest, amount });
+            sim.combat.tempo.hit(0.07);
+            sim.camera.shake(if hit.knocks { 0.6 } else { 0.4 });
+            sim.combat.pains.push((from, 1.0));
+        }
+    }
+    answer
+}
+
+pub fn bullets(sim: &mut Sim, dt: f32) {
+    let mut bullets = std::mem::take(&mut sim.combat.bullets);
+    bullets.retain_mut(|bullet| {
+        let (next, end) = bullet.sweep(&sim.physics, dt);
+        let flies_on = if bullet.hostile {
+            fly_at_silver(sim, bullet, next)
+        } else {
+            fly_at_enemies(sim, bullet, next)
+        };
+        if flies_on && let End::Wall(impact) = end {
+            sim.events.push(impact);
+        }
+        bullet.range -= next.distance(bullet.position);
+        bullet.position = next;
+        flies_on && matches!(end, End::Open)
+    });
+    sim.combat.bullets = bullets;
+}
+
+/// False when the bullet ends in her or on her blade.
+fn fly_at_silver(sim: &mut Sim, bullet: &Bullet, next: Vec3) -> bool {
+    let assist = sim.gameplay.timing_assist;
+    let body = sim.player.hull();
+    let dodging = sim.player.dodge_origin(assist).is_some();
+    let margin = if dodging { NEAR_MISS } else { 0.0 };
+    if body.crossed(bullet.position, next, margin).is_none() {
+        return true;
+    }
+    let hit = Incoming {
+        damage: bullet.damage,
+        dir: flat(bullet.direction()).normalize_or(Vec3::Z),
+        unblockable: false,
+        knocks: false,
+    };
+    let from = sim
+        .enemies
+        .get(bullet.owner)
+        .map_or(bullet.position - bullet.direction() * 8.0, Enemy::center);
+    match meet(sim, &hit, from) {
+        Answer::Ignored | Answer::Evaded { .. } => true,
+        Answer::Deflected => {
+            let blade = sim.player.center() + Vec3::Y * 0.35 + sim.player.facing() * 0.6;
+            let mut back = *bullet;
+            back.reflect(blade, from);
+            sim.player.shots.push(back);
+            false
+        }
+        Answer::Blocked | Answer::Hurt { .. } => false,
+    }
+}
+
+fn fly_at_enemies(sim: &mut Sim, bullet: &Bullet, next: Vec3) -> bool {
+    let hit = sim
+        .enemies
+        .iter()
+        .filter(|e| e.alive() && !bullet.spares(e.id, e.unaware()))
+        .filter_map(|e| {
+            let k = e
+                .hull()
+                .crossed(bullet.position, next, t::SHOT_FORGIVENESS)?;
+            Some((k, e.id))
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0));
+    let Some((k, id)) = hit else {
+        return true;
+    };
+    let point = bullet.position.lerp(next, k);
+    let Some(enemy) = sim.enemies.get_mut(id) else {
+        return true;
+    };
+    let kind = enemy.kind;
+    let (source, stagger) = if bullet.reflected {
+        (Source::Reflected, t::REFLECTED_STAGGER)
+    } else {
+        (Source::Bullet, t::SHOT_STAGGER)
+    };
+    // The nearest point of the line of fire to the weak spot, not where the hull begins.
+    let weak = enemy.weak_point().map(|w| {
+        let dir = bullet.direction();
+        bullet.position + dir * (w - bullet.position).dot(dir)
+    });
+    let wound = Wound {
+        source,
+        damage: bullet.damage,
+        stagger,
+        dir: flat(bullet.direction()).normalize_or(Vec3::NEG_Z),
+        push: if bullet.reflected { 3.0 } else { 0.35 },
+        lift: Lift::Hold(t::JUGGLE_BULLET_LIFT),
+        point: weak.unwrap_or(point),
+    };
+    let effect = enemy.take(&wound, &mut sim.events);
+    sim.events.push(GameEvent::BulletImpact {
+        pos: point,
+        normal: -bullet.direction(),
+        surface: if effect == Effect::Blocked {
+            SurfaceKind::Metal
+        } else {
+            surface(kind)
+        },
+    });
+    if effect == Effect::None {
+        return false;
+    }
+    sim.combat.acts |= PlayerActs::SHOOT_HIT | PlayerActs::HIT;
+    if effect == Effect::Killed {
+        sim.combat.acts |= PlayerActs::KILL;
+        sim.combat.tempo.hit(0.05);
+    }
+    if bullet.reflected {
+        sim.combat.tempo.hit(0.05);
+    }
+    false
+}

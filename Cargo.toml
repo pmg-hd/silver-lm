@@ -1,0 +1,65 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/slm-core",
+    "crates/slm-level",
+    "crates/slm-game",
+    "crates/slm-anim",
+    "crates/slm-world",
+    "crates/slm-render",
+    "crates/slm-ui",
+    "crates/slm-audio",
+    "crates/silver",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+authors = ["Pablo Medina"]
+repository = "https://github.com/pmg-hd/silver-lm"
+
+[workspace.dependencies]
+slm-core = { path = "crates/slm-core" }
+slm-level = { path = "crates/slm-level" }
+slm-game = { path = "crates/slm-game" }
+slm-anim = { path = "crates/slm-anim" }
+slm-world = { path = "crates/slm-world" }
+slm-render = { path = "crates/slm-render" }
+slm-ui = { path = "crates/slm-ui" }
+slm-audio = { path = "crates/slm-audio" }
+
+anyhow = "1"
+bitflags = { version = "2", features = ["serde"] }
+bytemuck = { version = "1", features = ["derive"] }
+env_logger = "0.11"
+fdsm = "0.8"
+# Must stay on the same minor as `glamx` (used by rapier3d/parry3d) so types interoperate.
+glam = { version = "0.33", features = ["bytemuck", "serde"] }
+gltf = "1.4"
+hecs = "0.11"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+log = "0.4"
+pollster = "1"
+rapier3d = "0.36"
+rayon = "1"
+ron = "0.12"
+sdl3 = { version = "0.24", features = ["build-from-source-static", "raw-window-handle"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tono-core = "=1.13.0"
+ttf-parser = "0.25"
+wgpu = "31"
+
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 3
+debug = false
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = "symbols"
