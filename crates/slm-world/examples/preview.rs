@@ -115,8 +115,9 @@ fn route() -> Vec<(&'static str, CameraView)> {
     ]
 }
 
-const PROPS: [(&str, PropKind, f32); 14] = [
-    ("p_pod_lid", PropKind::PodLid, 2.6),
+const PROPS: [(&str, PropKind, f32); 15] = [
+    ("p_pod_wing_l", PropKind::PodWing(0), 2.6),
+    ("p_pod_wing_r", PropKind::PodWing(1), 2.6),
     ("p_altar", PropKind::AltarSword, 0.8),
     ("p_gate", PropKind::TempleGate, 7.6),
     ("p_ring", PropKind::GateRing, 4.4),
@@ -136,7 +137,8 @@ const PROPS: [(&str, PropKind, f32); 14] = [
 fn placed_props() -> Vec<(PropKind, Mat4, f32)> {
     let l = layout();
     let mut list = vec![
-        (PropKind::PodLid, Mat4::from_translation(l.pod), 0.0),
+        (PropKind::PodWing(0), Mat4::from_translation(l.pod), 0.0),
+        (PropKind::PodWing(1), Mat4::from_translation(l.pod), 0.0),
         (PropKind::AltarSword, Mat4::from_translation(l.altar), 1.0),
         (PropKind::GateRing, Mat4::from_translation(l.gate_ring), 0.0),
         (PropKind::Core, Mat4::from_translation(l.core), 0.0),
@@ -253,7 +255,7 @@ fn main() -> Result<()> {
     let mut lid_open = Vec::new();
     for (kind, place, state) in placed_props() {
         let pose = |state| place * slm_world::prop_pose(kind, state, 3.0);
-        let opened = if kind == PropKind::PodLid { 1.0 } else { state };
+        let opened = if matches!(kind, PropKind::PodWing(_)) { 1.0 } else { state };
         world.push(RigidInstance {
             model: model(kind),
             transform: pose(state),

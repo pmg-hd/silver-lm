@@ -54,6 +54,8 @@ pub enum Thing {
     Guardian,
     Warden,
     Drone,
+    /// Debris, rubble and casings.
+    Piece(crate::view::Piece),
 }
 
 impl Thing {
@@ -130,6 +132,8 @@ pub enum GameEvent {
     /// Something heavy came down. Enemies notice it up to `noise` metres away.
     Impact { hit: Impact, noise: f32 },
     Takedown { pos: Vec3 },
+    /// A crate comes apart.
+    CrateBreak { pos: Vec3 },
     CombatStart,
     CombatEnd,
 

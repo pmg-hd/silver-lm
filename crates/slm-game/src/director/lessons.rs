@@ -88,9 +88,9 @@ pub fn hurdles() -> [Hurdle; 4] {
     };
     let ring = slm_level::layout().grapples[2].position;
     [
-        hurdle(Lesson::Jump, -240.0, -252.2, Vec3::new(0.0, 5.0, -252.0)),
-        hurdle(Lesson::Slide, -255.0, -261.6, Vec3::new(0.0, 4.6, -260.0)),
-        hurdle(Lesson::WallRun, -261.6, -274.0, Vec3::new(2.0, 5.4, -264.5)),
+        hurdle(Lesson::Jump, -240.0, -248.2, Vec3::new(0.0, 5.0, -248.0)),
+        hurdle(Lesson::Slide, -251.0, -257.4, Vec3::new(0.0, 4.6, -255.8)),
+        hurdle(Lesson::WallRun, -257.4, -274.0, Vec3::new(-2.0, 5.4, -265.5)),
         hurdle(Lesson::Swing, -274.0, -305.0, ring),
     ]
 }

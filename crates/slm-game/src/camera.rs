@@ -24,6 +24,10 @@ const PROBE_RADIUS: f32 = 0.18;
 /// Length of the flight from the title view into the game.
 const FLIGHT_TIME: f32 = 2.8;
 const BASE_FOV: f32 = 0.92;
+/// Air left between the orbit point and a ceiling, so moving along it never counts as a touch.
+const CEILING_GAP: f32 = 0.05;
+/// How fast the view dips under a low ceiling (m/s).
+const DIP_SPEED: f32 = 3.6;
 
 /// A camera position chosen by the story. The player keeps control of Silver underneath.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -59,6 +63,8 @@ struct Rig {
     pitch: f32,
     distance: f32,
     shoulder: f32,
+    /// Sideways room for the shoulder. Lost at once, regained gradually.
+    aside: f32,
     fov: f32,
     roll: f32,
     /// Distance the environment allows, recovering gradually.
@@ -66,6 +72,13 @@ struct Rig {
     /// How much lower than the view direction the arm points to pass under something.
     duck: f32,
     shake: Vec3,
+}
+
+impl Rig {
+    /// Shoulder offset that fits, with its sign.
+    fn side(&self) -> f32 {
+        self.shoulder.clamp(-self.aside, self.aside)
+    }
 }
 
 /// Target values for a pace of movement.
@@ -128,6 +141,7 @@ impl Camera {
             pitch: 0.0,
             distance: 3.4,
             shoulder: 0.4,
+            aside: 1.0,
             fov: BASE_FOV,
             roll: 0.0,
             clear: 3.4,
@@ -343,12 +357,13 @@ impl Camera {
         let level = damp_vec3(flat(self.now.pivot), flat(goal), 24.0, dt);
         let (low, soon) = headroom(physics, cue.feet, cue.velocity);
         let roof = cue.feet.y + low.min(soon);
-        let rate = if roof < self.now.pivot.y {
-            16.0
+        let y = if roof < self.now.pivot.y {
+            // In time for what comes, but gliding: a slide under a beam is no drop.
+            let down = damp(self.now.pivot.y, goal.y.min(roof), 16.0, dt);
+            down.max(self.now.pivot.y - DIP_SPEED * dt)
         } else {
-            vertical
+            damp(self.now.pivot.y, goal.y.min(roof), vertical, dt)
         };
-        let y = damp(self.now.pivot.y, goal.y.min(roof), rate, dt);
         // However lazy, never under her knees: slopes and ledges begin there.
         let y = y.max(cue.feet.y + 0.55).min(cue.feet.y + low);
         // Looking ahead must not push the orbit point into a wall she is running at.
@@ -428,8 +443,10 @@ impl Camera {
     fn collide(&mut self, cue: &CameraCue, roof: f32, physics: &Physics, dt: f32) {
         const ANTICIPATION: f32 = 0.24;
         let (yaw, pitch) = self.angles(1.0);
-        let (shoulder, distance) = (self.now.shoulder, self.now.distance);
         let here = self.now.pivot;
+        let wide = shoulder_point(physics, here, yaw, self.now.shoulder).distance(here);
+        self.now.aside = wide.min(damp(self.now.aside, wide, 6.0, dt));
+        let (shoulder, distance) = (self.now.side(), self.now.distance);
         // The orbit point follows jumps lazily, so only part of the climb will show by then.
         let climb = cue.velocity.y.clamp(0.0, 8.0) * 0.5 * ANTICIPATION;
         let there = here + flat(cue.velocity) * ANTICIPATION;
@@ -445,10 +462,16 @@ impl Camera {
         // Under something low the arm swings down until it fits, while the view stays level.
         let mut duck = 0.0;
         let mut best = room(0.0);
-        if best < 0.8 * distance {
-            for lower in [0.12, 0.24, 0.38, 0.52] {
+        // Once down it stays there until the view behind is clear, instead of catching the edge.
+        let (enough, gain) = if self.now.duck > 0.03 {
+            (0.97, 0.1)
+        } else {
+            (0.8, 0.6)
+        };
+        if best < enough * distance {
+            for lower in [0.12, 0.24, 0.38, 0.52, 0.68] {
                 let free = room(lower);
-                if free > best + 0.6 {
+                if free > best + gain {
                     (best, duck) = (free, lower);
                 }
                 if free > 0.95 * distance {
@@ -456,12 +479,14 @@ impl Camera {
                 }
             }
         }
-        self.now.duck = damp(
-            self.now.duck,
-            duck,
-            if duck > self.now.duck { 14.0 } else { 5.0 },
-            dt,
-        );
+        // The rates are for small changes; the arm never swings faster than the eye can follow.
+        let (rate, most) = if duck > self.now.duck {
+            (14.0, 2.2)
+        } else {
+            (5.0, 1.5)
+        };
+        let swing = damp(self.now.duck, duck, rate, dt) - self.now.duck;
+        self.now.duck += swing.clamp(-most * dt, most * dt);
         let free = best.min(free_from(here, self.now.duck));
         self.now.clear = if free < self.now.clear {
             // Steady, and just fast enough to be done when the obstacle arrives.
@@ -532,7 +557,7 @@ impl Camera {
         let (prev, now) = (&self.prev, &self.now);
         let (yaw, pitch) = self.angles(alpha);
         let pivot = prev.pivot.lerp(now.pivot, alpha);
-        let shoulder = mix(prev.shoulder, now.shoulder);
+        let shoulder = mix(prev.side(), now.side());
         let distance = mix(prev.distance, now.distance);
         // The look angles may be newer than the last step: check again so a fast flick never
         // shows the inside of a wall. Thin things may cross the picture while the arm shortens.
@@ -644,7 +669,7 @@ fn headroom(physics: &Physics, feet: Vec3, velocity: Vec3) -> (f32, f32) {
         // Nothing she fits under is this low: she is climbing over it and brushes it.
         hit.map(|h| h.distance)
             .filter(|d| *d > 0.12)
-            .unwrap_or(OPEN)
+            .map_or(OPEN, |d| d - CEILING_GAP)
             + KNEES
     };
     let now = over(from);

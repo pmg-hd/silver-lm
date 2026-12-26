@@ -9,7 +9,7 @@ use rapier3d::parry::query::ShapeCastOptions;
 use rapier3d::parry::shape::Shape as QueryShape;
 use rapier3d::prelude::{
     ColliderBuilder, ColliderHandle, Group, InteractionGroups, InteractionTestMode, PhysicsWorld,
-    QueryFilter, Ray,
+    QueryFilter, Ray, RigidBodyBuilder, RigidBodyHandle,
 };
 use slm_core::events::SurfaceKind;
 use slm_level::{DynamicId, Look, Shape, terrain};
@@ -26,6 +26,11 @@ pub mod group {
     pub const BARRIER: Group = Group::GROUP_3;
     /// Characters other than the one asking.
     pub const BODY: Group = Group::GROUP_4;
+
+    /// Loose pieces. No query asks for them.
+    pub const DEBRIS: Group = Group::GROUP_5;
+    /// The part of Silver that shoves them.
+    pub const SHINS: Group = Group::GROUP_6;
 
     /// What stops a walking character.
     pub const WALKABLE: Group = STATIC.union(MOVING).union(BARRIER);
@@ -61,6 +66,8 @@ pub struct Hit {
     pub collider: ColliderHandle,
 }
 
+/// Entry of `Physics::info` shared by everything loose.
+const LOOSE: u128 = 0;
 /// Depth of the skirt below the rim of the island.
 const RIM_DEPTH: f32 = 7.0;
 
@@ -75,7 +82,11 @@ impl Physics {
     pub fn new() -> Self {
         let mut physics = Self {
             world: PhysicsWorld::new(),
-            info: Vec::new(),
+            info: vec![ColliderInfo {
+                kind: ColliderKind::Entity,
+                surface: SurfaceKind::Stone,
+                runnable: false,
+            }],
         };
         physics.world.integration_parameters.dt = crate::STEP;
         for solid in slm_level::layout().solids.iter() {
@@ -132,6 +143,24 @@ impl Physics {
             .user_data(self.info.len() as u128 - 1)
             .build();
         self.world.insert_collider(collider, None)
+    }
+
+    /// Adds a body that takes part in the solver. It meets the groups in `touches`.
+    pub fn add_body(
+        &mut self,
+        body: RigidBodyBuilder,
+        shape: ColliderBuilder,
+        membership: Group,
+        touches: Group,
+    ) -> RigidBodyHandle {
+        let groups = InteractionGroups::new(membership, touches, InteractionTestMode::And);
+        let shape = shape.collision_groups(groups).user_data(LOOSE);
+        let (body, _) = self.world.insert(body, shape);
+        body
+    }
+
+    pub fn remove(&mut self, handle: ColliderHandle) {
+        self.world.remove_collider(handle);
     }
 
     /// Runs the solver and refreshes the acceleration structure used by the queries.

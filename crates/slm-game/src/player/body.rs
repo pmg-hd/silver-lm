@@ -140,6 +140,7 @@ impl Player {
             State::Vault(v) if (0.12..0.72).contains(&(self.time / v.duration)) => {
                 (Some(v.hands), None)
             }
+            State::TakeSword => (None, Some(super::strike::altar_grip())),
             State::Swing(_) => (None, Some(feet + up * RAISED_HAND)),
             _ => (None, self.beam_target().map(|to| self.arm_towards(to))),
         };

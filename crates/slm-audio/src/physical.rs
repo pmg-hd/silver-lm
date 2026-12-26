@@ -44,6 +44,12 @@ const BRONZE: Material = Material {
     poisson: 0.34,
     loss: 1.4e-3,
 };
+const BRASS: Material = Material {
+    young: 1.0e11,
+    density: 8_500.0,
+    poisson: 0.34,
+    loss: 1.1e-3,
+};
 const STONE: Material = Material {
     young: 3.5e10,
     density: 2_500.0,
@@ -132,6 +138,14 @@ bodies! {
     Slab = build(STONE, Plate(1.10, 0.80, 0.095), 42.0, (-23.0, 9.0, 0.32));
     /// Sheet metal of a wall or a machine.
     Panel = build(STEEL, Plate(0.80, 0.55, 0.006), 16.0, (-22.0, 9.0, 0.38));
+    /// Side of a crate, free to ring.
+    Sheet = build(STEEL, Plate(0.88, 0.88, 0.004), 13.0, (-23.0, 9.0, 0.35));
+    /// Edge of a crate.
+    Beam = build(STEEL, Bar(0.98, 0.10, 0.012), 9.0, (-24.0, 9.0, 0.38));
+    /// Broken stone.
+    Rock = build(STONE, Plate(0.34, 0.26, 0.09), 60.0, (-22.0, 9.0, 0.30));
+    /// Spent casing, a thin tube.
+    Casing = build(BRASS, Plate(0.040, 0.022, 0.0013), 24.0, (-31.0, 5.0, 0.35));
     Crystal = build(CRYSTAL, Plate(0.42, 0.21, 0.020), 7.0, (-25.0, 9.0, 0.55));
     /// A body in cloth and leather.
     Flesh = build(STONE, Heavy(&[

@@ -13,7 +13,7 @@ use slm_core::scene::{
     Displacer, ModelId, PointLight, Ribbon, RibbonKind, RigidInstance, SceneFrame, SkinnedInstance, StaticScene,
 };
 use slm_core::settings::PhysicsRate;
-use slm_core::view::{ActorId, ActorKind, ActorView, BeamView, Fx, GameView, Motion, PropKind};
+use slm_core::view::{ActorId, ActorKind, ActorView, BeamView, Fx, GameView, Motion, Piece, PropKind, PropView};
 use slm_game::Game;
 use slm_render::Renderer;
 
@@ -73,7 +73,8 @@ impl Content {
 fn build_props() -> Vec<(PropKind, ModelData)> {
     use rayon::prelude::*;
     let mut kinds = vec![
-        PropKind::PodLid,
+        PropKind::PodWing(0),
+        PropKind::PodWing(1),
         PropKind::AltarSword,
         PropKind::TempleGate,
         PropKind::GateRing,
@@ -87,6 +88,7 @@ fn build_props() -> Vec<(PropKind, ModelData)> {
         PropKind::Crate,
         PropKind::WardenShield,
     ];
+    kinds.extend(Piece::all().map(PropKind::Piece));
     kinds.extend((0..BRIDGE_SLABS).map(PropKind::BridgeSlab));
     kinds.into_par_iter().map(|k| (k, slm_world::build_prop(k))).collect()
 }
@@ -211,9 +213,7 @@ impl Stage {
         self.puppets.retain(|_, p| p.last_seen == counter);
 
         for prop in &view.props {
-            if let Some(&model) = self.props.get(&prop.kind) {
-                self.frame.rigid.push(RigidInstance { model, transform: prop.transform, fx: prop.fx });
-            }
+            self.push_prop(prop, time);
         }
         for beam in &view.beams {
             self.push_beam(beam, bracer, time);
@@ -231,6 +231,32 @@ impl Stage {
         self.frame.lights.extend(self.effects.lights());
         self.frame.bursts.append(&mut self.effects.bursts);
         rumbles
+    }
+
+    /// Draws a prop with the motion and light of its state.
+    fn push_prop(&mut self, prop: &PropView, time: f32) {
+        let state = prop.state;
+        if prop.kind == PropKind::Barrier && state <= 0.0 {
+            return;
+        }
+        let transform = prop.transform * slm_world::prop_pose(prop.kind, state, time);
+        let glow = match prop.kind {
+            PropKind::GrappleAnchor => 1.0 + 1.5 * state,
+            PropKind::Charge => 0.25 + 2.0 * state,
+            PropKind::Core => 1.0 + state,
+            _ => 1.0,
+        };
+        if let Some(&model) = self.props.get(&prop.kind) {
+            let fx = Fx { glow: prop.fx.glow * glow, ..prop.fx };
+            self.frame.rigid.push(RigidInstance { model, transform, fx });
+        }
+        if prop.kind == PropKind::AltarSword
+            && state > 0.5
+            && let Some(&model) = self.weapons.get("sword")
+        {
+            let transform = prop.transform * slm_world::altar_sword_socket();
+            self.frame.rigid.push(RigidInstance { model, transform, fx: prop.fx });
+        }
     }
 
     fn push_humanoid(

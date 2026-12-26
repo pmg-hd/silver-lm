@@ -21,7 +21,7 @@ use crate::temple::chain;
 
 pub fn build(kind: PropKind) -> ModelData {
     let (name, canvas) = match kind {
-        PropKind::PodLid => ("prop_pod_lid", pod_lid()),
+        PropKind::PodWing(side) => ("prop_pod_wing", pod_wing(side_sign(side))),
         PropKind::AltarSword => ("prop_altar_stand", altar_stand()),
         PropKind::TempleGate => ("prop_temple_gate", temple_gate()),
         PropKind::GateRing => ("prop_gate_ring", gate_ring()),
@@ -34,6 +34,7 @@ pub fn build(kind: PropKind) -> ModelData {
         PropKind::Charge => ("prop_charge", camp::charge()),
         PropKind::Drill => ("prop_drill_auger", camp::drill_auger()),
         PropKind::Crate => ("prop_crate", camp::crate_model(0.55, 4)),
+        PropKind::Piece(piece) => ("prop_piece", camp::piece(piece)),
         PropKind::WardenShield => ("prop_warden_shield", warden_shield()),
     };
     canvas.into_model(name)
@@ -43,12 +44,12 @@ pub fn build(kind: PropKind) -> ModelData {
 /// the value of [`slm_core::view::PropView`], `time` runs in seconds.
 pub fn pose(kind: PropKind, state: f32, time: f32) -> Mat4 {
     match kind {
-        PropKind::PodLid => {
-            // Rises a little, then swings back around the headpiece.
-            let lift = smoothstep(0.0, 0.35, state);
-            let swing = smoothstep(0.2, 1.0, state);
-            let hinge = Vec3::new(0.0, 0.42, 1.38);
-            at(hinge + Vec3::Y * 0.10 * lift) * Mat4::from_rotation_x(-1.32 * swing) * at(-hinge)
+        PropKind::PodWing(side) => {
+            // Falls open to its side, out of the way of whoever gets up and of the view behind her.
+            let out = side_sign(side);
+            let swing = smoothstep(0.0, 1.0, state);
+            let hinge = Vec3::new(out * WING_HINGE.x, WING_HINGE.y, 0.0);
+            at(hinge) * Mat4::from_rotation_z(-out * 2.25 * swing) * at(-hinge)
         }
         PropKind::Drill => Mat4::from_rotation_y(time * 5.0 * state),
         PropKind::Core => {
@@ -58,7 +59,7 @@ pub fn pose(kind: PropKind, state: f32, time: f32) -> Mat4 {
                 (time * 37.0).sin(),
             ) * 0.05
                 * state;
-            at(nervous) * Mat4::from_rotation_y(time * (0.35 + 1.6 * state))
+            at(nervous) * Mat4::from_rotation_y(time * 0.35)
         }
         PropKind::Barrier => {
             // Grows out of the floor, 4 m below the centre.
@@ -70,10 +71,10 @@ pub fn pose(kind: PropKind, state: f32, time: f32) -> Mat4 {
     }
 }
 
-/// Where the sword stands in the altar, relative to the `AltarSword` prop: the origin is the point
-/// where the blade enters the stone and +Y points up along the blade towards the grip.
+/// Grip of the sword in the altar, relative to the `AltarSword` prop. The blade of the model points
+/// along -Z, here down into the stone, with the guard across the front.
 pub fn altar_sword_socket() -> Mat4 {
-    at(Vec3::new(0.0, 0.10, 0.0))
+    at(Vec3::Y * slm_level::ALTAR_GRIP) * Mat4::from_rotation_x(-FRAC_PI_2)
 }
 
 fn tube(canvas: &mut Canvas, mat: Mat, path: &[Vec3], radius: impl Fn(f32) -> f32) {
@@ -85,18 +86,29 @@ fn curve(steps: usize, f: impl Fn(f32) -> Vec3) -> Vec<Vec3> {
     (0..=steps).map(|i| f(i as f32 / steps as f32)).collect()
 }
 
-/// Open canopy of silver ribs, so the sleeper stays visible. It rests on the rim of the cradle.
-fn pod_lid() -> Canvas {
+/// Axis the wings of the pod turn around: beside the bed, at the height of the rim.
+const WING_HINGE: Vec2 = Vec2::new(0.77, 0.24);
+
+/// Wing 0 is on the left (-X), wing 1 on the right.
+fn side_sign(side: u8) -> f32 {
+    if side == 0 { -1.0 } else { 1.0 }
+}
+
+/// Half of an open canopy of silver ribs, so the sleeper stays visible. Both wings rest on the rim
+/// of the cradle and meet over her; the right one carries the ridge.
+fn pod_wing(out: f32) -> Canvas {
     let mut canvas = Canvas::default();
     let c = &mut canvas;
     // Height of the shell over the bed; the rim of the cradle climbs towards the head (+Z).
     let rim = |z: f32| 0.12 + 0.30 * smoothstep(-0.7, 1.0, z);
     let width = |z: f32| 0.76 * (1.0 - (z / 1.34).abs().powi(4)).max(0.0).powf(0.5);
+    let ridge = out > 0.0;
+    // `a` goes from the rim (0) to the ridge (a quarter turn).
     let shell = |z: f32, a: f32| {
         let (w, base) = (width(z), rim(z));
         let crown = 0.52 + 0.10 * smoothstep(-0.8, 0.7, z) - base * 0.35;
         Vec3::new(
-            a.cos() * w,
+            out * a.cos() * w,
             base + a.sin() * crown * (0.55 + 0.45 * (w / 0.76)),
             z,
         )
@@ -105,11 +117,11 @@ fn pod_lid() -> Canvas {
         .into_iter()
         .enumerate()
     {
-        let path = curve(22, |t| shell(z, t * PI));
+        let path = curve(11, |t| shell(z, t * FRAC_PI_2));
         tube(c, Mat::Silver, &path, |t| {
-            0.013 + 0.011 * (1.0 - (t * PI).sin())
+            0.013 + 0.011 * (1.0 - (t * FRAC_PI_2).sin())
         });
-        if i != 5 {
+        if ridge && i != 5 {
             let top = shell(z, FRAC_PI_2);
             let gem = basis(top, Vec3::Y, Vec3::Z);
             hoop(
@@ -122,7 +134,10 @@ fn pod_lid() -> Canvas {
             facet(c, gem, 0.024, 0.018);
         }
     }
-    for a in [0.0f32, 0.72, FRAC_PI_2, PI - 0.72, PI] {
+    for a in [0.0f32, 0.72, FRAC_PI_2] {
+        if a == FRAC_PI_2 && !ridge {
+            continue;
+        }
         // Longerons; the window over the face stays free between the two side ones.
         let span = if a == FRAC_PI_2 {
             (-1.27f32, 0.10f32)
@@ -141,48 +156,30 @@ fn pod_lid() -> Canvas {
             |t| 0.012 + 0.010 * (t * PI).sin(),
         );
     }
-    // Two wings of silver feathers fold over the chest.
-    for s in [-1.0f32, 1.0] {
-        for k in 0..6 {
-            let f = k as f32;
-            let a = if s > 0.0 {
-                0.40 + 0.04 * f
-            } else {
-                PI - 0.40 - 0.04 * f
-            };
-            let b = if s > 0.0 {
-                1.30 - 0.05 * f
-            } else {
-                PI - 1.30 + 0.05 * f
-            };
-            let (from, to) = (shell(0.06 - 0.17 * f, a), shell(-0.16 - 0.19 * f, b));
-            let out = Vec3::new(from.x, 0.55, 0.0);
-            feather(
-                c.on(Mat::Silver),
-                from + Vec3::Y * 0.012,
-                to + Vec3::Y * 0.016,
-                out,
-                0.075,
-                0.012,
-            );
-        }
+    // Silver feathers fold over the chest.
+    for k in 0..6 {
+        let f = k as f32;
+        let (a, b) = (0.40 + 0.04 * f, 1.30 - 0.05 * f);
+        let (from, to) = (shell(0.06 - 0.17 * f, a), shell(-0.16 - 0.19 * f, b));
+        feather(
+            c.on(Mat::Silver),
+            from + Vec3::Y * 0.012,
+            to + Vec3::Y * 0.016,
+            Vec3::new(from.x, 0.55, 0.0),
+            0.075,
+            0.012,
+        );
     }
     let seam = curve(26, |t| {
-        shell(-1.2 + 2.4 * t, 0.0) + Vec3::new(0.020, 0.018, 0.0)
+        shell(-1.2 + 2.4 * t, 0.0) + Vec3::new(out * 0.020, 0.018, 0.0)
     });
     tube(c, Mat::Aether, &seam, |_| 0.006);
-    let seam: Vec<Vec3> = seam.iter().map(|p| p.with_x(-p.x)).collect();
-    tube(c, Mat::Aether, &seam, |_| 0.006);
-    // Claws of the hinge.
-    for s in [-1.0f32, 1.0] {
-        let path = curve(8, |t| {
-            Vec3::new(
-                s * (0.10 + 0.05 * (t * PI).sin()),
-                0.42 + 0.17 * (t * FRAC_PI_2).sin(),
-                1.38 - 0.20 * t,
-            )
+    // Barrels of the hinge.
+    for z in [-0.42f32, 0.30] {
+        let path = curve(4, |t| {
+            Vec3::new(out * WING_HINGE.x, WING_HINGE.y, z - 0.08 + 0.16 * t)
         });
-        tube(c, Mat::Gold, &path, |t| 0.026 - 0.012 * t);
+        tube(c, Mat::Gold, &path, |_| 0.022);
     }
     canvas
 }
@@ -1110,4 +1107,36 @@ fn warden_shield() -> Canvas {
         tube(c, Mat::Gold, &path, |_| 0.018);
     }
     canvas
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Silver sits up between the wings of the pod: open, they leave the whole bed free.
+    #[test]
+    fn open_wings_leave_room_to_get_up() {
+        for side in 0..2 {
+            let kind = PropKind::PodWing(side);
+            let open = pose(kind, 1.0, 0.0);
+            let shut = pose(kind, 0.0, 0.0);
+            let model = build(kind);
+            let points = || {
+                model
+                    .parts
+                    .iter()
+                    .flat_map(|part| &part.vertices)
+                    .map(|v| Vec3::from(v.position))
+            };
+            let over_the_bed = |p: Vec3| p.x.abs() < 0.6 && p.z.abs() < 1.2 && p.y > 0.2;
+            assert!(points().any(|p| over_the_bed(shut.transform_point3(p))));
+            for p in points() {
+                let p = open.transform_point3(p);
+                assert!(!over_the_bed(p), "in her way at {p}");
+                assert!(p.y > -0.2, "through the dais at {p}");
+                // The view follows her from behind and above.
+                assert!(p.y < 1.1, "in the picture at {p}");
+            }
+        }
+    }
 }

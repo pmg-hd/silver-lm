@@ -106,6 +106,9 @@ pub struct DynamicSolid {
     pub position: Vec3,
 }
 
+/// Height of the grip of the sword over the top of the altar.
+pub const ALTAR_GRIP: f32 = 0.5;
+
 pub const GATE_TRAVEL: f32 = 6.2;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -430,7 +433,7 @@ fn build() -> Layout {
     // Close the arena wall on both sides of the exit.
     b.aabb("exit_shoulder_w", Wall, [-6.6, -3.0], [1.0, 11.0], [-229.9, -228.7]);
     b.aabb("exit_shoulder_e", Wall, [3.0, 6.6], [1.0, 11.0], [-229.9, -228.7]);
-    b.aabb("escape_beam", LeaningSlab, [-3.2, 3.2], [5.15, 9.0], [-261.8, -260.6]);
+    b.aabb("escape_beam", LeaningSlab, [-3.2, 3.2], [5.15, 9.0], [-257.6, -256.4]);
     b.aabb("escape_glyph_wall", GlyphWall, [-3.3, -2.3], [0.5, 9.4], [-276.5, -262.6]);
     b.floor("tower_balcony", [-6.0, 6.0], [-348.0, -333.0], 12.0, 6.0);
     b.aabb("tower_rail", Railing, [-6.0, 6.0], [12.0, 12.95], [-348.0, -347.6]);
@@ -463,9 +466,10 @@ fn build() -> Layout {
         },
         bridge(0, [-240.0, -244.0], 4.0),
         bridge(1, [-244.0, -248.0], 4.0),
-        bridge(2, [-248.0, -252.0], 4.0),
-        bridge(3, [-255.6, -259.2], 4.0),
-        bridge(4, [-259.2, -263.6], 4.0),
+        // After the beam there is room to finish the slide, stand up and run at the wall.
+        bridge(2, [-251.6, -255.8], 4.0),
+        bridge(3, [-255.8, -260.2], 4.0),
+        bridge(4, [-260.2, -265.0], 4.0),
         bridge(5, [-275.0, -279.4], 4.0),
         bridge(6, [-279.4, -284.0], 4.0),
         bridge(7, [-311.0, -317.5], 4.5),
@@ -600,7 +604,7 @@ mod tests {
 
     #[test]
     fn jump_gaps_are_comfortable_at_running_speed() {
-        for gap in [z_range(solid("vista_terrace")).1 - z_range(solid("slab_slide")).0, bridge(2).1 - bridge(3).0] {
+        for gap in [z_range(solid("vista_terrace")).1 - z_range(solid("slab_slide")).0, bridge(1).1 - bridge(2).0] {
             assert!(gap > 2.5 && gap < metrics::run_jump_distance() * 0.95, "gap {gap}");
         }
     }
@@ -627,6 +631,15 @@ mod tests {
             let clearance = s.position.y - h.y - floor;
             assert!(clearance > metrics::PLAYER_LOW_HEIGHT + 0.1 && clearance < metrics::PLAYER_HEIGHT - 0.3);
         }
+    }
+
+    /// Coming out of a slide there is still ground to look up, run and jump at the wall.
+    #[test]
+    fn slides_leave_room_for_the_wall_run() {
+        let exit = z_range(solid("escape_beam")).1 - bridge(4).1;
+        assert!(exit > metrics::SLIDE_SPEED * metrics::SLIDE_TIME * 0.5 + 3.0, "{exit} m after the beam");
+        let entry = bridge(2).0 - z_range(solid("escape_beam")).0;
+        assert!(entry > 4.0, "{entry} m before the beam");
     }
 
     #[test]

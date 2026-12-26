@@ -75,6 +75,17 @@ impl EffectQueue {
 
     /// Something heavy coming down raises dust, and sparks if it is made of metal.
     pub fn crash(&mut self, hit: &events::Impact) {
+        if let Thing::Piece(piece) = hit.thing {
+            let size = piece.half().length();
+            return match hit.surface {
+                SurfaceKind::Water => self.burst(FxKind::WaterSplash, hit.pos, Vec3::Y, 0.2 + size),
+                // Only what is big enough to raise some dust.
+                _ if size > 0.12 && hit.speed > 2.0 => {
+                    self.burst(FxKind::FootDust, hit.pos, Vec3::Y, 0.3 + size);
+                }
+                _ => {}
+            };
+        }
         let force = (hit.speed / 6.0).clamp(0.0, 1.5);
         let (size, metal) = match hit.thing {
             Thing::Shield => (1.3, true),
@@ -82,6 +93,7 @@ impl EffectQueue {
             Thing::Guardian => (1.0, false),
             Thing::Trooper => (0.75, false),
             Thing::Drone => (0.7, true),
+            Thing::Piece(_) => unreachable!("handled above"),
         };
         match hit.surface {
             SurfaceKind::Water => self.burst(FxKind::WaterSplash, hit.pos, Vec3::Y, 0.6 + size * force),
@@ -227,6 +239,11 @@ impl EffectQueue {
                 self.crash(&hit);
                 let shakes = matches!(hit.thing, Thing::Shield);
                 shakes.then_some(Rumble { low: 0.5, high: 0.35, seconds: 0.16 })
+            }
+            CrateBreak { pos } => {
+                self.burst(FxKind::MetalSparks, pos, Vec3::Y, 1.4);
+                self.burst(FxKind::LandDust, pos, Vec3::Y, 0.9);
+                rumble(0.45, 0.4, 0.14)
             }
             Takedown { pos } => {
                 self.burst(FxKind::AetherBurst, pos + Vec3::Y, Vec3::Y, 1.2);

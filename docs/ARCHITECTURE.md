@@ -73,6 +73,21 @@ from the materials and the speed, at a random place, which decides what rings mo
   `AudioControl::impact`. `render_demo <folder> impacts` lets you hear and measure it.
 * Grass, dirt, water, cloth and explosions do not ring. They stay recipes in `slm-audio::sfx`.
 
+## Loose things
+
+Pieces of broken crates, rubble and spent casings are rigid bodies of the solver (`slm-game::debris`).
+Characters are not: they move by queries, and rapier only answers those.
+
+* Pieces have a collision group no query asks for. They never stop a character, a bullet, a line of
+  sight or the camera, so nothing in the balance or in the bot depends on where they end up.
+  A kinematic capsule around Silver pushes them aside.
+* `Debris::react` throws rubble and casings in answer to events; `Debris::shatter` takes a crate
+  apart when combat has worn it down.
+* A sudden change of velocity with something solid behind it is an `Impact`, at most three a step.
+* Their number is capped, casings and rubble dissolve after a while, crates stay in pieces.
+* To add a piece: a `Piece` in `slm-core` with its half extents, its `nature` in `debris.rs`, a
+  model in `slm-world::camp::piece` and a line in `AudioControl::clatter`.
+
 ## Renderer passes
 
 Shadow cascades → depth/velocity prepass → GTAO → forward opaque (environment PBR, cel skin/hair/

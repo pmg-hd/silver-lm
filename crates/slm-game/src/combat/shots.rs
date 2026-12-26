@@ -1,6 +1,7 @@
 //! Bullets: aether blue from Silver, unstable red from the Syndicate.
 
 use glam::Vec3;
+use rapier3d::prelude::ColliderHandle;
 use slm_core::events::GameEvent;
 use slm_core::view::{ActorId, ProjectileView};
 
@@ -83,7 +84,7 @@ impl Bullet {
                 normal: hit.normal,
                 surface: physics.surface(hit.collider, hit.point),
             };
-            return (hit.point, End::Wall(impact));
+            return (hit.point, End::Wall(impact, hit.collider));
         }
         let end = if length >= self.range {
             End::Spent
@@ -108,7 +109,7 @@ pub enum End {
     /// It flies on.
     Open,
     Spent,
-    Wall(GameEvent),
+    Wall(GameEvent, ColliderHandle),
 }
 
 /// Upright capsule used for hits, from `feet` up to `height`.

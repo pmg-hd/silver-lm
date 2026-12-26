@@ -419,6 +419,57 @@ fn pictures_are_continuous() {
     assert!(hasty <= 2, "{hasty} hasty frames");
 }
 
+/// Sliding under something low is the hardest thing the camera follows. Whatever the player looks
+/// at, it glides down, through and up again next to her: no jolts, and it never falls behind.
+#[test]
+fn slides_are_steady() {
+    let beam = (
+        CheckpointId::EscapeStart,
+        Vec3::new(0.0, 4.0, -252.0),
+        -254.0,
+    );
+    let ruin = (CheckpointId::SlideSlab, Vec3::new(0.0, -0.3, -37.8), -40.0);
+    for (id, start, press) in [beam, ruin] {
+        for x in [-1.2, 0.0, 1.8] {
+            for pitch in [-0.5f32, -0.3, -0.16, 0.0, 0.2] {
+                let mut game = new_game();
+                game.debug_teleport(id);
+                game.debug_place(start + Vec3::X * x, 0.0);
+                let mut last: Option<Vec3> = None;
+                let mut slid = false;
+                for i in 0..75 {
+                    let mut held = Buttons::DODGE;
+                    if game.sim().player.pos.z < press {
+                        held |= Buttons::CROUCH;
+                    }
+                    let look = Vec2::new(0.0, if i == 0 { pitch + 0.16 } else { 0.0 });
+                    let input = InputFrame {
+                        held,
+                        move_axis: Vec2::Y,
+                        look,
+                        ..Default::default()
+                    };
+                    let view = game.update(&input, FRAME);
+                    let silver = &view.actors[0];
+                    slid |= silver.body.motion == Motion::Slide;
+                    let arm = view.camera.position - silver.position;
+                    if let Some(last) = last {
+                        let speed = arm.distance(last) / FRAME;
+                        assert!(
+                            speed < 11.0,
+                            "{speed:.1} m/s around her at {:.2}, pitch {pitch}",
+                            silver.position
+                        );
+                    }
+                    assert!(arm.length() > 2.0, "in her neck at {:.2}", silver.position);
+                    last = Some(arm);
+                }
+                assert!(slid);
+            }
+        }
+    }
+}
+
 /// The same for a duel: blows and falling statues push her around, but never in a single frame.
 #[test]
 fn fights_are_continuous() {

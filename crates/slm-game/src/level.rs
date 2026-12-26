@@ -6,7 +6,7 @@ use rapier3d::prelude::{ColliderBuilder, ColliderHandle};
 use slm_core::events::{GameEvent, PropSound, SurfaceKind};
 use slm_core::math::{approach, smoothstep};
 use slm_core::view::{Fx, PropKind, PropView};
-use slm_level::{CheckpointId, DynamicId, GATE_TRAVEL, GrappleKind, Layout, metrics};
+use slm_level::{CheckpointId, DynamicId, GATE_TRAVEL, GrappleKind, Layout, Look, Shape, metrics};
 
 use crate::grapple::{Candidate, HookKind, Target};
 use crate::physics::{ColliderInfo, ColliderKind, Physics, group};
@@ -15,6 +15,8 @@ use crate::physics::{ColliderInfo, ColliderKind, Physics, group};
 const SLAB_FUSE: f32 = 0.9;
 /// Slabs on which she reappears, or has to aim from, wait longer.
 const PATIENT_FUSE: f32 = 4.2;
+/// The run-up to a glyph wall: time to get up from the slide before it.
+const RUN_UP_FUSE: f32 = 1.5;
 const SLAB_GRAVITY: f32 = 17.0;
 /// How far the counterweight ring comes down when pulled.
 const RING_TRAVEL: f32 = 1.5;
@@ -223,7 +225,12 @@ impl LevelState {
                     kind: PropKind::Crate,
                     state: 1.0,
                 },
-                Crate { collider },
+                Crate {
+                    collider,
+                    turn: solid.rotation,
+                    half,
+                    life: CRATE_LIFE,
+                },
             ));
         }
         physics.step();
@@ -493,7 +500,9 @@ impl LevelState {
             });
         };
         let at = Mat4::from_translation;
-        push(PropKind::PodLid, at(l.pod), self.pod_open);
+        for side in 0..2 {
+            push(PropKind::PodWing(side), at(l.pod), self.pod_open);
+        }
         push(
             PropKind::AltarSword,
             at(l.altar),
@@ -542,11 +551,18 @@ impl LevelState {
     }
 }
 
-/// Marks a crate entity; combat removes the collider when it breaks.
+/// A crate still in one piece.
 #[derive(Clone, Copy, Debug)]
 pub struct Crate {
     pub collider: ColliderHandle,
+    pub turn: Quat,
+    pub half: Vec3,
+    /// Damage it still stands.
+    pub life: f32,
 }
+
+/// Two cuts, one heavy blow or a handful of bullets.
+const CRATE_LIFE: f32 = 1.0;
 
 impl Slab {
     fn step(&mut self, physics: &mut Physics, events: &mut Vec<GameEvent>, dt: f32) {
@@ -635,5 +651,17 @@ fn slab_fuse(layout: &Layout, position: Vec3, half: Vec3) -> f32 {
         let d = (c.spawn - position).abs();
         d.x <= half.x && d.z <= half.z && d.y < half.y + metrics::STEP_HEIGHT
     });
-    if hosts_spawn { PATIENT_FUSE } else { SLAB_FUSE }
+    let (near, far) = (position.z + half.z, position.z - half.z);
+    let run_up = layout.solids.iter().any(|s| {
+        // The wall begins beside this slab and goes on past its edge.
+        matches!(s.shape, Shape::Box(h) if s.look == Look::GlyphWall
+            && (far..near).contains(&(s.position.z + h.z)))
+    });
+    if hosts_spawn {
+        PATIENT_FUSE
+    } else if run_up {
+        RUN_UP_FUSE
+    } else {
+        SLAB_FUSE
+    }
 }

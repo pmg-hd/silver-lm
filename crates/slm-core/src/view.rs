@@ -43,11 +43,15 @@ pub enum Motion {
     JumpStart,
     /// Airborne, rising or falling according to `velocity.y`.
     Air,
-    Land { hard: bool },
+    Land {
+        hard: bool,
+    },
     /// Forward roll out of a fast landing.
     LandRoll,
     Slide,
-    WallRun { side: Side },
+    WallRun {
+        side: Side,
+    },
     /// Hanging from a ledge by the hands.
     LedgeHang,
     /// Pulling up; `t` follows `progress`.
@@ -65,18 +69,24 @@ pub enum Motion {
     /// Submerged swimming, body pitched along velocity.
     Dive,
     /// Light combo step, 0..=3.
-    Light { step: u8 },
+    Light {
+        step: u8,
+    },
     /// Launcher uppercut slash.
     Launcher,
     /// Light attack while airborne, 0..=2.
-    AirLight { step: u8 },
+    AirLight {
+        step: u8,
+    },
     /// Downward slam.
     Plunge,
     /// Guard raised; becomes `ParryDeflect` when it catches something.
     ParryStance,
     ParryDeflect,
     /// Directional evasive dash. `dir` is in character space (x right, z backwards).
-    Dodge { dir: Vec3 },
+    Dodge {
+        dir: Vec3,
+    },
     Takedown,
     Hurt,
     Knockdown,
@@ -91,7 +101,9 @@ pub enum Motion {
     /// Dormant statue pose.
     Dormant,
     /// Attack wind-up, swing and recovery; `variant` selects the clip, `progress` covers all three.
-    EnemyAttack { variant: u8 },
+    EnemyAttack {
+        variant: u8,
+    },
     /// Rifle shouldered and aiming along `aim`.
     EnemyAim,
     Stagger,
@@ -199,7 +211,14 @@ pub struct Fx {
 
 impl Default for Fx {
     fn default() -> Self {
-        Self { wetness: 0.0, dissolve: 0.0, ghost: 0.0, flash: [0.0; 3], glow: 1.0, near_fade: 1.0 }
+        Self {
+            wetness: 0.0,
+            dissolve: 0.0,
+            ghost: 0.0,
+            flash: [0.0; 3],
+            glow: 1.0,
+            near_fade: 1.0,
+        }
     }
 }
 
@@ -218,8 +237,8 @@ pub struct ActorView {
 /// Movable or stateful pieces of the level. Static architecture never appears here.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum PropKind {
-    /// Stasis pod shell; `state` 0 closed .. 1 open.
-    PodLid,
+    /// Half of the stasis pod shell, 0 left and 1 right; `state` 0 closed .. 1 open.
+    PodWing(u8),
     /// Weapon altar; `state` 1 while the sword is still in it.
     AltarSword,
     /// Temple gate slab; the transform moves, `state` = opening 0..1.
@@ -246,6 +265,44 @@ pub enum PropKind {
     Crate,
     /// Warden shield after being torn off.
     WardenShield,
+    /// Something small and loose that obeys physics.
+    Piece(Piece),
+}
+
+/// What breaks off, falls down or is thrown out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Piece {
+    /// Side of a crate, thin along Z.
+    Panel,
+    /// Edge of a crate, long along Z.
+    Beam,
+    /// Chunk of stone, larger with the number.
+    Rubble(u8),
+    /// Spent casing, standing along Y.
+    Casing,
+}
+
+impl Piece {
+    /// Sizes of rubble.
+    pub const RUBBLE: u8 = 4;
+
+    pub fn all() -> impl Iterator<Item = Self> {
+        [Self::Panel, Self::Beam, Self::Casing]
+            .into_iter()
+            .chain((0..Self::RUBBLE).map(Self::Rubble))
+    }
+
+    /// Half extents, shared by the model and the solver.
+    pub fn half(self) -> Vec3 {
+        match self {
+            Self::Panel => Vec3::new(0.44, 0.44, 0.022),
+            Self::Beam => Vec3::new(0.05, 0.05, 0.49),
+            Self::Rubble(size) => {
+                Vec3::new(0.055, 0.038, 0.046) * [1.0, 1.9, 3.0, 4.4][size as usize]
+            }
+            Self::Casing => Vec3::new(0.009, 0.026, 0.009),
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -296,7 +353,12 @@ pub struct CameraView {
 
 impl Default for CameraView {
     fn default() -> Self {
-        Self { position: Vec3::new(0.0, 1.6, 4.0), rotation: Quat::IDENTITY, fov_y: 0.9, focus: None }
+        Self {
+            position: Vec3::new(0.0, 1.6, 4.0),
+            rotation: Quat::IDENTITY,
+            fov_y: 0.9,
+            focus: None,
+        }
     }
 }
 

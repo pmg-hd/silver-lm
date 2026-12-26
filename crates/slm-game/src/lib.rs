@@ -9,6 +9,7 @@
 pub mod bot;
 pub mod camera;
 pub mod combat;
+pub mod debris;
 pub mod director;
 pub mod enemies;
 pub mod grapple;

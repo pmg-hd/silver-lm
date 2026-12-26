@@ -130,6 +130,8 @@ pub struct Combat {
     blows: Vec<Blow>,
     /// Swing being resolved and who it has already hit.
     struck: (u32, Vec<ActorId>),
+    /// Last swing that hit each crate.
+    struck_crates: std::collections::BTreeMap<hecs::Entity, u32>,
     /// Where pain came from, with its remaining life 0..1.
     pains: Vec<(Vec3, f32)>,
     calm: f32,

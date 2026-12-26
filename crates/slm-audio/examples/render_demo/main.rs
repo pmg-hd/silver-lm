@@ -19,7 +19,7 @@ use slm_core::audio::{AudioState, MusicArea, UiSound};
 use slm_core::events::{Footfall, GameEvent, Impact, PropSound, SurfaceKind, Thing};
 use slm_core::settings::AudioSettings;
 use slm_core::ui_model::Speaker;
-use slm_core::view::ActorKind;
+use slm_core::view::{ActorKind, Piece};
 
 const RATE: u32 = 48_000;
 const FPS: usize = 60;
@@ -563,6 +563,13 @@ fn impacts(stage: &mut Stage, folder: &std::path::Path) -> Result<()> {
         for (surface, speed) in [(Stone, 2.0), (Stone, 7.0), (Dirt, 7.0)] {
             let name = format!("{thing:?} on {surface:?} at {speed} m/s");
             list.push((name, fall(thing, surface, speed)));
+        }
+    }
+    list.push(("crate breaks".into(), GameEvent::CrateBreak { pos }));
+    for piece in Piece::all() {
+        for (surface, speed) in [(Stone, 1.0), (Stone, 4.0), (Dirt, 4.0)] {
+            let name = format!("{piece:?} on {surface:?} at {speed} m/s");
+            list.push((name, fall(Thing::Piece(piece), surface, speed)));
         }
     }
     stage.rest(MusicArea::Title);

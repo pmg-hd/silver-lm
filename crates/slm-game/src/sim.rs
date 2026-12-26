@@ -10,6 +10,7 @@ use slm_level::{CheckpointId, kill_height, terrain};
 use crate::camera::{Camera, CameraAsk};
 use crate::combat::tuning::DOWN_TIME;
 use crate::combat::{self, Combat};
+use crate::debris::Debris;
 use crate::director::Director;
 use crate::enemies::{Encounter, Enemies, Soren, Status};
 use crate::grapple::{Candidate, HookKind, Target};
@@ -24,6 +25,9 @@ use crate::{DebugFlags, STEP};
 /// Closer than this to the waking statue she is still in its duel, metres.
 const DUEL_RANGE: f32 = 12.0;
 
+/// The pod is open before Silver sits up.
+const POD_TIME: f32 = 0.85;
+
 pub struct Sim {
     pub physics: Physics,
     pub level: LevelState,
@@ -33,6 +37,7 @@ pub struct Sim {
     /// Pickups and crates.
     pub world: hecs::World,
     pub enemies: Enemies,
+    pub debris: Debris,
     pub combat: Combat,
     /// On stage while the story wants him there.
     pub soren: Option<Soren>,
@@ -64,6 +69,7 @@ impl Sim {
         let mut world = hecs::World::new();
         level.populate(&mut world, &mut physics);
         let enemies = Enemies::new(&mut physics);
+        let debris = Debris::new(&mut physics);
         let mut camera = Camera::title(layout.player_yaw, layout.player_start);
         camera.set_shake_scale(gameplay.camera_shake);
         let mut rescue = Rescue::default();
@@ -79,6 +85,7 @@ impl Sim {
             controls: Controls::new(controls),
             world,
             enemies,
+            debris,
             combat: Combat::default(),
             soren: None,
             rescue,
@@ -139,9 +146,15 @@ impl Sim {
         self.level.pod_open = approach(
             self.level.pod_open,
             if self.begun { 1.0 } else { 0.0 },
-            dt / 1.1,
+            dt / POD_TIME,
         );
-        self.physics.step();
+        self.debris.step(
+            &mut self.physics,
+            self.player.pos,
+            self.level.escape_time().is_some(),
+            &mut self.events,
+            dt,
+        );
 
         let hooks = self.hooks();
         let foes = combat::aim::foes(&self.enemies, self.combat.lock);
@@ -179,6 +192,8 @@ impl Sim {
         self.step_failure(dt);
         self.step_direction(first_event, dt);
         self.step_air(dt);
+        self.debris
+            .react(&mut self.physics, &self.events[first_event..]);
 
         for event in &self.events[first_event..] {
             self.camera.on_event(event);

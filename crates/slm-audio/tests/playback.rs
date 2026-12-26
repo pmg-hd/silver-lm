@@ -207,7 +207,10 @@ fn every_event() -> Vec<GameEvent> {
             Thing::Guardian,
             Thing::Warden,
             Thing::Drone,
-        ] {
+        ]
+        .into_iter()
+        .chain(slm_core::view::Piece::all().map(Thing::Piece))
+        {
             let hit = slm_core::events::Impact {
                 pos,
                 thing,

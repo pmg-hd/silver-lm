@@ -11,11 +11,15 @@ use super::tuning as t;
 use super::{PlayerActs, Strike, StrikeKind};
 use crate::enemies::{Blow, Effect, Enemy, Lift, Source, Wound};
 use crate::grapple::HookAction;
+use crate::level::{Crate, Place};
 use crate::player::{Answer, Incoming, State};
 use crate::sim::Sim;
 
 /// Extra reach around a dodging Silver in which a bullet counts as a near miss.
 const NEAR_MISS: f32 = 0.55;
+/// Damage to crates.
+const CRATE_CUT: f32 = 0.5;
+const CRATE_SHOT: f32 = 0.2;
 
 fn surface(kind: ActorKind) -> SurfaceKind {
     match kind {
@@ -45,6 +49,60 @@ pub fn strike(sim: &mut Sim) {
         sim.combat.struck.1.push(id);
         cut(sim, &strike, id);
     }
+    if !matches!(strike.kind, StrikeKind::Takedown(_)) {
+        cut_crates(sim, &strike);
+    }
+}
+
+/// Crates in the way of the blade. One swing cuts each of them once.
+fn cut_crates(sim: &mut Sim, strike: &Strike) {
+    let already = &sim.combat.struck_crates;
+    let mut struck = Vec::new();
+    for (entity, place, crate_) in sim.world.query_mut::<(hecs::Entity, &Place, &Crate)>() {
+        let local = crate_.turn.inverse() * (strike.feet + Vec3::Y * 0.9 - place.position);
+        let inside = local.clamp(-crate_.half, crate_.half);
+        let point = place.position + crate_.turn * inside;
+        let to = flat(point - strike.feet);
+        let gap = to.length();
+        let ahead = gap < 0.35 || to.angle_between(strike.dir) < strike.cut.half_arc;
+        let level = (point.y - strike.feet.y - 0.9).abs() < 1.2;
+        if gap < strike.cut.reach && ahead && level && already.get(&entity) != Some(&strike.serial)
+        {
+            struck.push((entity, point));
+        }
+    }
+    let heavy = strike.cut.hitstop >= 0.08;
+    for (entity, point) in struck {
+        sim.combat.struck_crates.insert(entity, strike.serial);
+        sim.events.push(GameEvent::SwordHit {
+            pos: point,
+            dir: strike.dir,
+            surface: SurfaceKind::Metal,
+            heavy,
+        });
+        sim.combat.tempo.hit(strike.cut.hitstop * 0.6);
+        sim.camera.shake(if heavy { 0.24 } else { 0.12 });
+        dent(sim, entity, if heavy { 1.0 } else { CRATE_CUT }, strike.dir);
+    }
+}
+
+/// Damages a crate and takes it apart when it has had enough.
+fn dent(sim: &mut Sim, entity: hecs::Entity, damage: f32, dir: Vec3) {
+    let Ok((place, crate_)) = sim.world.query_one_mut::<(&Place, &mut Crate)>(entity) else {
+        return;
+    };
+    crate_.life -= damage;
+    if crate_.life > 1e-3 {
+        return;
+    }
+    let (center, crate_) = (place.position, *crate_);
+    sim.world
+        .despawn(entity)
+        .expect("the entity was just found");
+    sim.physics.remove(crate_.collider);
+    sim.debris
+        .shatter(&mut sim.physics, center, crate_.turn, crate_.half.x, dir);
+    sim.events.push(GameEvent::CrateBreak { pos: center });
 }
 
 fn touches(strike: &Strike, enemy: &Enemy) -> bool {
@@ -286,8 +344,17 @@ pub fn bullets(sim: &mut Sim, dt: f32) {
         } else {
             fly_at_enemies(sim, bullet, next)
         };
-        if flies_on && let End::Wall(impact) = end {
+        if flies_on && let End::Wall(impact, collider) = end {
             sim.events.push(impact);
+            let struck = sim
+                .world
+                .query_mut::<(hecs::Entity, &Crate)>()
+                .into_iter()
+                .find(|(_, c)| c.collider == collider)
+                .map(|(entity, _)| entity);
+            if let Some(entity) = struck {
+                dent(sim, entity, CRATE_SHOT, flat(bullet.direction()));
+            }
         }
         bullet.range -= next.distance(bullet.position);
         bullet.position = next;

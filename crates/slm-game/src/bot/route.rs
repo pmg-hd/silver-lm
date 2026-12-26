@@ -331,12 +331,13 @@ pub fn escape() -> Vec<Section> {
             name: "bridge",
             from_z: -230.0,
             steps: vec![
-                Step::to("sprint", [0.0, 4.0, -256.0], PastZ(-251.3)).gait(Sprint),
-                Step::to("jump", [-0.4, 4.0, -262.0], LandedPastZ(-255.4))
+                Step::to("sprint", [0.0, 4.0, -252.0], PastZ(-247.3)).gait(Sprint),
+                Step::to("jump", [-0.4, 4.0, -258.0], LandedPastZ(-251.4))
                     .gait(Sprint)
                     .hold(Buttons::JUMP),
-                Step::to("beam", [-0.8, 4.0, -264.0], PastZ(-258.8)).gait(Sprint),
-                Step::to("slide", [-0.9, 4.0, -264.0], PastZ(-262.4)).tap(Buttons::CROUCH),
+                Step::to("beam", [-0.8, 4.0, -260.0], PastZ(-254.6)).gait(Sprint),
+                Step::to("slide", [-0.9, 4.0, -262.0], PastZ(-260.0)).tap(Buttons::CROUCH),
+                Step::to("run up", [-1.4, 4.0, -266.0], PastZ(-264.0)).gait(Sprint),
                 Step::to("jump to the wall", [-1.9, 4.0, -270.0], Motion(is_wall_run))
                     .hold(Buttons::JUMP)
                     .timeout(2.0),

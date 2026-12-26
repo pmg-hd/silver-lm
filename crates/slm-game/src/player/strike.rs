@@ -28,6 +28,8 @@ const TAKE_SWORD_CUT: f32 = 1.5;
 const PLUNGE_HEIGHT: f32 = 0.35;
 /// Distance to the altar at which the weapons can be taken.
 const ALTAR_REACH: f32 = 2.1;
+/// Distance from which the hand gets to the grip.
+const ALTAR_ARM: f32 = 0.78;
 
 const TAKEDOWN_CUT: Cut = Cut {
     duration: t::TAKEDOWN_TIME,
@@ -87,6 +89,11 @@ impl Combo {
             self.air = 0;
         }
     }
+}
+
+/// Grip of the sword that waits in the altar.
+pub(super) fn altar_grip() -> Vec3 {
+    slm_level::layout().altar + Vec3::Y * slm_level::ALTAR_GRIP
 }
 
 impl Player {
@@ -550,7 +557,14 @@ impl Player {
         if self.time >= TAKE_SWORD_TIME || moving {
             return self.resume();
         }
-        self.vel = Vec3::ZERO;
+        // Whoever asked from further away steps up while reaching out.
+        let to = flat(slm_level::layout().altar - self.pos);
+        let missing = (to.length() - ALTAR_ARM).max(0.0);
+        self.vel = if self.time < TAKE_SWORD_GRAB {
+            to.normalize_or_zero() * (missing * 9.0).min(3.2)
+        } else {
+            Vec3::ZERO
+        };
         self.walk(ctx);
     }
 

@@ -52,6 +52,7 @@ impl Snapshot {
             };
             props.push((entity.to_bits().get(), view));
         }
+        sim.debris.props(&sim.physics, &mut props);
         let layout = slm_level::layout();
         let mut actors = vec![player.view(camera.forward)];
         actors.extend(sim.enemies.iter().map(Enemy::view));
@@ -200,6 +201,7 @@ fn mix_actor(a: &ActorView, b: &ActorView, t: f32) -> ActorView {
 
 fn mix_prop(a: &PropView, b: &PropView, t: f32) -> PropView {
     let mut out = b.clone();
+    out.state = mix(a.state, b.state, t);
     if a.transform == b.transform {
         return out;
     }
@@ -208,7 +210,6 @@ fn mix_prop(a: &PropView, b: &PropView, t: f32) -> PropView {
     if pa.distance_squared(pb) < JUMP_CUT * JUMP_CUT {
         out.transform =
             Mat4::from_scale_rotation_translation(scale, ra.slerp(rb, t), pa.lerp(pb, t));
-        out.state = mix(a.state, b.state, t);
     }
     out
 }

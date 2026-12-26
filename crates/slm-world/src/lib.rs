@@ -45,8 +45,7 @@ pub fn prop_pose(kind: PropKind, state: f32, time: f32) -> Mat4 {
     props::pose(kind, state, time)
 }
 
-/// Where the blade of the sword enters the altar, relative to the `AltarSword` prop; +Y points
-/// from the tip towards the grip.
+/// Socket of the sword while it stands in the altar, relative to the `AltarSword` prop.
 pub fn altar_sword_socket() -> Mat4 {
     props::altar_sword_socket()
 }

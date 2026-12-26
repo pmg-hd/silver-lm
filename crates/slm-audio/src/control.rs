@@ -10,7 +10,7 @@ use slm_core::audio::{AudioState, MusicArea, UiSound};
 use slm_core::events::{Footfall, GameEvent, Impact, PropSound, SurfaceKind, Thing};
 use slm_core::settings::AudioSettings;
 use slm_core::ui_model::Speaker;
-use slm_core::view::ActorKind;
+use slm_core::view::{ActorKind, Piece};
 
 use crate::physical::{Blow, Sounding, contact_time};
 use crate::ring::Sender;
@@ -410,6 +410,7 @@ impl AudioControl {
                 });
             }
             GameEvent::Impact { hit, .. } => self.impact(&hit),
+            GameEvent::CrateBreak { pos } => self.shatter(pos),
             GameEvent::Takedown { pos } => self.play(at(Sfx::Takedown, pos)),
             GameEvent::CombatStart => self.send(Command::Cue(Cue::FightStart)),
             GameEvent::CombatEnd => self.send(Command::Cue(Cue::FightEnd)),
@@ -523,6 +524,9 @@ impl AudioControl {
             surface,
             speed,
         } = *hit;
+        if let Thing::Piece(piece) = thing {
+            return self.clatter(pos, piece, surface, speed);
+        }
         // What a fall from a bit less than two metres does counts as one.
         let force = (speed / 6.0).clamp(0.03, 1.8);
         let size = self.range(0.92, 1.08);
@@ -564,6 +568,7 @@ impl AudioControl {
                 ring(Sounding::Armour, 0.45, 4, size * 0.7, 0.05);
                 0.6
             }
+            Thing::Piece(_) => unreachable!("handled above"),
         };
         let answer = match surface {
             SurfaceKind::Stone => Sounding::Slab,
@@ -579,6 +584,66 @@ impl AudioControl {
             }
         };
         ring(answer, 0.8 * weight, 2, 1.15, 0.0);
+    }
+
+    /// Something loose bouncing about. The smaller it is, the higher it sounds.
+    fn clatter(&mut self, pos: Vec3, piece: Piece, surface: SurfaceKind, speed: f32) {
+        let force = (speed / 4.0).clamp(0.02, 1.4);
+        let (what, gain, contacts, size) = match piece {
+            Piece::Panel => (Sounding::Sheet, 0.9, 3, 1.0),
+            Piece::Beam => (Sounding::Beam, 0.8, 2, 1.0),
+            Piece::Rubble(k) => {
+                let size = [0.32, 0.6, 1.0, 1.5][k as usize];
+                (Sounding::Rock, 0.30 + 0.22 * size, 2, size)
+            }
+            Piece::Casing => (Sounding::Casing, 1.4, 1, 1.0),
+        };
+        let size = size * self.range(0.88, 1.12);
+        // Soil and grass hold on to what falls on them.
+        let held = matches!(surface, SurfaceKind::Grass | SurfaceKind::Dirt);
+        if surface == SurfaceKind::Water {
+            let gain = (gain * force * 0.7).min(0.8);
+            return self.play(at(Sfx::SplashSmall, pos).gain(gain));
+        }
+        if held && piece != Piece::Casing {
+            let gain = (gain * force * 0.8).min(0.9);
+            self.play(
+                at(Sfx::ImpactSoft, pos)
+                    .gain(gain)
+                    .pitch(1.15 / size.sqrt()),
+            );
+        }
+        self.strike(Blow {
+            gain: gain * force * if held { 0.4 } else { 1.0 },
+            contacts,
+            size,
+            contact: contact_time(what, surface, speed),
+            ..Blow::on(what, pos)
+        });
+    }
+
+    /// A crate bursting: its sides let go one after the other.
+    fn shatter(&mut self, pos: Vec3) {
+        for (k, (what, gain)) in [
+            (Sounding::Panel, 1.3),
+            (Sounding::Sheet, 1.2),
+            (Sounding::Beam, 0.9),
+            (Sounding::Sheet, 0.7),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let size = self.range(0.85, 1.15);
+            self.strike(Blow {
+                gain,
+                contacts: 4,
+                size,
+                delay: k as f32 * 0.022,
+                contact: contact_time(what, SurfaceKind::Metal, 8.0),
+                ..Blow::on(what, pos)
+            });
+        }
+        self.play(at(Sfx::CollapseSmall, pos).gain(0.55).pitch(1.3));
     }
 
     /// Her blade against something: both ring for as long as they are let.

@@ -6,9 +6,11 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use glam::{Mat4, Quat, Vec2, Vec3};
 use slm_core::math::Rng;
 use slm_core::scene::PointLight;
+use slm_core::view::Piece;
 use slm_level::{layout, terrain};
 
 use crate::kit::{Canvas, Mat, Mesh, Poly, RowUv, Skin, Tag, at, basis, lathe, sweep};
+use crate::masonry::stone_tint;
 
 /// Vertex tint that dyes the dark tarpaulin.
 const RED_CLOTH: [f32; 4] = [4.6, 0.55, 0.42, 1.0];
@@ -35,6 +37,59 @@ fn rod(canvas: &mut Canvas, mat: Mat, a: Vec3, b: Vec3, radius: f32) {
         |_| radius,
         |_, _| [1.0; 4],
     );
+}
+
+/// One of the loose pieces: what is left of a crate, a chunk of stone or a casing.
+pub fn piece(piece: Piece) -> Canvas {
+    let mut canvas = Canvas::default();
+    let h = piece.half();
+    let id = Mat4::IDENTITY;
+    match piece {
+        Piece::Panel => {
+            block(&mut canvas, Mat::Plate, id, Vec3::ZERO, h, 0.006);
+            for x in [-0.42f32, 0.42] {
+                let strap = Vec3::new(h.x * 0.06, h.y * 0.98, 0.008);
+                let front = Vec3::new(x * h.x, 0.0, h.z);
+                block(&mut canvas, Mat::Copper, id, front, strap, 0.004);
+            }
+        }
+        Piece::Beam => block(&mut canvas, Mat::Steel, id, Vec3::ZERO, h, 0.012),
+        Piece::Rubble(size) => {
+            let r = &mut Rng::new(0x57_0E + u64::from(size) * 131);
+            let mut p = if size % 2 == 0 {
+                Poly::rock(h * 1.1, 7, r)
+            } else {
+                Poly::cuboid(h)
+            };
+            p.chip(3, h.x * 0.6, r);
+            let skin = Skin::tinted(stone_tint(r) * 0.97, h.x * 0.10);
+            p.emit(canvas.on(Mat::Stone), id, &skin.shuffled(r));
+        }
+        Piece::Casing => {
+            let profile = [
+                (0.0, -h.y),
+                (h.x * 1.12, -h.y),
+                (h.x * 1.12, -h.y * 0.86),
+                (h.x * 0.92, -h.y * 0.80),
+                (h.x, -h.y * 0.70),
+                (h.x, h.y),
+                (h.x * 0.8, h.y),
+                (h.x * 0.8, 0.0),
+                (0.0, 0.0),
+            ]
+            .map(|(x, y)| Vec2::new(x, y));
+            lathe(
+                canvas.on(Mat::Copper),
+                id,
+                &profile,
+                10,
+                RowUv::World,
+                |_, _| 1.0,
+                |_| [1.25, 1.1, 0.75, 1.0],
+            );
+        }
+    }
+    canvas
 }
 
 /// Supply crate centred on the origin: plated faces inside a steel cage, two straps and a lamp.

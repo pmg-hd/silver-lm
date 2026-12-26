@@ -7,7 +7,7 @@ licence and modifications. Only licences compatible with redistribution next to 
 
 | Files | Notes |
 | --- | --- |
-| `docs/concept/*`, `assets/ui/title.png`, `assets/ui/icon.png` | Concept art and logo provided by the author; the icon is cropped from the logo |
+| `docs/concept/*`, `assets/ui/title.png`, `assets/ui/icon.png`, `crates/silver/windows/silver.ico` | Concept art and logo provided by the author; the icons are cropped from the logo |
 | `assets/models/*.glb` | Modelled by the Blender scripts in `tools/character`, `tools/machines` and `tools/syndicate` (the five bodies start from MakeHuman, see below) |
 | `assets/textures/**` | Painted by the scripts in `tools/textures` |
 | `assets/dialogue/prologue.ron`, `assets/locales/**` | Script of the prologue and every text in English, Spanish and Japanese |
