@@ -525,8 +525,8 @@ def _ears(ctx):
     a = np.linspace(0, 2 * np.pi, n, endpoint=False)
     # Outline in the (back, up) plane: wide above, narrow lobe.
     r = 0.0118 + 0.0030 * np.cos(a - 1.0) + 0.0008 * np.cos(2 * a)
-    ox, oy = r * np.cos(a), 0.0225 * np.sin(a) * (1 + 0.04 * np.cos(a))
-    rings = [(0.96, -0.0090), (1.04, 0.0025), (1.0, 0.0052), (0.86, 0.0048), (0.74, 0.0016), (0.45, -0.0004), (0.05, -0.0008)]
+    ox, oy = r * np.cos(a), 0.0272 * np.sin(a) * (1 + 0.04 * np.cos(a))
+    rings = [(0.96, -0.0090), (1.04, 0.0025), (1.0, 0.0052), (0.86, 0.0048), (0.74, 0.0016), (0.45, -0.0004), (0.0, -0.0008)]
     out = []
     for side in (1, -1):
         base = np.array([side * 0.0735, 1.5495, -0.034])
@@ -544,11 +544,11 @@ def _ears(ctx):
         if (f @ nrm).sum() < 0:
             p.tri = p.tri[:, ::-1]
         out.append(p)
-        lobe = base + up * -0.0225 + back * 0.001 + nrm * 0.0055
+        lobe = base + up * -0.0268 + back * 0.001 + nrm * 0.0055
         ring = np.array([lobe + [0, -0.0022 + 0.0030 * np.cos(q), 0.0030 * np.sin(q)] for q in np.linspace(0, 2 * np.pi, 9)[:-1]])
         out.append(sweep(ring, np.broadcast_to([side * 1.0, 0, 0], ring.shape), tube_profile(0.0007, 5), closed=True, rect=ctx.plain, uv=(0.5, 0.5), outline=0.3))
-        for d in diamond_mount(0.0056, 0.0115, 0.0022, rim=0.74, gold=ctx.plain, inner_ring=False):
-            out.append(place(d, lobe + [side * 0.0005, -0.0105, 0], unit([side * 1.0, 0, 0.55])))
+        for d in diamond_mount(0.0062, 0.0125, 0.0014, rim=0.74, gold=ctx.plain, inner_ring=False):
+            out.append(place(d, lobe + [side * 0.0005, -0.0150, 0], unit([side * 1.0, 0, 0.55])))
     return out
 
 

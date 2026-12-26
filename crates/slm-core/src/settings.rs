@@ -114,7 +114,7 @@ impl GraphicsSettings {
             Preset::Medium => Self {
                 preset,
                 render_scale: 0.85,
-                anti_aliasing: AntiAliasing::Fxaa,
+                anti_aliasing: AntiAliasing::Taa,
                 reflections: Quality::Medium,
                 water: Quality::Medium,
                 shadows: Quality::Medium,
