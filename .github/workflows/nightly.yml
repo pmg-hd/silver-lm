@@ -1,0 +1,128 @@
+# Every push to main is tested, packaged for Linux and Windows and published as the "nightly"
+# pre-release, which always holds the latest build.
+name: Nightly
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: nightly
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_VERSION: 1.100.1
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install libraries and a software Vulkan driver
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1 libasound2-dev \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxtst-dev \
+            libxkbcommon-dev libwayland-dev wayland-protocols libdecor-0-dev libegl-dev libgles-dev \
+            libpulse-dev libpipewire-0.3-dev libudev-dev libdbus-1-dev libibus-1.0-dev
+      - run: rustup toolchain install "$RUST_VERSION" --profile minimal && rustup default "$RUST_VERSION"
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: test-${{ env.RUST_VERSION }}-${{ hashFiles('Cargo.lock') }}
+      - run: cargo test --workspace --locked
+
+  package:
+    runs-on: ubuntu-latest
+    # An older system keeps the Linux build compatible with more distributions.
+    container: ubuntu:22.04
+    timeout-minutes: 60
+    strategy:
+      matrix:
+        platform: [linux, windows]
+    steps:
+      - name: Install build tools
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl git python3 zip \
+            build-essential cmake ninja-build pkg-config gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 \
+            libasound2-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev \
+            libxtst-dev libxkbcommon-dev libwayland-dev wayland-protocols libdecor-0-dev libegl-dev \
+            libgles-dev libpulse-dev libpipewire-0.3-dev libudev-dev libdbus-1-dev libibus-1.0-dev
+      - uses: actions/checkout@v6
+      - name: Install Rust
+        run: |
+          curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain "$RUST_VERSION" \
+            --target x86_64-pc-windows-gnu
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - run: tools/package.sh ${{ matrix.platform }}
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ${{ matrix.platform }}
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
+          compression-level: 0
+          if-no-files-found: error
+
+  # The Windows build is made on Linux, so it has to prove itself on the real thing.
+  windows-smoke-test:
+    needs: package
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: windows
+      - name: Draw the title screen and the first steps
+        shell: bash
+        run: |
+          7z x -y ./*.zip > /dev/null
+          cd silver-and-the-last-meridian-*/
+          run() { RUST_LOG=info RUST_BACKTRACE=1 timeout 400 ./silver.exe --headless --preset low --size 640x360 --fps 10 "$@"; }
+          run --title --skip 4 --seconds 1 --every 5 --out ../shots/title
+          run --skip 14 --seconds 1 --every 5 --out ../shots/game
+          ls -l ../shots/*
+          test -n "$(ls ../shots/title/*.png)" && test -n "$(ls ../shots/game/*.png)"
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: windows-screenshots
+          path: shots
+          retention-days: 7
+
+  publish:
+    needs: [test, package, windows-smoke-test]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          path: packages
+          pattern: "{linux,windows}"
+          merge-multiple: true
+      - name: Replace the nightly release
+        run: |
+          cat > notes.md <<EOF
+          Automatic build of \`${GITHUB_SHA::7}\`, $(date -u '+%Y-%m-%d %H:%M') UTC.
+
+          - **Windows:** extract the zip and run \`silver.exe\`.
+          - **Linux:** extract the tar.gz and run \`./silver\`.
+          EOF
+          gh release delete nightly --cleanup-tag --yes || true
+          gh release create nightly packages/*.tar.gz packages/*.zip \
+            --target "$GITHUB_SHA" --prerelease --title "Nightly" --notes-file notes.md
