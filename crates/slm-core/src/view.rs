@@ -3,7 +3,7 @@
 use glam::{Mat4, Quat, Vec3};
 
 use crate::audio::AudioState;
-use crate::events::GameEvent;
+use crate::events::{GameEvent, Rub};
 use crate::ui_model::HudModel;
 
 /// Everything with a skeleton or an individual look.
@@ -408,5 +408,7 @@ pub struct GameView {
     pub atmosphere: Atmosphere,
     pub hud: HudModel,
     pub audio: AudioState,
+    /// What slides or rolls right now.
+    pub rubs: Vec<Rub>,
     pub events: Vec<GameEvent>,
 }

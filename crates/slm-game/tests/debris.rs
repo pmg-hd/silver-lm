@@ -150,3 +150,34 @@ fn there_is_an_end_to_it() {
     }
     assert!(sim.debris.is_empty(), "{} are left", sim.debris.len());
 }
+
+/// Pieces of a crate scrape over the ground while they settle, and are silent afterwards.
+#[test]
+fn pieces_are_heard_until_they_rest() {
+    let mut pad = before_a_crate(1.5);
+    let mut heard = 0;
+    let rubs = |pad: &Pad| {
+        let mut out = Vec::new();
+        pad.sim.debris.rubs(&pad.sim.physics, &mut out);
+        out
+    };
+    for i in 0..600 {
+        let cut = i < 240 && i % 54 < 4;
+        let held = if cut {
+            Buttons::LIGHT
+        } else {
+            Buttons::empty()
+        };
+        pad.step(held, Vec2::ZERO);
+        let now = rubs(&pad);
+        assert!(now.len() <= 4);
+        for rub in &now {
+            assert!(rub.velocity.length() > 0.2 && (0.0..=1.0).contains(&rub.slip));
+            assert!(rub.pos.is_finite());
+        }
+        heard += usize::from(!now.is_empty());
+    }
+    println!("heard in {heard} steps");
+    assert!(heard > 5, "heard in {heard} steps");
+    assert!(rubs(&pad).is_empty());
+}

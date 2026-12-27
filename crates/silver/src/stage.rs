@@ -6,7 +6,7 @@ use std::collections::{HashMap, VecDeque};
 use anyhow::Result;
 use glam::{Mat4, Quat, Vec3};
 use slm_anim::{AnimEnv, Animator, CharacterAsset, ClipLibrary, Sockets};
-use slm_core::events::{Footfall, Impact, SurfaceKind, Thing};
+use slm_core::events::{Footfall, Impact, Rub, Slider, SurfaceKind, Thing};
 use slm_core::material::Texture;
 use slm_core::mesh::ModelData;
 use slm_core::scene::{
@@ -32,6 +32,10 @@ const BRIDGE_SLABS: u8 = 8;
 const TRAIL_SECONDS: f32 = 0.2;
 /// Blade span used by the trail, metres from the grip along the blade.
 const BLADE: (f32, f32) = (0.28, 1.18);
+/// Fastest a blade is taken to scrape along a wall, in metres per second.
+const MAX_GRAZE: f32 = 18.0;
+/// Keys of blades among everything that rubs.
+const GRAZE_KEY: u64 = 1 << 40;
 
 /// CPU-side content, produced on a loading thread.
 pub struct Content {
@@ -103,6 +107,10 @@ struct DronePart {
 struct Puppet {
     animator: Animator,
     trail: VecDeque<(Vec3, Vec3, f32)>,
+    /// Where the blade cuts into a wall, how that place moves along it and what it is made of.
+    graze: Option<(Vec3, Vec3, SurfaceKind)>,
+    /// Tip of the swinging blade in the last picture, and when that was.
+    tip: Option<(Vec3, f64)>,
     last_seen: u64,
 }
 
@@ -117,6 +125,7 @@ pub struct Stage {
     frame: SceneFrame,
     footfalls: Vec<Footfall>,
     crashes: Vec<Impact>,
+    rubs: Vec<Rub>,
     counter: u64,
     breath: f32,
 }
@@ -157,6 +166,7 @@ impl Stage {
             frame: SceneFrame::default(),
             footfalls: Vec::new(),
             crashes: Vec::new(),
+            rubs: Vec::new(),
             counter: 0,
             breath: 0.0,
         })
@@ -181,6 +191,11 @@ impl Stage {
         &self.crashes
     }
 
+    /// Everything that slides or rolls in the last picture.
+    pub fn rubs(&self) -> &[Rub] {
+        &self.rubs
+    }
+
     /// Builds the renderer input for the current view. Returns the rumble requested by events.
     pub fn update(&mut self, game: &Game, time: f32, dt: f32, physics: PhysicsRate) -> Vec<Rumble> {
         let view = game.view();
@@ -198,6 +213,7 @@ impl Stage {
         let sim_dt = dt * view.atmosphere.time_scale;
         self.footfalls.clear();
         self.crashes.clear();
+        self.rubs.clone_from(&view.rubs);
         let mut bracer = Vec3::ZERO;
         for actor in &view.actors {
             if actor.kind == ActorKind::Drone {
@@ -211,6 +227,7 @@ impl Stage {
         }
         let counter = self.counter;
         self.puppets.retain(|_, p| p.last_seen == counter);
+        self.effects.rub(&self.rubs, sim_dt);
 
         for prop in &view.props {
             self.push_prop(prop, time);
@@ -273,6 +290,8 @@ impl Stage {
         let puppet = self.puppets.entry(actor.id).or_insert_with(|| Puppet {
             animator: Animator::new(asset, &self.clips),
             trail: VecDeque::new(),
+            graze: None,
+            tip: None,
             last_seen: 0,
         });
         puppet.last_seen = self.counter;
@@ -373,6 +392,23 @@ impl Stage {
         }
 
         Self::advance_trail(puppet, &sockets, load.blade_trail, dt);
+        if matches!(actor.kind, ActorKind::Silver | ActorKind::Guardian) {
+            let chest = actor.position + Vec3::Y * height * 0.65;
+            if let Some((crash, normal)) = Self::graze(game, puppet, chest, load.blade_trail, view.time) {
+                self.effects.impact(crash.pos, normal, crash.surface, 0.8);
+                self.crashes.push(crash);
+            }
+            if let Some((pos, velocity, surface)) = puppet.graze {
+                self.rubs.push(Rub {
+                    key: GRAZE_KEY | u64::from(actor.id),
+                    what: Slider::Blade,
+                    surface,
+                    pos,
+                    velocity,
+                    slip: 1.0,
+                });
+            }
+        }
         if puppet.trail.len() > 2 {
             let hostile = matches!(actor.kind, ActorKind::Guardian | ActorKind::Warden);
             let color = if hostile { Vec3::new(1.6, 1.5, 1.2) } else { Vec3::new(0.7, 2.2, 4.2) };
@@ -396,6 +432,38 @@ impl Stage {
             let at = |d: f32| sockets.hand_right.transform_point3(Vec3::NEG_Z * d);
             puppet.trail.push_back((at(BLADE.0), at(BLADE.1), 0.0));
         }
+    }
+
+    /// Follows a swinging blade through whatever wall it meets; `now` is the time of the world.
+    /// Returns the blow of the first contact and the direction the wall faces.
+    fn graze(game: &Game, puppet: &mut Puppet, chest: Vec3, strength: f32, now: f64) -> Option<(Impact, Vec3)> {
+        let edge = puppet.trail.back().filter(|_| strength > 0.05).map(|p| (p.0, p.1));
+        let Some((hilt, tip)) = edge else {
+            (puppet.graze, puppet.tip) = (None, None);
+            return None;
+        };
+        // The time of the world, because it nearly stops for a moment when a blow lands.
+        let before = puppet.tip.replace((tip, now)).filter(|(_, then)| now > then + 1e-5);
+        let wall = game.wall_between(chest, hilt).or_else(|| game.wall_between(hilt, tip));
+        let Some((pos, normal, surface)) = wall else {
+            puppet.graze = None;
+            return None;
+        };
+        let since = before.map_or(f32::INFINITY, |(_, then)| (now - then) as f32);
+        if let Some((last, velocity, _)) = puppet.graze {
+            let velocity = if since.is_finite() {
+                ((pos - last) / since).clamp_length_max(MAX_GRAZE)
+            } else {
+                velocity
+            };
+            puppet.graze = Some((pos, velocity, surface));
+            return None;
+        }
+        let velocity = before.map_or(Vec3::ZERO, |(old, _)| ((tip - old) / since).clamp_length_max(MAX_GRAZE));
+        puppet.graze = Some((pos, velocity, surface));
+        let speed = velocity.length();
+        // A blade that is hardly moving only touches.
+        (speed > 2.0).then_some((Impact { pos, thing: Thing::Blade, surface, speed }, normal))
     }
 
     fn push_diving_breath(&mut self, silver: &ActorView, sockets: &Sockets, dt: f32) {

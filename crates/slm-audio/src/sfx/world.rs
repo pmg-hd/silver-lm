@@ -13,7 +13,7 @@ pub fn pod_open(v: &mut Vary) -> Fx {
     let drops = bubbles(v, 9, 1.0, 1.6, 900.0, 2_400.0);
     Fx::new(3.4)
         .layer(0.60, struck(0.8, &v.body(GLASS, 1.2)))
-        .layer(0.80, thump(150.0, 52.0, 0.06, 0.26))
+        .layer(0.80, thump(150.0, 52.0, 0.26))
         .at(0.06, 0.24, debris(260.0, GLASS, 0.50))
         .at(
             0.10,
@@ -40,7 +40,7 @@ pub fn pod_open(v: &mut Vary) -> Fx {
             dust(120.0, 0.0010).ring(PLATE).env(0.30, 1.10, 0.0, 0.0),
         )
         .at(1.75, 0.75, struck(0.5, &v.body(STATUE, 1.1)))
-        .at(1.75, 0.65, thump(120.0, 46.0, 0.07, 0.28))
+        .at(1.75, 0.65, thump(120.0, 46.0, 0.28))
         .layer(0.12, frost)
         .layer(0.10, drops)
         .glue(1.2)
@@ -57,7 +57,7 @@ pub fn altar_release(v: &mut Vary) -> Fx {
     };
     Fx::new(3.2)
         .layer(0.80, struck(0.5, &v.body(STATUE, 1.1)))
-        .layer(0.75, thump(130.0, 50.0, 0.06, 0.24))
+        .layer(0.75, thump(130.0, 50.0, 0.24))
         .at(0.08, 0.32, debris(420.0, PEBBLES, 0.60))
         .at(0.16, 0.50, struck(0.5, &v.body(STATUE, 0.9)))
         .at(
@@ -97,7 +97,7 @@ pub fn gate_grind(v: &mut Vary) -> Fx {
                 .tremolo(6.5, 0.4)
                 .env(0.40, 3.6, 0.0, 0.0),
         )
-        .layer(0.60, thump(120.0, 50.0, 0.06, 0.30));
+        .layer(0.60, thump(120.0, 50.0, 0.30));
     for i in 0..9 {
         let at = 0.30 + i as f32 * 0.42 + v.range(-0.03, 0.03);
         let size = v.range(1.1, 1.4);
@@ -108,7 +108,7 @@ pub fn gate_grind(v: &mut Vary) -> Fx {
 
 pub fn gate_thud(v: &mut Vary) -> Fx {
     Fx::new(2.6)
-        .layer(1.0, thump(v.near(112.0, 0.05), 27.0, 0.12, 0.85))
+        .layer(1.0, thump(v.near(112.0, 0.05), 27.0, 0.85))
         .layer(0.95, struck(0.45, &v.body(STATUE, 1.4)))
         .layer(0.70, rumble(slide(2_600.0, 160.0, 0.45)).decay(0.80))
         .layer(0.50, noise(PINK).bp(1_100.0, 0.35).decay(0.12))
@@ -159,7 +159,7 @@ pub fn statue_awaken(v: &mut Vary) -> Fx {
             .at(at + jitter, 0.75, struck(0.6, &v.body(STATUE, size)))
             .at(at + jitter, 0.30, noise(WHITE).bp(2_000.0, 0.5).decay(0.03));
     }
-    fx.at(1.30, 0.80, thump(120.0, 44.0, 0.08, 0.34)).glue(1.5)
+    fx.at(1.30, 0.80, thump(120.0, 44.0, 0.34)).glue(1.5)
 }
 
 fn barrier(v: &mut Vary, from: f32, to: f32, swell: f32, fall: f32) -> Fx {
@@ -181,7 +181,7 @@ fn barrier(v: &mut Vary, from: f32, to: f32, swell: f32, fall: f32) -> Fx {
 
 pub fn barrier_up(v: &mut Vary) -> Fx {
     barrier(v, 73.4, 146.8, 0.45, 1.00)
-        .layer(0.75, thump(170.0, 60.0, 0.06, 0.26))
+        .layer(0.75, thump(170.0, 60.0, 0.26))
         .at(
             0.42,
             0.40,
@@ -209,7 +209,7 @@ pub fn mechanism(v: &mut Vary) -> Fx {
             0.80,
             struck(0.8, &v.body(PLATE, size * 0.8)).decay(0.22),
         )
-        .at(0.07, 0.60, thump(140.0, 66.0, 0.04, 0.10))
+        .at(0.07, 0.60, thump(140.0, 66.0, 0.10))
         .at(0.15, 0.40, struck(0.6, &v.body(FLAGSTONE, 1.0)))
 }
 
@@ -272,7 +272,7 @@ pub fn charge_blast(v: &mut Vary) -> Fx {
                 .lp(slide(6_500.0, 240.0, 0.45), 0.5)
                 .decay(0.75),
         )
-        .layer(1.0, thump(v.near(125.0, 0.06), 25.0, 0.16, 1.05))
+        .layer(1.0, boom(v.near(125.0, 0.06), 25.0, 0.16, 1.05))
         .at(0.06, 0.65, rumble(slide(900.0, 110.0, 1.60)).decay(2.60))
         .at(0.18, 0.30, debris(800.0, PEBBLES, 2.40));
     for _ in 0..7 {
@@ -306,7 +306,7 @@ fn rockfall(v: &mut Vary, secs: f32, size: f32, blocks: u32) -> Fx {
         fx = fx.at(at, gain, struck(0.45, &v.body(STATUE, weight))).at(
             at,
             gain * 0.9,
-            thump(118.0 / weight, 40.0 / weight.sqrt(), 0.07, 0.20 * weight),
+            thump(118.0 / weight, 40.0 / weight.sqrt(), 0.20 * weight),
         );
     }
     fx
@@ -318,7 +318,7 @@ pub fn collapse_small(v: &mut Vary) -> Fx {
 
 pub fn collapse_big(v: &mut Vary) -> Fx {
     rockfall(v, 2.8, 1.6, 8)
-        .layer(0.75, thump(95.0, 27.0, 0.18, 0.70))
+        .layer(0.75, boom(95.0, 27.0, 0.18, 0.70))
         .layer(
             0.50,
             noise(PINK).lp(slide(4_500.0, 300.0, 0.50), 0.5).decay(0.90),

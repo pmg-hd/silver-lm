@@ -2,6 +2,7 @@
 
 use glam::{Mat4, Vec3};
 use slm_core::audio::{AudioState, MusicArea};
+use slm_core::events::Rub;
 use slm_core::ui_model::HudModel;
 use slm_core::view::{
     ActorKind, ActorView, Atmosphere, BeamView, Fx, GameView, ProjectileView, PropKind, PropView,
@@ -28,6 +29,7 @@ pub struct Snapshot {
     atmosphere: Atmosphere,
     hud: HudModel,
     audio: AudioState,
+    rubs: Vec<Rub>,
 }
 
 impl Snapshot {
@@ -62,7 +64,11 @@ impl Snapshot {
         let beams = player.beam_view().into_iter().chain(sim.director.beams());
         let mut hud = crate::hud::model(sim);
         crate::combat::fill_hud(sim, &mut hud);
+        let mut rubs: Vec<Rub> = player.rub(&sim.physics).into_iter().collect();
+        rubs.extend(sim.combat.rub(&sim.physics));
+        sim.debris.rubs(&sim.physics, &mut rubs);
         Self {
+            rubs,
             time: sim.time,
             actors,
             props,
@@ -156,6 +162,7 @@ pub fn interpolate(prev: &Snapshot, now: &Snapshot, alpha: f32, out: &mut GameVi
     out.hud.clone_from(&now.hud);
     out.hud.player_anchor = mix_point(prev.hud.player_anchor, now.hud.player_anchor, alpha);
     out.audio = now.audio;
+    out.rubs.clone_from(&now.rubs);
 }
 
 fn mix(a: f32, b: f32, t: f32) -> f32 {

@@ -26,7 +26,7 @@ pub fn accept(_: &mut Vary) -> Fx {
     Fx::new(0.90)
         .layer(0.75, key(midi_hz(81.0), 0.45))
         .at(0.065, 1.0, key(midi_hz(86.0), 0.80))
-        .layer(0.30, thump(150.0, 90.0, 0.04, 0.08))
+        .layer(0.30, boom(150.0, 90.0, 0.04, 0.08))
 }
 
 pub fn back(_: &mut Vary) -> Fx {
@@ -52,7 +52,7 @@ pub fn slider(v: &mut Vary) -> Fx {
 pub fn start(v: &mut Vary) -> Fx {
     let light = sparkle(v, 18, 0.45, 1.50, 1.0);
     Fx::new(3.4)
-        .layer(0.80, thump(98.0, 36.7, 0.16, 0.90))
+        .layer(0.80, boom(98.0, 36.7, 0.16, 0.90))
         .layer(
             0.50,
             noise(PINK)

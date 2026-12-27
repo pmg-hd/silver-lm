@@ -505,7 +505,15 @@ fn the_shield_stops_blades_and_the_beam_tears_it_off() {
     assert!(warden.is_open() && warden.phase == 2);
     assert!(pad.acts.contains(PlayerActs::SHIELD_TEAR));
     assert_eq!(pad.count(|e| matches!(e, GameEvent::ShieldTorn { .. })), 1);
-    pad.wait(2.0);
+    let mut slid = 0.0;
+    for _ in 0..(4.0 / slm_game::STEP) as u32 {
+        pad.step(Buttons::empty(), glam::Vec2::ZERO);
+        if let Some(rub) = pad.sim.combat.rub(&pad.sim.physics) {
+            slid += rub.velocity.length() * slm_game::STEP;
+        }
+    }
+    assert!((0.1..6.0).contains(&slid), "slides {slid} m");
+    assert!(pad.sim.combat.rub(&pad.sim.physics).is_none(), "for ever");
     let mut props = Vec::new();
     pad.sim.combat.props(&mut props);
     let at = props[0].transform.w_axis.truncate();

@@ -71,7 +71,21 @@ from the materials and the speed, at a random place, which decides what rings mo
 * `AudioControl::impact` decides which bodies ring: the thing, the ground and what is loose on it.
 * To add a thing: a `Thing` in `slm-core`, a `Sounding` with material and size, and a line in
   `AudioControl::impact`. `render_demo <folder> impacts` lets you hear and measure it.
+* Recipes under a computed blow only add what does not ring: dust, crumbs, sparks. No sweeps and no
+  notes there; `boom`, the pitch drop, is for explosions.
 * Grass, dirt, water, cloth and explosions do not ring. They stay recipes in `slm-audio::sfx`.
+
+### Friction
+
+What slides or rolls is not an event but a `Rub`, present in every picture while it lasts
+(`GameView::rubs`). `slm-audio::friction` turns its speed into bumps per second over the grain of
+the ground: faster is brighter and louder. The noise is heard directly and rings the bodies of both
+things.
+
+* Silver's boots and hand, the torn shield and loose pieces come from the simulation. Blades grazing
+  walls are found by `Stage` in the drawn pose, so they change nothing in a fight.
+* To add one: a `Slider` in `slm-core`, a `Rubber` with its nature in `friction.rs` and a line in
+  `AudioControl::rub`. `render_demo <folder> rubs` lets you hear and measure it.
 
 ## Loose things
 

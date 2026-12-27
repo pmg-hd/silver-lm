@@ -2,7 +2,7 @@
 
 use glam::{Vec2, Vec3};
 use rapier3d::prelude::Ball;
-use slm_core::events::GameEvent;
+use slm_core::events::{GameEvent, Rub, Slider};
 use slm_core::input::{Buttons, InputFrame};
 use slm_core::math::Rng;
 use slm_core::view::Motion;
@@ -23,6 +23,7 @@ struct Run {
     bot: Bot,
     events: Vec<(f32, GameEvent)>,
     motions: Vec<(f32, Motion)>,
+    rubs: Vec<(Motion, Rub)>,
 }
 
 impl Run {
@@ -37,6 +38,7 @@ fn play(game: &mut Game, route: Vec<Section>, limit: f32) -> Run {
         bot: Bot::with_route(route),
         events: Vec::new(),
         motions: Vec::new(),
+        rubs: Vec::new(),
     };
     let mut trace = Vec::new();
     while !run.bot.done && run.bot.time < limit {
@@ -44,6 +46,8 @@ fn play(game: &mut Game, route: Vec<Section>, limit: f32) -> Run {
         let view = game.update(&input, FRAME);
         let silver = &view.actors[0];
         let time = run.bot.time;
+        let motion = silver.body.motion;
+        run.rubs.extend(view.rubs.iter().map(|rub| (motion, *rub)));
         run.events.extend(view.events.iter().map(|e| (time, *e)));
         if run
             .motions
@@ -88,6 +92,13 @@ fn ruins_from_the_pod_to_the_garden() {
         "corridor rubble is vaulted"
     );
     assert!(run.saw(|m| *m == Motion::Slide), "slides under the slab");
+    // Boots scrape along the ground and her hand along the wall, and only then.
+    for what in [Slider::Boots, Slider::Hand] {
+        let all: Vec<_> = run.rubs.iter().filter(|(_, r)| r.what == what).collect();
+        assert!(all.len() > 10, "{what:?} are heard {} times", all.len());
+        assert!(all.iter().any(|(_, r)| r.velocity.length() > 5.0));
+    }
+    assert!(run.rubs.len() < run.bot.time as usize * 60 / 4);
     assert!(
         run.saw(|m| matches!(m, Motion::WallRun { .. })),
         "runs on the glyph wall"

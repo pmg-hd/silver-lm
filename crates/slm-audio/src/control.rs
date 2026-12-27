@@ -7,11 +7,12 @@ use std::thread::JoinHandle;
 
 use glam::Vec3;
 use slm_core::audio::{AudioState, MusicArea, UiSound};
-use slm_core::events::{Footfall, GameEvent, Impact, PropSound, SurfaceKind, Thing};
+use slm_core::events::{Footfall, GameEvent, Impact, PropSound, Rub, Slider, SurfaceKind, Thing};
 use slm_core::settings::AudioSettings;
 use slm_core::ui_model::Speaker;
 use slm_core::view::{ActorKind, Piece};
 
+use crate::friction::{Rubber, Rubbing};
 use crate::physical::{Blow, Sounding, contact_time};
 use crate::ring::Sender;
 use crate::score::stingers::Cue;
@@ -56,6 +57,8 @@ pub struct AudioControl {
     effects_volume: f32,
     /// Seconds until the place makes a small sound of its own.
     next_life: f32,
+    /// What was sliding in the last frame.
+    rubbing: Vec<Rubbing>,
 }
 
 /// A sound about to be sent, with the usual amount of chance.
@@ -141,6 +144,7 @@ impl AudioControl {
             since_perfect: f32::INFINITY,
             since_chime: f32::INFINITY,
             next_life: 3.0,
+            rubbing: Vec::new(),
         }
     }
 
@@ -226,10 +230,8 @@ impl AudioControl {
             }
             GameEvent::SlideStart { pos } => {
                 self.play(at(Sfx::SlideStart, pos));
-                self.play(at(Sfx::SlideScrape, pos).held(1.4));
             }
             GameEvent::SlideEnd { pos } => {
-                self.send(Command::Release(Sfx::SlideScrape));
                 self.play(at(Sfx::SlideEnd, pos));
             }
             GameEvent::WallRunStart { pos } => {
@@ -516,6 +518,48 @@ impl AudioControl {
         }
     }
 
+    /// Call once per frame with everything that slides or rolls in it.
+    pub fn rub(&mut self, rubs: &[Rub]) {
+        let before = std::mem::take(&mut self.rubbing);
+        for rub in rubs {
+            let (what, load, size) = match rub.what {
+                Slider::Boots => (Rubber::Boots, 1.0, 1.0),
+                Slider::Hand => (Rubber::Hand, 1.0, 1.0),
+                Slider::Blade => (Rubber::Blade, 1.0, 1.0),
+                // Any louder and it would drown the fight.
+                Slider::Shield => (Rubber::Shield, 0.5, 1.0),
+                Slider::Piece(Piece::Panel) => (Rubber::Sheet, 1.0, 1.0),
+                Slider::Piece(Piece::Beam) => (Rubber::Beam, 1.0, 1.0),
+                Slider::Piece(Piece::Rubble(k)) => {
+                    let k = k as usize;
+                    (
+                        Rubber::Rock,
+                        [0.35, 0.6, 1.0, 1.3][k],
+                        [0.32, 0.6, 1.0, 1.5][k],
+                    )
+                }
+                Slider::Piece(Piece::Casing) => (Rubber::Casing, 1.0, 1.0),
+            };
+            let rubbing = Rubbing {
+                key: (rub.key ^ rub.key >> 32) as u32,
+                what,
+                on: rub.surface,
+                pos: rub.pos,
+                speed: rub.velocity.length(),
+                slip: rub.slip,
+                load,
+                size,
+            };
+            self.send(Command::Rub(rubbing));
+            self.rubbing.push(rubbing);
+        }
+        for gone in before {
+            if self.rubbing.iter().all(|r| r.key != gone.key) {
+                self.send(Command::Rub(Rubbing { load: 0.0, ..gone }));
+            }
+        }
+    }
+
     /// Something heavy hits a surface: both ring, each in its own way.
     pub fn impact(&mut self, hit: &Impact) {
         let Impact {
@@ -567,6 +611,10 @@ impl AudioControl {
                 ring(Sounding::Hull, 1.0, 5, size, 0.0);
                 ring(Sounding::Armour, 0.45, 4, size * 0.7, 0.05);
                 0.6
+            }
+            Thing::Blade => {
+                let gain = (speed / 14.0).clamp(0.2, 1.1);
+                return self.cut(pos, surface, gain);
             }
             Thing::Piece(_) => unreachable!("handled above"),
         };
@@ -643,7 +691,6 @@ impl AudioControl {
                 ..Blow::on(what, pos)
             });
         }
-        self.play(at(Sfx::CollapseSmall, pos).gain(0.55).pitch(1.3));
     }
 
     /// Her blade against something: both ring for as long as they are let.

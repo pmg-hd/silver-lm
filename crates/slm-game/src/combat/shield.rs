@@ -1,7 +1,7 @@
 //! The tower shield of the Warden once the beam has torn it off.
 
 use glam::{Mat4, Quat, Vec3};
-use slm_core::events::{Impact, Thing};
+use slm_core::events::{Impact, Rub, Slider, Thing};
 use slm_core::math::{flat, yaw_forward};
 use slm_core::view::{Fx, PropKind, PropView};
 
@@ -10,6 +10,10 @@ use crate::physics::{Physics, group};
 const GRAVITY: f32 = 18.0;
 /// Half the thickness: how high it lies over the floor.
 const REST: f32 = 0.12;
+/// How quickly the floor stops it.
+const GRIND: f32 = 3.2;
+/// Its key among everything that rubs.
+const KEY: u64 = 3;
 
 /// Flies past Silver, turning over, and stays where it lands.
 #[derive(Clone, Copy, Debug)]
@@ -41,6 +45,7 @@ impl TornShield {
     /// Returns how it hit the floor if it did.
     pub fn step(&mut self, physics: &Physics, dt: f32) -> Option<Impact> {
         if self.lying {
+            self.grind(physics, dt);
             return None;
         }
         self.velocity.y -= GRAVITY * dt;
@@ -68,10 +73,46 @@ impl TornShield {
                 self.spin *= 0.4;
             } else {
                 self.tilt = std::f32::consts::FRAC_PI_2;
+                self.velocity = flat(self.velocity);
                 self.lying = true;
             }
         }
         hit
+    }
+
+    /// Slides on over the floor until friction stops it, or something in the way does.
+    fn grind(&mut self, physics: &Physics, dt: f32) {
+        let speed = self.velocity.length();
+        if speed <= 0.0 {
+            return;
+        }
+        let dir = self.velocity / speed;
+        let step = speed * dt;
+        let next = self.position + dir * step;
+        let ahead = physics.ray(self.position + Vec3::Y * 0.2, dir, 1.0, group::WALKABLE);
+        let floor = physics.ray(next + Vec3::Y * 0.5, Vec3::NEG_Y, 1.0, group::WALKABLE);
+        let (None, Some(floor)) = (ahead, floor) else {
+            self.velocity = Vec3::ZERO;
+            return;
+        };
+        self.position = next.with_y(floor.point.y + REST);
+        self.velocity = dir * (speed - GRIND * dt).max(0.0);
+    }
+
+    /// What it scrapes over while it slides.
+    pub fn rub(&self, physics: &Physics) -> Option<Rub> {
+        if !self.lying || self.velocity.length() < 0.15 {
+            return None;
+        }
+        let floor = physics.ray(self.position, Vec3::NEG_Y, 0.5, group::WALKABLE)?;
+        Some(Rub {
+            key: KEY,
+            what: Slider::Shield,
+            surface: physics.surface(floor.collider, floor.point),
+            pos: floor.point,
+            velocity: self.velocity,
+            slip: 1.0,
+        })
     }
 
     pub fn view(&self) -> PropView {

@@ -10,6 +10,7 @@ use glam::Vec3;
 use slm_core::events::SurfaceKind;
 
 use crate::dsp::{BLOCK, Stereo};
+use crate::friction::Levels;
 use crate::sfx::{db, peak_level};
 use crate::voices::{Ears, Listener, Spatializer};
 
@@ -18,7 +19,8 @@ const MODES: usize = 24;
 const LANES: usize = 8;
 /// Bodies ringing at once, and slots that let the ones beyond that fade out.
 const RINGING: usize = 16;
-const SLOTS: usize = 20;
+const SLOTS: usize = 24;
+const LEAVE_SECS: f32 = 0.008;
 /// A flat thing lands on a few of its corners, not on one point.
 const MAX_CONTACTS: usize = 6;
 
@@ -193,7 +195,7 @@ pub fn contact_time(what: Sounding, on: SurfaceKind, speed: f32) -> f32 {
 }
 
 /// The resonances of one kind of body.
-struct Bank {
+pub struct Bank {
     /// Radians and nepers per second.
     turn: [f32; MODES],
     decay: [f32; MODES],
@@ -339,11 +341,16 @@ fn thinned(modes: &[(f32, [f32; 2])]) -> Vec<(f32, [f32; 2])> {
 }
 
 /// The resonances of everything that can ring.
-pub struct Bodies(Vec<Bank>);
+pub struct Bodies {
+    pub banks: Vec<Bank>,
+    pub levels: Levels,
+}
 
 impl Bodies {
     pub fn new(rate: u32) -> Self {
-        Self(Sounding::ALL.iter().map(|&b| Bank::new(b, rate)).collect())
+        let banks: Vec<Bank> = Sounding::ALL.iter().map(|&b| Bank::new(b, rate)).collect();
+        let levels = Levels::new(&banks, rate);
+        Self { banks, levels }
     }
 }
 
@@ -382,10 +389,15 @@ impl Blow {
 }
 
 /// Small and good enough for where a blow falls.
-struct Chance(u32);
+#[derive(Clone, Copy)]
+pub struct Chance(u32);
 
 impl Chance {
-    fn unit(&mut self) -> f32 {
+    pub fn new(seed: u32) -> Self {
+        Self(seed)
+    }
+
+    pub fn unit(&mut self) -> f32 {
         self.0 = self.0.wrapping_mul(0x915F_77F5).wrapping_add(0x9E37_79B9);
         let x = self.0 ^ (self.0 >> 15);
         (x.wrapping_mul(0x2C1B_3C6D) >> 8) as f32 / (1u32 << 24) as f32
@@ -402,6 +414,106 @@ struct Contact {
     place: [f32; 2],
 }
 
+/// The vibration of one body.
+#[derive(Clone, Copy)]
+pub struct Resonator {
+    /// How much a force moves every resonance.
+    push: [f32; MODES],
+    re: [f32; MODES],
+    im: [f32; MODES],
+    /// Rotation of every resonance per frame, for the speed it was computed for.
+    cos: [f32; MODES],
+    sin: [f32; MODES],
+    speed: f32,
+    energy: f32,
+}
+
+impl Default for Resonator {
+    fn default() -> Self {
+        Self {
+            push: [0.0; MODES],
+            re: [0.0; MODES],
+            im: [0.0; MODES],
+            cos: [0.0; MODES],
+            sin: [0.0; MODES],
+            speed: 0.0,
+            energy: f32::INFINITY,
+        }
+    }
+}
+
+impl Resonator {
+    /// `speed` is how fast time passes: slow motion lowers and lengthens the ring.
+    pub fn tune(&mut self, bank: &Bank, size: f32, rate: f32, speed: f32) {
+        if (self.speed - speed).abs() < 1e-3 {
+            return;
+        }
+        self.speed = speed;
+        let step = speed / size / rate;
+        for k in 0..MODES {
+            let turn = bank.turn[k] * step;
+            // Nothing above what the device can play, nor right below it.
+            if turn > 0.85 * PI {
+                (self.cos[k], self.sin[k]) = (0.0, 0.0);
+                continue;
+            }
+            let keep = (-bank.decay[k] * step).exp();
+            (self.sin[k], self.cos[k]) = (keep * turn.sin(), keep * turn.cos());
+        }
+    }
+
+    /// Lets every resonance answer to a force.
+    pub fn resonate(&mut self, force: &[f32], out: &mut [f32]) {
+        out.fill(0.0);
+        let groups = (self.re.as_chunks_mut::<LANES>().0.iter_mut())
+            .zip(self.im.as_chunks_mut::<LANES>().0)
+            .zip(self.cos.as_chunks::<LANES>().0)
+            .zip(self.sin.as_chunks::<LANES>().0)
+            .zip(self.push.as_chunks::<LANES>().0);
+        for ((((re_out, im_out), cos), sin), push) in groups {
+            if *push == [0.0; LANES] && *im_out == [0.0; LANES] && *re_out == [0.0; LANES] {
+                continue;
+            }
+            // Local copies stay in registers.
+            let (mut re, mut im) = (*re_out, *im_out);
+            let (cos, sin, push) = (*cos, *sin, *push);
+            for (x, &force) in out.iter_mut().zip(force) {
+                let mut next = [0.0f32; LANES];
+                for i in 0..LANES {
+                    next[i] = re[i] * cos[i] - im[i] * sin[i] + push[i] * force;
+                }
+                for i in 0..LANES {
+                    im[i] = re[i] * sin[i] + im[i] * cos[i];
+                }
+                re = next;
+                let half: [f32; 4] = std::array::from_fn(|i| im[i] + im[i + 4]);
+                *x += (half[0] + half[2]) + (half[1] + half[3]);
+            }
+            (*re_out, *im_out) = (re, im);
+        }
+    }
+
+    /// Call after every block: keeps the numbers healthy and measures what is left.
+    pub fn settle(&mut self) {
+        self.energy = 0.0;
+        for (re, im) in self.re.iter_mut().zip(&mut self.im) {
+            // Denormal numbers are very slow to compute with.
+            if re.abs() + im.abs() < 1e-9 {
+                (*re, *im) = (0.0, 0.0);
+            }
+            self.energy += *re * *re + *im * *im;
+        }
+    }
+
+    /// Moves the place that is being pushed part of the way to another one.
+    pub fn wander(&mut self, bank: &Bank, chance: &mut Chance, amount: f32) {
+        let to = bank.push([chance.unit(), chance.unit()]);
+        for (push, to) in self.push.iter_mut().zip(to) {
+            *push += (to - *push) * amount;
+        }
+    }
+}
+
 /// A body that is ringing.
 #[derive(Clone, Copy)]
 struct Ringing {
@@ -416,16 +528,11 @@ struct Ringing {
     count: usize,
     /// Frames since the blow, in its own time.
     clock: f32,
-    push: [f32; MODES],
-    re: [f32; MODES],
-    im: [f32; MODES],
-    /// Rotation of every resonance per frame, for the speed it was computed for.
-    cos: [f32; MODES],
-    sin: [f32; MODES],
-    speed: f32,
+    body: Resonator,
     ears: Spatializer,
+    /// Falls to 0 once another body needs its place.
+    stay: f32,
     leaving: bool,
-    energy: f32,
 }
 
 impl Ringing {
@@ -458,48 +565,27 @@ impl Ringing {
             gain: blow.gain.clamp(0.0, 4.0),
             size: blow.size.clamp(0.25, 4.0),
             delay: (blow.delay.clamp(0.0, 5.0) * rate) as u32,
-            push: bank.push(contacts[0].place),
+            body: Resonator {
+                push: bank.push(contacts[0].place),
+                ..Resonator::default()
+            },
             contacts,
             begun: 1,
             count,
             clock: 0.0,
-            re: [0.0; MODES],
-            im: [0.0; MODES],
-            cos: [0.0; MODES],
-            sin: [0.0; MODES],
-            speed: 0.0,
             ears: Spatializer::default(),
+            stay: 1.0,
             leaving: false,
-            energy: f32::INFINITY,
-        }
-    }
-
-    /// `speed` is how fast time passes: slow motion lowers and lengthens the ring.
-    fn tune(&mut self, bank: &Bank, rate: f32, speed: f32) {
-        if (self.speed - speed).abs() < 1e-3 {
-            return;
-        }
-        self.speed = speed;
-        let step = speed / self.size / rate;
-        for k in 0..MODES {
-            let turn = bank.turn[k] * step;
-            // Nothing above what the device can play, nor right below it.
-            if turn > 0.85 * PI {
-                (self.cos[k], self.sin[k]) = (0.0, 0.0);
-                continue;
-            }
-            let keep = (-bank.decay[k] * step).exp();
-            (self.sin[k], self.cos[k]) = (keep * turn.sin(), keep * turn.cos());
         }
     }
 
     /// Writes `n` frames and advances.
     fn ring(&mut self, bank: &Bank, rate: f32, speed: f32, n: usize, out: &mut [f32]) {
-        self.tune(bank, rate, speed);
+        self.body.tune(bank, self.size, rate, speed);
         let mut done = 0;
         while done < n {
             if self.begun < self.count && self.clock >= self.contacts[self.begun].at {
-                self.push = bank.push(self.contacts[self.begun].place);
+                self.body.push = bank.push(self.contacts[self.begun].place);
                 self.begun += 1;
             }
             // Up to the next contact everything is pushed at the same place.
@@ -520,55 +606,17 @@ impl Ringing {
                 }
                 self.clock += speed;
             }
-            self.resonate(force, &mut out[done..until]);
+            self.body.resonate(force, &mut out[done..until]);
             done = until;
         }
-        self.energy = 0.0;
-        for (re, im) in self.re.iter_mut().zip(&mut self.im) {
-            // Denormal numbers are very slow to compute with.
-            if re.abs() + im.abs() < 1e-9 {
-                (*re, *im) = (0.0, 0.0);
-            }
-            self.energy += *re * *re + *im * *im;
-        }
-    }
-
-    /// Lets every resonance answer to a force.
-    fn resonate(&mut self, force: &[f32], out: &mut [f32]) {
-        out.fill(0.0);
-        let groups = (self.re.as_chunks_mut::<LANES>().0.iter_mut())
-            .zip(self.im.as_chunks_mut::<LANES>().0)
-            .zip(self.cos.as_chunks::<LANES>().0)
-            .zip(self.sin.as_chunks::<LANES>().0)
-            .zip(self.push.as_chunks::<LANES>().0);
-        for ((((re_out, im_out), cos), sin), push) in groups {
-            if *push == [0.0; LANES] && *im_out == [0.0; LANES] && *re_out == [0.0; LANES] {
-                continue;
-            }
-            // Local copies stay in registers.
-            let (mut re, mut im) = (*re_out, *im_out);
-            let (cos, sin, push) = (*cos, *sin, *push);
-            for (x, &force) in out.iter_mut().zip(force) {
-                let mut next = [0.0f32; LANES];
-                for i in 0..LANES {
-                    next[i] = re[i] * cos[i] - im[i] * sin[i] + push[i] * force;
-                }
-                for i in 0..LANES {
-                    im[i] = re[i] * sin[i] + im[i] * cos[i];
-                }
-                re = next;
-                let half: [f32; 4] = std::array::from_fn(|i| im[i] + im[i + 4]);
-                *x += (half[0] + half[2]) + (half[1] + half[3]);
-            }
-            (*re_out, *im_out) = (re, im);
-        }
+        self.body.settle();
     }
 
     fn over(&self) -> bool {
         let last = self.contacts[self.count - 1];
         self.begun == self.count
             && self.clock > last.at + last.long
-            && self.energy * self.gain * self.gain < 1e-9
+            && self.body.energy * self.gain * self.gain < 1e-9
     }
 }
 
@@ -591,7 +639,7 @@ impl Physical {
     }
 
     pub fn strike(&mut self, bodies: &Bodies, blow: &Blow, listener: &Listener) {
-        let bank = &bodies.0[blow.what as usize];
+        let bank = &bodies.banks[blow.what as usize];
         if blow.gain <= 0.0 || blow.pos.distance(listener.pos) > 45.0 * bank.reach {
             return;
         }
@@ -599,7 +647,7 @@ impl Physical {
         if self.slots.iter_mut().flatten().filter(staying).count() >= RINGING {
             let loudness = |r: &Ringing| {
                 let near = bank.reach / r.pos.distance(listener.pos).max(bank.reach);
-                r.energy.min(1e6) * (r.gain * near).powi(2)
+                r.body.energy.min(1e6) * (r.gain * near).powi(2)
             };
             let quietest = self
                 .slots
@@ -633,19 +681,22 @@ impl Physical {
                 continue;
             }
             let start = std::mem::take(&mut ringing.delay) as usize;
-            let bank = &bodies.0[ringing.what as usize];
+            let bank = &bodies.banks[ringing.what as usize];
             let mut mono = [0.0f32; BLOCK];
             ringing.ring(bank, self.rate, slow, n - start, &mut mono[start..n]);
             if ringing.leaving {
-                for (i, x) in mono[..n].iter_mut().enumerate() {
-                    *x *= 1.0 - (i + 1) as f32 / n as f32;
+                // Cut any quicker it would click.
+                let fall = 1.0 / (LEAVE_SECS * self.rate);
+                for x in &mut mono[..n] {
+                    ringing.stay = (ringing.stay - fall).max(0.0);
+                    *x *= ringing.stay;
                 }
             }
             let ears = Ears::place(listener, ringing.pos, bank.reach, self.rate);
             ringing
                 .ears
                 .run(&mono, n, &ears, ringing.gain, bank.send, out, room);
-            if ringing.leaving || ringing.over() {
+            if ringing.stay <= 0.0 || ringing.over() {
                 *slot = None;
             }
         }
@@ -660,7 +711,7 @@ mod tests {
 
     /// One blow: samples, brightness in hertz and seconds until it has lost 40 dB.
     fn hear(bodies: &Bodies, blow: Blow, speed: f32) -> (Vec<f32>, f32, f32) {
-        let bank = &bodies.0[blow.what as usize];
+        let bank = &bodies.banks[blow.what as usize];
         let mut ringing = Ringing::new(&blow, bank, RATE as f32);
         let mut out = vec![0.0; 4 * RATE as usize / BLOCK * BLOCK];
         for block in out.as_chunks_mut::<BLOCK>().0 {

@@ -163,6 +163,25 @@ impl Physics {
         self.world.remove_collider(handle);
     }
 
+    /// What a body of the solver touches among the groups in `mask`.
+    pub fn touching(&self, handle: ColliderHandle, mask: Group) -> Option<ColliderHandle> {
+        self.world
+            .contact_pairs_with(handle)
+            .filter(|pair| pair.has_any_active_contact())
+            .map(|pair| {
+                if pair.collider1 == handle {
+                    pair.collider2
+                } else {
+                    pair.collider1
+                }
+            })
+            .find(|other| {
+                // Pairs outlive a collider that was removed until the solver runs again.
+                let collider = self.world.colliders.get(*other);
+                collider.is_some_and(|c| c.collision_groups().memberships.intersects(mask))
+            })
+    }
+
     /// Runs the solver and refreshes the acceleration structure used by the queries.
     pub fn step(&mut self) {
         self.world.step();

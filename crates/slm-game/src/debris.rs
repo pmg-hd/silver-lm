@@ -9,7 +9,7 @@ use std::f32::consts::TAU;
 use glam::{Mat4, Quat, Vec3};
 use rapier3d::math::Pose;
 use rapier3d::prelude::{ColliderBuilder, RigidBodyBuilder, RigidBodyHandle};
-use slm_core::events::{GameEvent, Impact, PropSound, SurfaceKind, Thing};
+use slm_core::events::{GameEvent, Impact, PropSound, Rub, Slider, SurfaceKind, Thing};
 use slm_core::math::Rng;
 use slm_core::view::{Fx, Piece, PropKind, PropView};
 
@@ -22,6 +22,9 @@ const GRAVITY: f32 = 15.0;
 const MOST: usize = 130;
 /// Impacts reported per step, the strongest first.
 const MOST_IMPACTS: usize = 3;
+/// Pieces heard sliding at once, and the speed from which they are.
+const MOST_RUBS: usize = 4;
+const QUIET: f32 = 0.3;
 /// Time between two sounds of the same piece: a rattle is not a buzz.
 const HUSH: f32 = 0.07;
 /// Seconds a piece takes to dissolve.
@@ -313,6 +316,20 @@ impl Debris {
         });
     }
 
+    /// Pieces sliding or rolling over the level, the ones that matter most.
+    pub fn rubs(&self, physics: &Physics, out: &mut Vec<Rub>) {
+        let mut all: Vec<(f32, Rub)> = (self.pieces.iter())
+            .filter(|loose| !loose.wet && loose.fading.is_none())
+            .filter_map(|loose| {
+                let rub = loose.rub(physics)?;
+                let weight = loose.piece.half().length() * rub.velocity.length();
+                Some((weight, rub))
+            })
+            .collect();
+        all.sort_by(|a, b| b.0.total_cmp(&a.0));
+        out.extend(all.into_iter().take(MOST_RUBS).map(|(_, rub)| rub));
+    }
+
     pub fn props(&self, physics: &Physics, out: &mut Vec<(u64, PropView)>) {
         out.extend(self.pieces.iter().map(|loose| {
             let body = &physics.world.bodies[loose.body];
@@ -357,6 +374,38 @@ impl Debris {
 }
 
 impl Loose {
+    /// How it moves over whatever it lies on, if it does.
+    fn rub(&self, physics: &Physics) -> Option<Rub> {
+        let body = &physics.world.bodies[self.body];
+        let travel = body.linvel();
+        if body.is_sleeping() || travel.length().max(body.angvel().length() * 0.1) < QUIET {
+            return None;
+        }
+        let own = *body.colliders().first()?;
+        let ground = physics.touching(own, group::OPAQUE)?;
+        let at = body.translation();
+        // The lowest point is the one that touches.
+        let half = self.piece.half();
+        let down = body.rotation().inverse() * Vec3::NEG_Y;
+        let arm = *body.rotation() * (down.signum() * half);
+        let skid = travel + body.angvel().cross(arm);
+        let (skid, travel) = (skid.with_y(0.0), travel.with_y(0.0));
+        let velocity = if skid.length_squared() > travel.length_squared() {
+            skid
+        } else {
+            travel
+        };
+        let speed = velocity.length();
+        (speed > QUIET).then(|| Rub {
+            key: KEYS | self.serial,
+            what: Slider::Piece(self.piece),
+            surface: physics.surface(ground, at),
+            pos: at + arm,
+            velocity,
+            slip: (skid.length() / speed).min(1.0),
+        })
+    }
+
     /// After the solver: how it hit something, if it did.
     fn settle(&mut self, physics: &mut Physics, dt: f32) -> Option<Impact> {
         let nature = nature(self.piece);

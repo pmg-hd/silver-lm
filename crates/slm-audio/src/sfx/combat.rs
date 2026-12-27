@@ -71,7 +71,7 @@ fn swing(v: &mut Vary, s: Swing) -> Fx {
                 s.weight,
                 rumble(arch(120.0, 420.0, attack, fall)).env(attack, fall * 1.2, 0.0, 0.0),
             )
-            .at(attack * 0.6, s.weight * 0.7, thump(118.0, 54.0, 0.12, 0.20));
+            .at(attack * 0.6, s.weight * 0.7, thump(118.0, 54.0, 0.20));
     }
     fx
 }
@@ -144,7 +144,7 @@ pub fn swing_heavy(v: &mut Vary) -> Fx {
 pub fn hit_stone(v: &mut Vary) -> Fx {
     Fx::new(0.7)
         .layer(0.50, noise(WHITE).bp(2_600.0, 0.4).decay(0.030))
-        .layer(0.75, thump(v.near(165.0, 0.08), 52.0, 0.06, 0.17))
+        .layer(0.75, thump(v.near(165.0, 0.08), 52.0, 0.17))
         .at(0.02, 0.26, debris(520.0, PEBBLES, 0.42))
         .glue(1.5)
 }
@@ -152,7 +152,7 @@ pub fn hit_stone(v: &mut Vary) -> Fx {
 pub fn hit_metal(v: &mut Vary) -> Fx {
     Fx::new(0.6)
         .layer(0.50, noise(WHITE).bp(3_200.0, 0.4).decay(0.022))
-        .layer(0.65, thump(v.near(180.0, 0.08), 58.0, 0.05, 0.14))
+        .layer(0.65, thump(v.near(180.0, 0.08), 58.0, 0.14))
         .at(0.01, 0.12, dust(240.0, 0.0008).hp(2_400.0, 0.7).decay(0.25))
         .glue(1.4)
 }
@@ -160,7 +160,7 @@ pub fn hit_metal(v: &mut Vary) -> Fx {
 pub fn hit_crystal(v: &mut Vary) -> Fx {
     Fx::new(0.9)
         .layer(0.45, noise(WHITE).bp(3_400.0, 0.5).decay(0.020))
-        .layer(0.55, thump(v.near(170.0, 0.08), 60.0, 0.05, 0.13))
+        .layer(0.55, thump(v.near(170.0, 0.08), 60.0, 0.13))
         .at(0.03, 0.30, debris(170.0, GLASS, 0.50))
         .glue(1.3)
 }
@@ -175,7 +175,7 @@ pub fn hit_body(v: &mut Vary) -> Fx {
     ];
     let size = v.range(0.9, 1.15);
     Fx::new(0.55)
-        .layer(1.0, thump(v.near(190.0, 0.08), 54.0, 0.06, 0.16))
+        .layer(1.0, thump(v.near(190.0, 0.08), 54.0, 0.16))
         .layer(0.65, struck(0.35, &v.body(leather, size)))
         .layer(0.55, puff(PINK, v.near(1_500.0, 0.12), 0.5, 0.060))
         .at(
@@ -191,7 +191,7 @@ pub fn hit_body(v: &mut Vary) -> Fx {
 /// Added under any heavy hit.
 pub fn hit_weight(v: &mut Vary) -> Fx {
     Fx::new(0.8)
-        .layer(1.0, thump(v.near(128.0, 0.06), 34.0, 0.10, 0.36))
+        .layer(1.0, thump(v.near(128.0, 0.06), 34.0, 0.36))
         .layer(0.50, rumble(slide(1_800.0, 160.0, 0.18)).decay(0.32))
         .layer(0.40, noise(PINK).bp(1_300.0, 0.4).decay(0.08))
         .glue(2.0)
@@ -245,7 +245,7 @@ fn pistol(v: &mut Vary, tune: f32, tail_note: f32) -> Fx {
             )
             .decay(0.15),
         )
-        .layer(1.0, thump(245.0 * k, 52.0 * k, 0.07, 0.17))
+        .layer(1.0, thump(245.0 * k, 52.0 * k, 0.17))
         .at(0.012, 0.20, struck(0.8, &ring))
         .at(
             0.02,
@@ -280,7 +280,7 @@ pub fn rifle_shot(v: &mut Vary) -> Fx {
                 .lp(slide(5_200.0, 900.0, 0.20), 0.8)
                 .decay(0.22),
         )
-        .layer(0.75, thump(200.0 * k, 46.0, 0.08, 0.17))
+        .layer(0.75, thump(200.0 * k, 46.0, 0.17))
         .layer(
             0.45,
             noise(PINK).bp(slide(2_600.0, 700.0, 0.12), 0.6).decay(0.16),
@@ -304,14 +304,13 @@ pub fn impact_stone(v: &mut Vary) -> Fx {
 }
 
 pub fn impact_metal(v: &mut Vary) -> Fx {
-    let from = v.range(2_300.0, 3_300.0);
-    Fx::new(0.60)
-        .layer(0.35, puff(WHITE, 3_200.0, 0.6, 0.020))
-        // Ricochet.
+    Fx::new(0.35)
+        .layer(0.55, puff(WHITE, v.near(3_200.0, 0.15), 0.5, 0.022))
+        // Sparks flying off. What rings is computed live.
         .at(
-            0.01,
-            0.30,
-            sine(slide(from, from * 0.55, 0.34)).env(0.004, 0.32, 0.0, 0.0),
+            0.006,
+            0.22,
+            dust(420.0, 0.0007).hp(2_800.0, 0.7).decay(0.16),
         )
 }
 
@@ -323,7 +322,7 @@ pub fn impact_crystal(v: &mut Vary) -> Fx {
 
 pub fn impact_soft(v: &mut Vary) -> Fx {
     Fx::new(0.28)
-        .layer(0.90, thump(v.near(170.0, 0.12), 72.0, 0.03, 0.08))
+        .layer(0.90, thump(v.near(170.0, 0.12), 72.0, 0.08))
         .layer(0.60, puff(PINK, v.near(1_100.0, 0.2), 0.5, 0.05))
         .at(0.01, 0.22, dust(700.0, 0.0010).bp(2_200.0, 0.7).decay(0.14))
 }
@@ -331,7 +330,7 @@ pub fn impact_soft(v: &mut Vary) -> Fx {
 pub fn impact_water(v: &mut Vary) -> Fx {
     let drops = bubbles(v, 9, 0.02, 0.28, 700.0, 2_300.0);
     Fx::new(0.50)
-        .layer(0.70, thump(v.near(330.0, 0.15), 120.0, 0.05, 0.08))
+        .layer(0.70, thump(v.near(330.0, 0.15), 120.0, 0.08))
         .layer(
             0.75,
             noise(WHITE)
@@ -398,7 +397,7 @@ pub fn telegraph_danger(_: &mut Vary) -> Fx {
             0.42,
             growl(low * 2.0).lp(3_400.0, 0.7).env(0.008, 0.32, 0.0, 0.0),
         )
-        .layer(0.60, thump(120.0, 58.0, 0.06, 0.22))
+        .layer(0.60, thump(120.0, 58.0, 0.22))
         .layer(
             0.22,
             noise(PINK)
@@ -414,7 +413,7 @@ pub fn parry(v: &mut Vary) -> Fx {
         .layer(0.55, noise(WHITE).bp(3_000.0, 0.4).decay(0.020))
         .layer(0.90, struck(0.92, &v.body(BLADE, size)))
         .layer(0.50, struck(0.7, &v.body(PLATE, 0.75)).decay(0.24))
-        .layer(0.55, thump(190.0, 70.0, 0.05, 0.12))
+        .layer(0.55, thump(190.0, 70.0, 0.12))
         .at(
             0.012,
             0.32,
@@ -428,7 +427,7 @@ pub fn parry_perfect(v: &mut Vary) -> Fx {
     let size = v.range(0.96, 1.04);
     Fx::new(1.4)
         .layer(0.70, noise(WHITE).bp(3_400.0, 0.35).decay(0.016))
-        .layer(1.0, thump(210.0, 44.0, 0.09, 0.30))
+        .layer(1.0, thump(210.0, 44.0, 0.30))
         .layer(0.80, struck(0.95, &v.body(BLADE, size * 0.92)))
         .layer(0.55, struck(0.85, &v.body(PLATE, 0.62)).decay(0.35))
         .layer(
@@ -521,7 +520,7 @@ pub fn dodge_perfect(v: &mut Vary) -> Fx {
 pub fn hurt(v: &mut Vary) -> Fx {
     let size = v.range(0.9, 1.15);
     Fx::new(0.65)
-        .layer(1.0, thump(v.near(160.0, 0.08), 42.0, 0.07, 0.24))
+        .layer(1.0, thump(v.near(160.0, 0.08), 42.0, 0.24))
         .layer(0.55, puff(PINK, v.near(900.0, 0.12), 0.4, 0.085))
         .layer(0.42, struck(0.6, &v.body(PLATE, size)).decay(0.16))
         .at(
@@ -537,7 +536,7 @@ pub fn hurt(v: &mut Vary) -> Fx {
 pub fn down(_: &mut Vary) -> Fx {
     let fading = |hz: f32| fm(slide(hz, hz * 0.70, 2.4), 1.0, slide(1.6, 0.1, 2.0));
     Fx::new(3.4)
-        .layer(1.0, thump(120.0, 28.0, 0.20, 1.10))
+        .layer(1.0, boom(120.0, 28.0, 0.20, 1.10))
         .layer(0.45, rumble(slide(1_600.0, 90.0, 1.20)).decay(1.60))
         .layer(
             0.34,
@@ -573,7 +572,7 @@ pub fn respawn(v: &mut Vary) -> Fx {
                 .env(0.80, 0.50, 0.0, 0.0),
         )
         .layer(0.34, glitter)
-        .at(0.85, 0.60, thump(90.0, 48.0, 0.10, 0.40))
+        .at(0.85, 0.60, thump(90.0, 48.0, 0.40))
 }
 
 pub fn heal(v: &mut Vary) -> Fx {
@@ -611,7 +610,7 @@ pub fn stagger(v: &mut Vary) -> Fx {
     let size = v.range(0.9, 1.2);
     Fx::new(0.85)
         .layer(0.80, struck(0.5, &v.body(STATUE, size)))
-        .layer(1.0, thump(150.0, 48.0, 0.08, 0.24))
+        .layer(1.0, thump(150.0, 48.0, 0.24))
         .layer(0.40, noise(WHITE).bp(1_800.0, 0.4).decay(0.05))
         .at(
             0.05,
@@ -629,7 +628,7 @@ pub fn stagger(v: &mut Vary) -> Fx {
 fn crumble(v: &mut Vary, secs: f32, size: f32, blocks: u32) -> Fx {
     let mut fx = Fx::new(secs)
         .layer(0.80, noise(WHITE).bp(1_700.0, 0.35).decay(0.06))
-        .layer(1.0, thump(135.0 / size, 36.0, 0.12, 0.45 * size))
+        .layer(1.0, thump(135.0 / size, 36.0, 0.45 * size))
         .layer(0.70, struck(0.5, &v.body(STATUE, size)))
         .at(0.05, 0.40, debris(700.0, PEBBLES, secs * 0.75))
         .at(
@@ -645,7 +644,7 @@ fn crumble(v: &mut Vary, secs: f32, size: f32, blocks: u32) -> Fx {
         fx = fx.at(at, gain, struck(0.45, &v.body(STATUE, weight))).at(
             at,
             gain * 0.6,
-            thump(110.0 / weight, 48.0 / weight.sqrt(), 0.05, 0.16),
+            thump(110.0 / weight, 48.0 / weight.sqrt(), 0.16),
         );
     }
     fx
@@ -712,7 +711,7 @@ pub fn death_drone(v: &mut Vary) -> Fx {
                 .lp(slide(6_500.0, 400.0, 0.24), 0.6)
                 .decay(0.40),
         )
-        .layer(1.0, thump(170.0, 40.0, 0.09, 0.32))
+        .layer(1.0, thump(170.0, 40.0, 0.32))
         .layer(0.55, struck(0.8, &v.body(PLATE, 0.8)))
         .at(
             0.04,
@@ -751,7 +750,7 @@ pub fn shield_torn(v: &mut Vary) -> Fx {
             0.34,
             dust(900.0, 0.0010).ring(PLATE).env(0.15, 0.65, 0.0, 0.0),
         )
-        .layer(0.60, thump(150.0, 44.0, 0.10, 0.30))
+        .layer(0.60, thump(150.0, 44.0, 0.30))
         .glue(1.7)
 }
 
@@ -764,7 +763,7 @@ pub fn takedown(v: &mut Vary) -> Fx {
                 .bp(arch(700.0, 2_000.0, 0.05, 0.12), 0.7)
                 .env(0.04, 0.13, 0.0, 0.0),
         )
-        .at(0.10, 1.0, thump(v.near(160.0, 0.08), 56.0, 0.05, 0.14))
+        .at(0.10, 1.0, thump(v.near(160.0, 0.08), 56.0, 0.14))
         .at(0.10, 0.45, puff(PINK, 1_000.0, 0.5, 0.05))
         .at(
             0.26,

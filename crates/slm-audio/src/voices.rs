@@ -6,6 +6,7 @@ use glam::Vec3;
 
 use crate::clip::Clip;
 use crate::dsp::{BLOCK, Block, Stereo, cubic, pole};
+use crate::friction::{Rubber, Rubbing};
 use crate::physical::{Blow, Sounding};
 use crate::ring::{Message, WORDS};
 use crate::score::stingers::Cue;
@@ -47,6 +48,8 @@ pub enum Place {
 pub enum Command {
     Play(Shot),
     Strike(Blow),
+    /// What something that slides or rolls is doing in this frame.
+    Rub(Rubbing),
     /// Ends the held instances of a sound.
     Release(Sfx),
     Cue(Cue),
@@ -101,6 +104,17 @@ impl Command {
                 m[7] = blow.delay.to_bits();
                 m[8] = blow.contact.to_bits();
             }
+            Command::Rub(rub) => {
+                m[0] = 5 | (rub.what as u32) << 8 | rub.surface_index() << 16;
+                m[1] = rub.key;
+                m[2] = rub.speed.to_bits();
+                m[3] = rub.slip.to_bits();
+                m[4] = rub.pos.x.to_bits();
+                m[5] = rub.pos.y.to_bits();
+                m[6] = rub.pos.z.to_bits();
+                m[7] = rub.load.to_bits();
+                m[8] = rub.size.to_bits();
+            }
         }
         m
     }
@@ -140,6 +154,16 @@ impl Command {
                 pos: Vec3::new(float(4), float(5), float(6)),
                 delay: float(7),
                 contact: float(8),
+            }),
+            5 => Command::Rub(Rubbing {
+                what: *Rubber::ALL.get((m[0] >> 8 & 0xFF) as usize)?,
+                on: Rubbing::surface(m[0] >> 16)?,
+                key: m[1],
+                speed: float(2),
+                slip: float(3),
+                pos: Vec3::new(float(4), float(5), float(6)),
+                load: float(7),
+                size: float(8),
             }),
             _ => return None,
         })
@@ -533,6 +557,7 @@ impl Voices {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use slm_core::events::SurfaceKind;
 
     #[test]
     fn commands_survive_encoding() {
@@ -557,6 +582,16 @@ mod tests {
                 seed: 77,
                 delay: 0.1,
                 ..Blow::on(Sounding::Slab, Vec3::new(1.0, 2.0, -3.0))
+            }),
+            Command::Rub(Rubbing {
+                key: 9,
+                what: Rubber::Shield,
+                on: SurfaceKind::Crystal,
+                pos: Vec3::new(4.0, 0.5, -1.0),
+                speed: 3.0,
+                slip: 0.4,
+                load: 0.8,
+                size: 1.2,
             }),
             Command::Cue(Cue::Relic),
             Command::Duck {

@@ -1,12 +1,14 @@
 //! Translates simulation events into particles, transient lights and pad rumble.
 
 use glam::Vec3;
-use slm_core::events::{self, Footfall, GameEvent, PropSound, SurfaceKind, Thing};
+use slm_core::events::{self, Footfall, GameEvent, PropSound, Rub, Slider, SurfaceKind, Thing};
 use slm_core::scene::{FxBurst, FxKind, PointLight};
 
 const AETHER: Vec3 = Vec3::new(0.35, 1.5, 3.2);
 const UNSTABLE: Vec3 = Vec3::new(3.4, 0.5, 0.25);
 const FIRE: Vec3 = Vec3::new(6.0, 2.6, 0.8);
+/// Seconds between two puffs of whatever slides.
+const RUB_EVERY: f32 = 0.045;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rumble {
@@ -26,6 +28,8 @@ struct FlashLight {
 pub struct EffectQueue {
     pub bursts: Vec<FxBurst>,
     flashes: Vec<FlashLight>,
+    /// Until sliding things raise something again.
+    wait: f32,
 }
 
 impl EffectQueue {
@@ -52,7 +56,7 @@ impl EffectQueue {
         self.flashes.push(FlashLight { light: PointLight { position, radius, color }, age: 0.0, life });
     }
 
-    fn impact(&mut self, position: Vec3, normal: Vec3, surface: SurfaceKind, scale: f32) {
+    pub fn impact(&mut self, position: Vec3, normal: Vec3, surface: SurfaceKind, scale: f32) {
         let kind = match surface {
             SurfaceKind::Stone | SurfaceKind::Dirt => FxKind::StoneChips,
             SurfaceKind::Grass => FxKind::GrassClippings,
@@ -70,6 +74,40 @@ impl EffectQueue {
             _ if step.force < 0.6 => {}
             SurfaceKind::Grass => self.burst(FxKind::GrassClippings, step.pos, Vec3::Y, 0.35),
             _ => self.burst(FxKind::FootDust, step.pos, Vec3::Y, step.force * 0.7),
+        }
+    }
+
+    /// What things raise while they slide.
+    pub fn rub(&mut self, rubs: &[Rub], dt: f32) {
+        self.wait = (self.wait - dt).max(0.0);
+        if self.wait > 0.0 {
+            return;
+        }
+        for rub in rubs {
+            let speed = rub.velocity.length();
+            let back = -rub.velocity.normalize_or_zero();
+            let force = (speed / 7.0).min(1.3);
+            let up = (Vec3::Y + back * 0.6).normalize();
+            let hard = matches!(rub.surface, SurfaceKind::Stone | SurfaceKind::Metal | SurfaceKind::Crystal);
+            match (rub.what, rub.surface) {
+                (Slider::Hand | Slider::Piece(_), _) => continue,
+                _ if speed < 1.0 => continue,
+                (Slider::Boots | Slider::Shield, SurfaceKind::Water) => {
+                    self.burst(FxKind::WaterSplash, rub.pos, up, 0.35 * force);
+                }
+                (Slider::Boots | Slider::Shield, SurfaceKind::Grass) => {
+                    self.burst(FxKind::GrassClippings, rub.pos, up, 0.4 * force);
+                }
+                (Slider::Boots, _) => self.burst(FxKind::FootDust, rub.pos, up, 0.6 * force),
+                (Slider::Shield, _) => {
+                    self.burst(FxKind::FootDust, rub.pos, up, force);
+                    if hard {
+                        self.burst(FxKind::MetalSparks, rub.pos, back, 0.7 * force);
+                    }
+                }
+                (Slider::Blade, _) => self.burst(FxKind::MetalSparks, rub.pos, back, 0.35 * force),
+            }
+            self.wait = RUB_EVERY;
         }
     }
 
@@ -93,6 +131,7 @@ impl EffectQueue {
             Thing::Guardian => (1.0, false),
             Thing::Trooper => (0.75, false),
             Thing::Drone => (0.7, true),
+            Thing::Blade => (0.5, true),
             Thing::Piece(_) => unreachable!("handled above"),
         };
         match hit.surface {

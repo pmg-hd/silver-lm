@@ -155,13 +155,6 @@ fn abyss(v: &mut Vary) -> Fx {
 
 // --- Held effects ---
 
-pub fn slide_scrape(_: &mut Vary) -> Fx {
-    loop_fx(1.6)
-        .layer(1.0, noise(PINK).bp(wander(900.0, 1_700.0, 13.0, 41), 0.6))
-        .layer(0.40, debris(700.0, PEBBLES, 100.0))
-        .layer(0.35, rumble(340.0))
-}
-
 pub fn grapple_hum(_: &mut Vary) -> Fx {
     loop_fx(2.0)
         .layer(1.0, fm(293.5, 1.0, lfo(1.5, 0.6, 7.0)).lp(2_600.0, 0.7))

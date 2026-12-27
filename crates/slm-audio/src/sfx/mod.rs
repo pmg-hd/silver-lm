@@ -107,9 +107,8 @@ effects! {
     LandSoft(3, -30.0, 3, 2, 6.0, 0.25) = movement::land_soft;
     LandHard(3, -23.0, 4, 2, 8.0, 0.35) = movement::land_hard;
     SlideStart(2, -28.0, 3, 2, 6.0, 0.20) = movement::slide_start;
-    SlideScrape(1, -31.0, 3, 1, 6.0, 0.20, looped) = ambience::slide_scrape;
     SlideEnd(2, -33.0, 3, 1, 6.0, 0.20) = movement::slide_end;
-    WallRun(3, -33.0, 3, 1, 6.0, 0.30) = movement::wall_run;
+    WallRun(3, -35.0, 3, 1, 6.0, 0.30) = movement::wall_run;
     LedgeGrab(3, -28.0, 3, 2, 6.0, 0.30) = movement::ledge_grab;
     Climb(3, -33.0, 3, 2, 6.0, 0.20) = movement::climb;
     GrappleFire(3, -22.0, 5, 2, 9.0, 0.35) = movement::grapple_fire;

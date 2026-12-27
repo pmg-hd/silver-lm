@@ -32,7 +32,7 @@ pub mod tuning;
 
 use bitflags::bitflags;
 use glam::Vec3;
-use slm_core::events::GameEvent;
+use slm_core::events::{GameEvent, Rub};
 use slm_core::input::Buttons;
 use slm_core::math::damp;
 use slm_core::view::{ActorId, PropView};
@@ -44,6 +44,7 @@ use tempo::Tempo;
 
 use crate::camera::CameraAsk;
 use crate::enemies::{Blow, Encounter, Fire, Noise, Prey, Status};
+use crate::physics::Physics;
 use crate::player::{Player, State};
 use crate::sim::Sim;
 
@@ -159,6 +160,11 @@ impl Combat {
 
     pub fn props(&self, out: &mut Vec<PropView>) {
         out.extend(self.shield.iter().map(TornShield::view));
+    }
+
+    /// The torn shield sliding to a halt.
+    pub fn rub(&self, physics: &Physics) -> Option<Rub> {
+        self.shield.as_ref()?.rub(physics)
     }
 
     /// The torn shield is only there while its owner lost it.

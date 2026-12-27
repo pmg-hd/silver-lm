@@ -160,8 +160,24 @@ fn peak(samples: &[f32]) -> f32 {
 
 // --- Common layers ---
 
-/// Pitch drop of something heavy: the chest part of an impact.
-pub fn thump(from: f32, to: f32, drop: f32, t60: f32) -> Node {
+/// Something heavy and soft giving way: the chest part of an impact. A handful of low resonances
+/// that have nothing to do with each other, so no note can be made out.
+pub fn thump(high: f32, low: f32, t60: f32) -> Node {
+    let hz = (high * low).sqrt();
+    struck(
+        0.12,
+        &[
+            (hz * 0.78, t60 * 1.15, 0.9),
+            (hz * 1.27, t60, 1.0),
+            (hz * 2.06, t60 * 0.65, 0.75),
+            (hz * 3.31, t60 * 0.40, 0.45),
+            (hz * 5.18, t60 * 0.25, 0.22),
+        ],
+    )
+}
+
+/// Pitch drop of an explosion. Heard under a plain blow it sounds like a toy.
+pub fn boom(from: f32, to: f32, drop: f32, t60: f32) -> Node {
     sine(slide(from, to, drop)).decay(t60 * LINGER)
 }
 

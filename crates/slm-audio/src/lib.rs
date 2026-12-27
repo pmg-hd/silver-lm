@@ -9,6 +9,7 @@
 //! GameEvent, AudioState ─▶ AudioControl ─ring, atomics─▶ AudioRenderer ─▶ device
 //!                                                         ├─ Voices    effects around the listener
 //!                                                         ├─ Physical  impacts computed as they happen
+//!                                                         ├─ Friction  sliding and rolling, likewise
 //!                                                         ├─ Director  layers, transitions, cues
 //!                                                         └─ rooms, ducking, limiter
 //! ```
@@ -17,6 +18,7 @@ pub mod clip;
 mod control;
 mod director;
 mod dsp;
+mod friction;
 mod mixer;
 mod physical;
 mod ring;

@@ -233,6 +233,8 @@ pub fn run(mut settings: Settings) -> Result<()> {
             for hit in s.stage.crashes() {
                 s.audio.impact(hit);
             }
+            // Nothing slides while the world stands still, not even when the audio menu can be heard.
+            s.audio.rub(if running { s.stage.rubs() } else { &[] });
             if playing && s.game.finished() {
                 ui.show(Screen::Credits);
                 progress = None;

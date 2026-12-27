@@ -2,7 +2,7 @@
 //! measurements for every area, a tour through the prologue and all effects.
 //!
 //! ```text
-//! cargo run -p slm-audio --example render_demo -- <folder> [areas] [tour] [effects] [steps] [impacts]
+//! cargo run -p slm-audio --example render_demo -- <folder> [areas] [tour] [effects] [steps] [impacts] [rubs]
 //! ```
 
 mod report;
@@ -16,7 +16,7 @@ use report::Take;
 use slm_audio::sfx::Sfx;
 use slm_audio::{AudioControl, AudioRenderer};
 use slm_core::audio::{AudioState, MusicArea, UiSound};
-use slm_core::events::{Footfall, GameEvent, Impact, PropSound, SurfaceKind, Thing};
+use slm_core::events::{Footfall, GameEvent, Impact, PropSound, Rub, Slider, SurfaceKind, Thing};
 use slm_core::settings::AudioSettings;
 use slm_core::ui_model::Speaker;
 use slm_core::view::{ActorKind, Piece};
@@ -597,6 +597,58 @@ fn impacts(stage: &mut Stage, folder: &std::path::Path) -> Result<()> {
     show(&take, folder, "impacts", EACH * TIMES as f32)
 }
 
+/// Everything that slides, slowing down from its usual speed until it stops.
+fn rubs(stage: &mut Stage, folder: &std::path::Path) -> Result<()> {
+    use SurfaceKind::*;
+    let mut list = Vec::new();
+    for (what, speed, slip) in [
+        (Slider::Boots, 9.0, 1.0),
+        (Slider::Hand, 8.5, 1.0),
+        (Slider::Blade, 14.0, 1.0),
+        (Slider::Shield, 4.0, 1.0),
+        (Slider::Piece(Piece::Panel), 3.0, 1.0),
+        (Slider::Piece(Piece::Beam), 3.0, 1.0),
+        (Slider::Piece(Piece::Rubble(2)), 3.0, 0.2),
+        (Slider::Piece(Piece::Casing), 2.0, 0.2),
+    ] {
+        for surface in [Stone, Metal, Grass, Dirt, Water] {
+            list.push((what, speed, slip, surface));
+        }
+    }
+    stage.rest(MusicArea::Title);
+    stage.control.set_settings(&AudioSettings {
+        music: 0.0,
+        ..AudioSettings::default()
+    });
+    stage.state.area = MusicArea::Ruins;
+    stage.run(3.0, |_, _| {});
+    stage.buffer.clear();
+    const EACH: f32 = 2.0;
+    for (i, (what, _, _, surface)) in list.iter().enumerate() {
+        println!("{:6.1} s  {what:?} on {surface:?}", i as f32 * EACH);
+    }
+    stage.run(list.len() as f32 * EACH, |s, t| {
+        let i = ((t + 1e-3) / EACH) as usize;
+        let (what, speed, slip, surface) = list[i];
+        let left = 1.0 - (t - i as f32 * EACH) / 1.4;
+        let rub = Rub {
+            key: i as u64 + 1,
+            what,
+            surface,
+            pos: Vec3::new(0.5, 0.0, -4.0),
+            velocity: Vec3::X * speed * left,
+            slip,
+        };
+        s.control.rub(if left > 0.0 {
+            std::slice::from_ref(&rub)
+        } else {
+            &[]
+        });
+    });
+    let take = stage.take();
+    show(&take, folder, "rubs", EACH * 5.0)
+}
+
 fn main() -> Result<()> {
     let mut args = std::env::args().skip(1);
     let folder = PathBuf::from(args.next().unwrap_or_else(|| "audio-demo".into()));
@@ -616,6 +668,9 @@ fn main() -> Result<()> {
     }
     if wants("impacts") {
         impacts(&mut stage, &folder)?;
+    }
+    if wants("rubs") {
+        rubs(&mut stage, &folder)?;
     }
     if wants("steps") {
         steps(&mut stage, &folder)?;

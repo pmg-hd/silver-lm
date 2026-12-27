@@ -17,13 +17,13 @@ fn heel(v: &mut Vary, body: &[(f32, f32, f32)], size: f32, hardness: f32) -> Fx 
     let hardness = hardness + v.range(-0.05, 0.05);
     Fx::new(0.26)
         .layer(1.0, struck(hardness, &v.body(body, size)))
-        .layer(0.28, thump(v.near(126.0, 0.1), 74.0, 0.03, 0.070))
+        .layer(0.28, boom(v.near(126.0, 0.1), 74.0, 0.03, 0.070))
 }
 
 /// The heel sinks into something soft, which takes the sting out of it.
 fn press(v: &mut Vary, weight: f32, center: f32, secs: f32) -> Fx {
     Fx::new(0.28)
-        .layer(weight, thump(v.near(108.0, 0.12), 62.0, 0.035, 0.085))
+        .layer(weight, boom(v.near(108.0, 0.12), 62.0, 0.035, 0.085))
         .layer(
             1.0 - 0.4 * weight,
             puff(PINK, v.near(center, 0.2), 0.5, secs),
@@ -86,7 +86,7 @@ pub fn sole_dirt(v: &mut Vary) -> Fx {
 pub fn heel_water(v: &mut Vary) -> Fx {
     let slap = slide(v.near(3_600.0, 0.2), 900.0, 0.12);
     Fx::new(0.32)
-        .layer(0.65, thump(v.near(150.0, 0.12), 80.0, 0.04, 0.080))
+        .layer(0.65, boom(v.near(150.0, 0.12), 80.0, 0.04, 0.080))
         .layer(0.80, noise(WHITE).bp(slap, 0.5).env(0.006, 0.13, 0.0, 0.0))
         .layer(0.25, bubbles(v, 4, 0.03, 0.12, 700.0, 1_900.0))
 }
@@ -132,7 +132,7 @@ pub fn sabaton(v: &mut Vary) -> Fx {
 /// Tonnes of statue on one foot.
 pub fn colossus_step(v: &mut Vary) -> Fx {
     Fx::new(0.60)
-        .layer(1.0, thump(v.near(92.0, 0.08), 41.0, 0.05, 0.19))
+        .layer(1.0, thump(v.near(92.0, 0.08), 41.0, 0.19))
         .layer(0.50, struck(0.32, &v.body(STATUE, 1.35)))
         .layer(0.24, puff(PINK, v.near(620.0, 0.2), 0.5, 0.09))
         .at(0.03, 0.16, debris(240.0, PEBBLES, 0.22))
@@ -198,7 +198,7 @@ pub fn jump(v: &mut Vary) -> Fx {
 
 pub fn land_soft(v: &mut Vary) -> Fx {
     Fx::new(0.40)
-        .layer(1.0, thump(v.near(122.0, 0.08), 58.0, 0.05, 0.14))
+        .layer(1.0, thump(v.near(122.0, 0.08), 58.0, 0.14))
         .layer(0.30, puff(PINK, v.near(900.0, 0.2), 0.5, 0.09))
         .at(
             0.03,
@@ -213,7 +213,7 @@ pub fn land_soft(v: &mut Vary) -> Fx {
 pub fn land_hard(v: &mut Vary) -> Fx {
     let turn = v.range(0.17, 0.21);
     Fx::new(0.85)
-        .layer(1.0, thump(v.near(138.0, 0.08), 44.0, 0.07, 0.26))
+        .layer(1.0, thump(v.near(138.0, 0.08), 44.0, 0.26))
         .layer(0.35, puff(PINK, 700.0, 0.4, 0.14))
         .at(
             turn,
@@ -222,13 +222,13 @@ pub fn land_hard(v: &mut Vary) -> Fx {
                 .bp(arch(500.0, v.near(1_500.0, 0.15), 0.10, 0.22), 0.6)
                 .env(0.10, 0.22, 0.0, 0.0),
         )
-        .at(turn + 0.10, 0.40, thump(96.0, 58.0, 0.05, 0.12))
+        .at(turn + 0.10, 0.40, thump(96.0, 58.0, 0.12))
         .glue(1.3)
 }
 
 pub fn slide_start(v: &mut Vary) -> Fx {
     Fx::new(0.45)
-        .layer(0.75, thump(v.near(120.0, 0.1), 60.0, 0.04, 0.11))
+        .layer(0.75, thump(v.near(120.0, 0.1), 60.0, 0.11))
         .layer(
             0.80,
             noise(PINK)
@@ -247,29 +247,21 @@ pub fn slide_end(v: &mut Vary) -> Fx {
                 .env(0.02, 0.17, 0.0, 0.0),
         )
         .at(0.06, 0.70, struck(0.5, &v.body(FLAGSTONE, 1.1)))
-        .at(0.06, 0.40, thump(110.0, 70.0, 0.03, 0.08))
+        .at(0.06, 0.40, thump(110.0, 70.0, 0.08))
 }
 
-/// A hand dragging over the wall and the air rushing by. The steps come from the animation.
+/// The air rushing by. The steps come from the animation and the hand on the wall from friction.
 pub fn wall_run(v: &mut Vary) -> Fx {
-    Fx::new(1.0)
-        .layer(
-            0.60,
-            noise(PINK)
-                .bp(
-                    wander(v.near(1_100.0, 0.15), v.near(2_100.0, 0.15), 14.0, v.seed()),
-                    0.8,
-                )
-                .env(0.05, 0.80, 0.0, 0.0),
-        )
-        .layer(0.24, debris(240.0, PEBBLES, 0.85))
-        .layer(0.70, whoosh(300.0, 900.0, 0.6, 0.20, 0.60))
+    Fx::new(1.0).layer(
+        1.0,
+        whoosh(v.near(300.0, 0.1), v.near(900.0, 0.12), 0.6, 0.20, 0.60),
+    )
 }
 
 pub fn ledge_grab(v: &mut Vary) -> Fx {
     Fx::new(0.45)
         .layer(0.90, puff(PINK, v.near(1_050.0, 0.12), 0.7, 0.045))
-        .layer(0.80, thump(v.near(150.0, 0.1), 80.0, 0.03, 0.09))
+        .layer(0.80, thump(v.near(150.0, 0.1), 80.0, 0.09))
         .at(0.035, 0.70, puff(PINK, v.near(1_250.0, 0.12), 0.7, 0.040))
         .at(0.09, 0.38, struck(0.45, &v.body(FLAGSTONE, 1.0)))
         .at(
@@ -289,7 +281,7 @@ pub fn climb(v: &mut Vary) -> Fx {
                 .env(0.09, 0.20, 0.0, 0.0),
         )
         .at(0.12, 0.70, struck(0.45, &v.body(FLAGSTONE, 1.05)))
-        .at(0.12, 0.40, thump(112.0, 70.0, 0.03, 0.07))
+        .at(0.12, 0.40, thump(112.0, 70.0, 0.07))
         .at(
             0.20,
             0.35,
@@ -332,7 +324,7 @@ pub fn grapple_fire(v: &mut Vary) -> Fx {
             .env(0.003, 0.20, 0.0, 0.0)
             .lp(6_500.0, 0.7),
         )
-        .layer(0.55, thump(210.0 * k, 72.0, 0.05, 0.12))
+        .layer(0.55, thump(210.0 * k, 72.0, 0.12))
         .layer(
             0.50,
             noise(PINK)
@@ -354,7 +346,7 @@ pub fn grapple_attach(v: &mut Vary) -> Fx {
     ];
     Fx::new(1.0)
         .layer(0.70, struck(0.7, &v.body(PLATE, 0.8)).decay(0.18))
-        .layer(0.60, thump(170.0, 66.0, 0.05, 0.16))
+        .layer(0.60, thump(170.0, 66.0, 0.16))
         .layer(0.25, puff(WHITE, 3_000.0, 0.6, 0.03))
         .layer(0.62, struck(0.75, &ring))
         .at(
@@ -392,7 +384,7 @@ pub fn grapple_release(v: &mut Vary) -> Fx {
 pub fn splash_small(v: &mut Vary) -> Fx {
     let drops = bubbles(v, 22, 0.05, 0.60, 480.0, 2_100.0);
     Fx::new(1.0)
-        .layer(0.80, thump(v.near(190.0, 0.1), 74.0, 0.07, 0.15))
+        .layer(0.80, thump(v.near(190.0, 0.1), 74.0, 0.15))
         .layer(
             0.80,
             noise(WHITE)
@@ -412,7 +404,7 @@ pub fn splash_small(v: &mut Vary) -> Fx {
 pub fn splash_big(v: &mut Vary) -> Fx {
     let drops = bubbles(v, 46, 0.10, 1.40, 300.0, 1_900.0);
     Fx::new(2.0)
-        .layer(1.0, thump(v.near(150.0, 0.08), 40.0, 0.12, 0.34))
+        .layer(1.0, thump(v.near(150.0, 0.08), 40.0, 0.34))
         .layer(
             0.90,
             noise(WHITE)
@@ -448,7 +440,7 @@ pub fn water_exit(v: &mut Vary) -> Fx {
 pub fn submerge(v: &mut Vary) -> Fx {
     let rush = bubbles(v, 44, 0.05, 1.10, 170.0, 900.0);
     Fx::new(1.6)
-        .layer(1.0, thump(210.0, 46.0, 0.22, 0.45))
+        .layer(1.0, thump(210.0, 46.0, 0.45))
         .layer(
             0.75,
             noise(WHITE)
@@ -468,7 +460,7 @@ pub fn emerge(v: &mut Vary) -> Fx {
                 .lp(slide(350.0, 6_000.0, 0.20), 0.7)
                 .env(0.10, 0.50, 0.0, 0.0),
         )
-        .layer(0.50, thump(90.0, 160.0, 0.10, 0.20))
+        .layer(0.50, boom(90.0, 160.0, 0.10, 0.20))
         .layer(0.45, drops)
 }
 

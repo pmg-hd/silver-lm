@@ -54,6 +54,8 @@ pub enum Thing {
     Guardian,
     Warden,
     Drone,
+    /// A sword meeting a wall instead of a body.
+    Blade,
     /// Debris, rubble and casings.
     Piece(crate::view::Piece),
 }
@@ -82,6 +84,33 @@ pub struct Impact {
     pub surface: SurfaceKind,
     /// Metres per second towards the surface.
     pub speed: f32,
+}
+
+/// What slides, scrapes or rolls.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Slider {
+    /// Silver on the ground.
+    Boots,
+    /// Her hand along a wall.
+    Hand,
+    Blade,
+    /// Tower shield of the Warden.
+    Shield,
+    Piece(crate::view::Piece),
+}
+
+/// Two things rubbing against each other. Unlike an event it lasts: it is there in every picture
+/// for as long as they do.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rub {
+    /// Tells one contact from the others while it lasts.
+    pub key: u64,
+    pub what: Slider,
+    pub surface: SurfaceKind,
+    pub pos: Vec3,
+    pub velocity: Vec3,
+    /// 1 slides, 0 rolls without slipping.
+    pub slip: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

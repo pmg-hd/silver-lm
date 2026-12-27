@@ -175,6 +175,26 @@ impl Game {
         })
     }
 
+    /// First wall in the way from `from` to `to`: where, which way it faces and what it is made of.
+    /// Floors do not count, and neither do crates, which answer for themselves.
+    pub fn wall_between(&self, from: Vec3, to: Vec3) -> Option<(Vec3, Vec3, SurfaceKind)> {
+        let physics = &self.sim.physics;
+        let way = to - from;
+        let length = way.length();
+        if length < 1e-3 {
+            return None;
+        }
+        let hit = physics.ray(from, way / length, length, group::OPAQUE)?;
+        let solid = physics.info(hit.collider).kind != physics::ColliderKind::Entity;
+        (solid && hit.distance > 0.0 && hit.normal.y.abs() < 0.5).then(|| {
+            (
+                hit.point,
+                hit.normal,
+                physics.surface(hit.collider, hit.point),
+            )
+        })
+    }
+
     /// True once the final card has finished.
     pub fn finished(&self) -> bool {
         self.sim.finished()

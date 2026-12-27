@@ -8,6 +8,7 @@ use slm_core::audio::{AudioState, MusicArea};
 use crate::clip::ScoreBank;
 use crate::director::{Bus, Director};
 use crate::dsp::{BLOCK, Glide, Limiter, Reverb, Room, Stereo, StereoLowpass, approach};
+use crate::friction::Friction;
 use crate::physical::Physical;
 use crate::ring::Receiver;
 use crate::sfx::{Ambience, Sfx, SfxBank};
@@ -140,6 +141,7 @@ pub struct AudioRenderer {
     inbox: Receiver,
     voices: Voices,
     physical: Physical,
+    friction: Friction,
     director: Director,
     desk: Desk,
     hall: Reverb,
@@ -180,6 +182,7 @@ impl AudioRenderer {
             inbox,
             voices: Voices::new(rate),
             physical: Physical::new(rate),
+            friction: Friction::new(rate),
             director: Director::new(rate),
             desk: Desk {
                 master: Glide::new(volumes.master),
@@ -236,7 +239,7 @@ impl AudioRenderer {
 
     /// Sounds currently playing, for diagnostics.
     pub fn active_voices(&self) -> usize {
-        self.voices.active() + self.physical.active()
+        self.voices.active() + self.physical.active() + self.friction.active()
     }
 
     /// Area the score is in and seconds since it entered, for diagnostics.
@@ -256,6 +259,7 @@ impl AudioRenderer {
                         self.physical.strike(bodies, &blow, listener);
                     }
                 }
+                Some(Command::Rub(rub)) => self.friction.rub(&rub),
                 Some(Command::Release(sfx)) => self.voices.release(sfx),
                 Some(Command::Cue(cue)) => self.director.cue(cue),
                 Some(Command::Duck { depth, secs }) => self.director.dip(depth, secs),
@@ -347,6 +351,8 @@ impl AudioRenderer {
         if let Some(bodies) = self.sounds.bodies().filter(|_| !frozen) {
             let physical = &mut self.physical;
             physical.mix(bodies, &listener, world_speed, n, &mut world, &mut excited);
+            let friction = &mut self.friction;
+            friction.mix(bodies, &listener, world_speed, n, &mut world, &mut excited);
         }
         let space = self.make_space(&world, &mind, secs, n);
         self.ambience(

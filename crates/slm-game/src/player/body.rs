@@ -1,6 +1,7 @@
 //! Translates the simulation of Silver into what animation, camera and HUD consume.
 
 use glam::{Quat, Vec3};
+use slm_core::events::{Rub, Slider, SurfaceKind};
 use slm_core::math::{flat, yaw_forward};
 use slm_core::view::{ActorKind, ActorView, BeamView, BodyState, Expression, Fx, Motion, Side};
 use slm_level::metrics;
@@ -11,6 +12,7 @@ use super::strike::TAKE_SWORD_TIME;
 use super::{Player, State, WAKE_TIME, air};
 use crate::combat::{StrikeKind, tuning};
 use crate::grapple::Beam;
+use crate::physics::{Physics, group};
 
 /// What the camera frames, independent of its own settings.
 #[derive(Clone, Copy, Debug)]
@@ -126,6 +128,35 @@ impl Player {
 
     pub fn rotation(&self) -> Quat {
         self.tilt * Quat::from_rotation_y(self.yaw)
+    }
+
+    /// What she slides along right now.
+    pub fn rub(&self, physics: &Physics) -> Option<Rub> {
+        let (what, key, pos, ground) = match self.state {
+            State::Slide(_) => {
+                let from = self.pos + Vec3::Y * 0.4;
+                let floor = physics.ray(from, Vec3::NEG_Y, 0.9, group::OPAQUE)?;
+                (Slider::Boots, 1, floor.point, floor)
+            }
+            State::WallRun(run) => {
+                let from = self.pos + Vec3::Y * 1.25;
+                let wall = physics.ray(from, -run.normal, 1.6, group::OPAQUE)?;
+                (Slider::Hand, 2, wall.point, wall)
+            }
+            _ => return None,
+        };
+        Some(Rub {
+            key,
+            what,
+            surface: if super::depth_at(pos) > 0.02 {
+                SurfaceKind::Water
+            } else {
+                physics.surface(ground.collider, pos)
+            },
+            pos,
+            velocity: self.vel,
+            slip: 1.0,
+        })
     }
 
     pub fn view(&self, camera_forward: Vec3) -> ActorView {

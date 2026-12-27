@@ -6,7 +6,7 @@ use std::cell::Cell;
 use glam::Vec3;
 use slm_audio::{AudioControl, AudioRenderer};
 use slm_core::audio::{AudioState, MusicArea, UiSound};
-use slm_core::events::{Footfall, GameEvent, Impact, PropSound, SurfaceKind, Thing};
+use slm_core::events::{Footfall, GameEvent, Impact, PropSound, Rub, Slider, SurfaceKind, Thing};
 use slm_core::settings::AudioSettings;
 use slm_core::ui_model::Speaker;
 use slm_core::view::ActorKind;
@@ -503,4 +503,34 @@ fn score_and_effects_follow_the_prologue() {
         under < before - 1.5,
         "{before:.1} dB before the line, {under:.1} dB under it"
     );
+}
+
+#[test]
+fn sliding_lasts_as_long_as_it_does() {
+    let mut stage = quiet_stage();
+    stage.play(1.0);
+    let silence = stage.play(0.5);
+    let mut slide = |speed: f32| {
+        let rub = Rub {
+            key: 7,
+            what: Slider::Boots,
+            surface: SurfaceKind::Stone,
+            pos: Vec3::new(0.0, 0.0, -3.0),
+            velocity: Vec3::X * speed,
+            slip: 1.0,
+        };
+        let mut level = 0.0;
+        for _ in 0..20 {
+            stage.control.rub(&[rub]);
+            level = stage.play(0.05);
+        }
+        level
+    };
+    let (slow, fast) = (slide(1.5), slide(9.0));
+    assert!(fast > slow + 5.0, "{slow:.0} dB, {fast:.0} dB");
+    assert!(slow > silence, "{silence:.0} dB, {slow:.0} dB");
+    stage.control.rub(&[]);
+    stage.play(0.6);
+    let after = stage.play(0.5);
+    assert!(after < fast - 15.0, "{after:.0} dB after {fast:.0} dB");
 }
