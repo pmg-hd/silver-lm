@@ -92,6 +92,8 @@
   "options.god_rays.help": "柱や雲、木の葉の間から差し込む光を描きます。",
   "options.outlines": "キャラクターの輪郭線",
   "options.outlines.help": "イラストのような細い線でキャラクターを縁取ります。",
+  "options.hero_light": "シルバーの輪郭光",
+  "options.hero_light.help": "どんな明るさでもシルバーを見やすくする、淡い銀色の光です。0にすると周囲の光だけになります。",
   "options.master": "全体",
   "options.master.help": "すべての音の大きさです。",
   "options.music": "音楽",

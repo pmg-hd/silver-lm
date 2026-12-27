@@ -207,6 +207,8 @@ pub struct Fx {
     pub glow: f32,
     /// Fades close to the camera so the player is never hidden by their own character.
     pub near_fade: f32,
+    /// 0 none .. 1 full share of the light that keeps the heroine readable anywhere.
+    pub hero: f32,
 }
 
 impl Default for Fx {
@@ -218,6 +220,7 @@ impl Default for Fx {
             flash: [0.0; 3],
             glow: 1.0,
             near_fade: 1.0,
+            hero: 0.0,
         }
     }
 }

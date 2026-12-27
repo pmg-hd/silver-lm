@@ -92,6 +92,8 @@
   "options.god_rays.help": "Haces de sol visibles entre columnas, nubes y hojas.",
   "options.outlines": "Contornos de personajes",
   "options.outlines.help": "Líneas finas alrededor de los personajes, como en una ilustración.",
+  "options.hero_light": "Luz de Silver",
+  "options.hero_light.help": "Un borde plateado suave que la mantiene visible con cualquier luz. En 0 solo la ilumina el entorno.",
   "options.master": "General",
   "options.master.help": "Volumen de todo el juego.",
   "options.music": "Música",

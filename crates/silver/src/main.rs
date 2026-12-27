@@ -17,7 +17,7 @@ use std::process::ExitCode;
 
 use anyhow::{Context, Result, bail};
 use slm_core::i18n::Language;
-use slm_core::settings::{GraphicsSettings, Preset, Settings};
+use slm_core::settings::{Preset, Settings};
 
 const HELP: &str = "\
 Silver and the Last Meridian
@@ -27,6 +27,7 @@ USAGE: silver [OPTIONS]
   --lang <en|es|ja>          Language for this run
   --preset <low|medium|high|ultra>
                              Graphics preset for this run
+  --hero-light <0..1>        Strength of the light that keeps Silver visible
   --headless                 Let the bot play without a window and save pictures
 
 Headless options:
@@ -55,6 +56,7 @@ fn main() -> Result<ExitCode> {
     let mut args = std::env::args().skip(1);
     let mut language = None;
     let mut preset = None;
+    let mut hero_light = None;
     let mut headless = false;
     let mut options = headless::Options::default();
     while let Some(arg) = args.next() {
@@ -74,6 +76,7 @@ fn main() -> Result<ExitCode> {
                     other => bail!("unknown preset {other}"),
                 });
             }
+            "--hero-light" => hero_light = Some(value()?.parse::<f32>()?.clamp(0.0, 1.0)),
             "--headless" => headless = true,
             "--size" => {
                 let text = value()?;
@@ -100,7 +103,10 @@ fn main() -> Result<ExitCode> {
         settings.language = language;
     }
     if let Some(preset) = preset {
-        settings.graphics = GraphicsSettings { fullscreen: settings.graphics.fullscreen, ..GraphicsSettings::preset(preset) };
+        settings.graphics.apply_preset(preset);
+    }
+    if let Some(strength) = hero_light {
+        settings.graphics.hero_light = strength;
     }
     if headless {
         headless::run(settings, &options)?;

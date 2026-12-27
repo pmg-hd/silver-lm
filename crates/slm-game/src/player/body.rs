@@ -200,6 +200,7 @@ impl Player {
             loadout: self.arms.view(),
             fx: Fx {
                 wetness: self.wetness,
+                hero: 1.0,
                 ..Fx::default()
             },
         }

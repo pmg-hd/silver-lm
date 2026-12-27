@@ -71,6 +71,9 @@ pub struct GraphicsSettings {
     pub bloom: bool,
     pub god_rays: bool,
     pub outlines: bool,
+    /// Strength of the silver light that keeps the heroine readable, 0..=1. A matter of taste, so
+    /// presets leave it alone.
+    pub hero_light: f32,
 }
 
 impl GraphicsSettings {
@@ -93,6 +96,7 @@ impl GraphicsSettings {
             bloom: true,
             god_rays: true,
             outlines: true,
+            hero_light: 0.6,
         };
         match preset {
             Preset::Low => Self {
@@ -137,9 +141,14 @@ impl GraphicsSettings {
         }
     }
 
-    /// Applies `preset` but keeps display options (fullscreen, vsync).
+    /// Applies `preset` but keeps what is not about cost (fullscreen, vsync, hero light).
     pub fn apply_preset(&mut self, preset: Preset) {
-        *self = Self { fullscreen: self.fullscreen, vsync: self.vsync, ..Self::preset(preset) };
+        *self = Self {
+            fullscreen: self.fullscreen,
+            vsync: self.vsync,
+            hero_light: self.hero_light,
+            ..Self::preset(preset)
+        };
     }
 }
 
@@ -315,5 +324,18 @@ pub fn binding(button: Buttons) -> (Physical, Physical) {
         (MouseMiddle, PadR3)
     } else {
         (Key("Esc"), PadSouth)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn presets_keep_personal_taste() {
+        let mut g = GraphicsSettings { fullscreen: true, vsync: false, hero_light: 0.2, ..Default::default() };
+        g.apply_preset(Preset::Low);
+        assert!(g.fullscreen && !g.vsync && g.hero_light == 0.2);
+        assert_eq!(g.shadows, Quality::Low);
     }
 }

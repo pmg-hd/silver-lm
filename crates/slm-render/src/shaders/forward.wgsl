@@ -172,6 +172,59 @@ fn silhouette_rim(in: ForwardOut, n: vec3f) -> f32 {
     return smoothstep(0.10, 0.45, behind - depth);
 }
 
+// Like `silhouette_rim`, but wide enough to clear the drawn outline and softer inwards.
+fn hero_edge(in: ForwardOut, n: vec3f) -> f32 {
+    let view_n = normalize((frame.view * vec4f(n, 0.0)).xy + vec2f(1e-4, 0.0)) * vec2f(1.0, -1.0);
+    let depth = linear_depth(in.position.z);
+    // In close-ups it stays a line instead of growing into a band.
+    let widest = max(frame.screen.y * 0.0075, 3.0);
+    let reach = clamp(frame.projection.w * 0.026 / depth, 2.0, widest);
+    let limit = vec2i(frame.screen.xy) - 1;
+    var sum = 0.0;
+    let start = dither(in.position.xy);
+    for (var i = 0; i < 4; i += 1) {
+        let probe = vec2i(in.position.xy + view_n * reach * (f32(i) + 0.5 + 0.5 * start) * 0.25);
+        let behind = linear_depth(textureLoad(depth_map, clamp(probe, vec2i(0), limit), 0));
+        sum += smoothstep(0.12, 0.45, behind - depth);
+    }
+    return smoothstep(0.0, 0.75, sum * 0.25);
+}
+
+// Light that only the heroine receives, so she reads against any background. It is built like the
+// lights of a film set rather than as a glow painted on: two lamps behind her that travel with the
+// camera, the strong one opposite to the sun, plus a dim one in front that models her in the shade.
+// It obeys normals, colours and occlusion, which is what keeps it from looking like an error.
+fn hero_light(in: ForwardOut, albedo: vec3f, n: vec3f, ndv: f32, lit: f32, occlusion: f32) -> vec3f {
+    let strength = frame.sun_dir.w * bitcast<f32>(instances[in.instance].palette.w);
+    if strength <= 0.0 {
+        return vec3f(0.0);
+    }
+    let silver = vec3f(0.66, 0.88, 1.08);
+    let view_n = (frame.view * vec4f(n, 0.0)).xyz;
+    let sun_x = (frame.view * vec4f(frame.sun_dir.xyz, 0.0)).x;
+    let level = 0.30 + 0.55 * luminance(ambient_flat());
+
+    // Behind: a crisp line on the silhouette that melts inwards.
+    let right = smoothstep(-0.10, 0.75, dot(view_n, vec3f(0.88, 0.38, -0.28)));
+    let left = smoothstep(-0.10, 0.75, dot(view_n, vec3f(-0.88, 0.38, -0.28)));
+    let away = smoothstep(-0.5, 0.5, sun_x);
+    let lamps = right * mix(1.0, 0.45, away) + left * mix(0.45, 1.0, away);
+    let line = hero_edge(in, n) * smoothstep(0.92, 0.55, ndv);
+    // Lit skin of the face stays as it was drawn.
+    var line_strength = 7.0;
+#ifdef SHADE_FACE
+    line_strength = 0.8;
+#endif
+    let melt = pow(1.0 - saturate1(ndv), 3.0) * 0.40;
+    let tint = mix(vec3f(0.58), sqrt(max(albedo, vec3f(0.0))), 0.45);
+    var c = silver * tint * (line * line_strength + melt) * lamps * level * mix(0.55, 1.0, occlusion);
+
+    // In front: soft form where the sun does not reach.
+    let form = smoothstep(0.30, 0.95, dot(view_n, vec3f(-0.42, 0.60, 0.68)) * 0.5 + 0.5);
+    c += albedo * silver * form * level * 0.42 * (1.0 - lit) * occlusion;
+    return c * strength;
+}
+
 // --- Cel shaded characters ------------------------------------------------------------------
 
 struct CelStyle {
@@ -303,6 +356,7 @@ fn shade_cel(in: ForwardOut, s: Surface, px: Pixel) -> vec3f {
     let toward = saturate1(dot(n, l) + 0.35);
     let rim_color = mix(frame.sky_mid.rgb * 0.75, frame.sun_color.rgb * 0.62, toward * shadow);
     c += rim_color * (albedo * 0.7 + 0.25) * edge_light * rim_strength;
+    c += hero_light(in, albedo, n, px.ndv, lit, occlusion);
     return c + s.emissive * px.fx.w;
 }
 
@@ -379,6 +433,7 @@ fn shade_metal(in: ForwardOut, s_in: Surface, px: Pixel) -> vec3f {
     c += f0 * frame.sun_color.rgb * smoothstep(0.42, 0.58, glint) * form * 0.55;
     let edge_light = silhouette_rim(in, n) * smoothstep(0.55, 0.20, ndv);
     c += edge_light * mix(frame.sky_horizon.rgb, frame.sun_color.rgb, 0.4) * f0 * 0.55;
+    c += hero_light(in, s.albedo, n, ndv, form, occlusion);
     return c + s.emissive * px.fx.w;
 }
 
@@ -536,7 +591,10 @@ fn fs_forward(in: ForwardOut, @builtin(front_facing) front: bool) -> @location(0
 #ifdef OUTLINE
     // A darker, more saturated version of the surface instead of pure black.
     let deep = s.albedo * s.albedo * vec3f(0.060, 0.045, 0.060) + vec3f(0.006, 0.005, 0.010);
-    return vec4f(finish(in, deep * (ambient_flat() + 0.35), px), 1.0);
+    // The heroine is drawn with a bluer, lighter ink, so that it does not vanish in the dark.
+    let hero = frame.sun_dir.w * bitcast<f32>(instances[in.instance].palette.w);
+    let ink = deep * (ambient_flat() + 0.35) + vec3f(0.030, 0.062, 0.100) * hero;
+    return vec4f(finish(in, ink, px), 1.0);
 #else
     var c = vec3f(0.0);
 #ifdef SHADE_ENVIRONMENT

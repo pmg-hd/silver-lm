@@ -92,6 +92,8 @@
   "options.god_rays.help": "Visible sunbeams between columns, clouds and leaves.",
   "options.outlines": "Character outlines",
   "options.outlines.help": "Fine drawn lines around characters, as in an illustration.",
+  "options.hero_light": "Silver's light",
+  "options.hero_light.help": "A soft silver edge that keeps her visible in any light. At 0 only the light of the place reaches her.",
   "options.master": "Overall",
   "options.master.help": "Volume of everything.",
   "options.music": "Music",

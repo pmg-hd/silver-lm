@@ -330,7 +330,7 @@ pub fn build(inputs: &FrameInputs<'_>) -> (FrameUniforms, History) {
         screen: Vec4::new(render.x, render.y, 1.0 / render.x, 1.0 / render.y),
         output: Vec4::new(output.x, output.y, 1.0 / output.x, 1.0 / output.y),
         jitter: Vec4::new(jitter.x, jitter.y, prev.jitter.x, prev.jitter.y),
-        sun_dir: inputs.sun_direction.extend(0.0),
+        sun_dir: inputs.sun_direction.extend(settings.hero_light.clamp(0.0, 1.0)),
         sun_color: v(palette.sun),
         sky_zenith: v(palette.zenith),
         sky_mid: v(palette.mid),

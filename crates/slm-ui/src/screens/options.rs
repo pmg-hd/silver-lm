@@ -64,6 +64,7 @@ enum Opt {
     Bloom,
     GodRays,
     Outlines,
+    HeroLight,
     Master,
     Music,
     Effects,
@@ -121,6 +122,7 @@ const GRAPHICS: &[Row] = &[
     Row::Option(Opt::Bloom, "options.bloom"),
     Row::Option(Opt::GodRays, "options.god_rays"),
     Row::Option(Opt::Outlines, "options.outlines"),
+    Row::Option(Opt::HeroLight, "options.hero_light"),
 ];
 
 const AUDIO: &[Row] = &[
@@ -338,6 +340,7 @@ fn field(settings: &mut Settings, opt: Opt) -> Field<'_> {
         Opt::Bloom => Field::Toggle(&mut g.bloom),
         Opt::GodRays => Field::Toggle(&mut g.god_rays),
         Opt::Outlines => Field::Toggle(&mut g.outlines),
+        Opt::HeroLight => percent(&mut g.hero_light, 0.0),
         Opt::Master => percent(&mut a.master, 0.0),
         Opt::Music => percent(&mut a.music, 0.0),
         Opt::Effects => percent(&mut a.effects, 0.0),

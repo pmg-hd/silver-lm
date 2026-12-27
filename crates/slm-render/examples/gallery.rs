@@ -3,7 +3,8 @@
 //! ```text
 //! cargo run -p slm-render --example gallery -- OUT_DIR [--size 960x540] [--frames 12]
 //!     [--preset low|medium|high|ultra] [--aa off|fxaa|taa] [--scale 0.5..1] [--pan M_PER_S]
-//!     [--character FILE.glb] [--clip NAME] [--clip-time SECONDS] [SHOT...]
+//!     [--character FILE.glb] [--clip NAME] [--clip-time SECONDS] [--hero-light 0..1]
+//!     [SHOT...]
 //! ```
 //!
 //! Without shot names every shot is rendered. `--level` shows the prologue level instead of the test
@@ -42,6 +43,7 @@ struct Options {
     level: bool,
     /// Sideways camera speed in metres per second, to judge the temporal filter.
     pan: f32,
+    hero_light: f32,
 }
 
 fn options() -> Result<Options> {
@@ -62,6 +64,7 @@ fn options() -> Result<Options> {
         shots: Vec::new(),
         level: false,
         pan: 0.0,
+        hero_light: 0.6,
     };
     while let Some(arg) = args.next() {
         let mut value = || args.next().with_context(|| format!("{arg} needs a value"));
@@ -74,6 +77,7 @@ fn options() -> Result<Options> {
             "--frames" => options.frames = value()?.parse()?,
             "--level" => options.level = true,
             "--pan" => options.pan = value()?.parse()?,
+            "--hero-light" => options.hero_light = value()?.parse()?,
             "--scale" => options.scale = Some(value()?.parse()?),
             "--character" => options.character = Some(value()?.into()),
             "--clip" => options.clip = value()?,
@@ -146,7 +150,10 @@ fn material_shots(cast: &Cast) -> Vec<(&'static str, SceneFrame)> {
     let hero = shapes::FIGURE_SPOT;
     let face = hero + Vec3::Y * cast.face_height;
     let front = Vec3::new(0.0, 0.0, -1.0);
-    let dry = Fx::default();
+    let dry = Fx {
+        hero: 1.0,
+        ..Fx::default()
+    };
     let mut list = Vec::new();
 
     let mut frame = base(look(
@@ -196,6 +203,15 @@ fn material_shots(cast: &Cast) -> Vec<(&'static str, SceneFrame)> {
         32.0,
     );
     list.push(("face", frame.clone()));
+    // The two hardest backgrounds for her: broken stone while the sky is torn, seen from behind.
+    let mut torn = frame.clone();
+    torn.atmosphere.fracture = 1.0;
+    torn.camera = look(
+        hero - front * 2.9 + Vec3::new(0.9, 1.9, 0.0),
+        hero + Vec3::Y * 0.85,
+        46.0,
+    );
+    list.push(("character_torn", torn));
 
     frame.camera = look(
         hero + front * 1.7 + Vec3::new(-0.75, 1.25, 0.0),
@@ -462,6 +478,7 @@ fn main() -> Result<()> {
     let options = options()?;
     std::fs::create_dir_all(&options.out)?;
     let mut settings = GraphicsSettings::preset(options.preset);
+    settings.hero_light = options.hero_light;
     settings.anti_aliasing = options.aa.unwrap_or(settings.anti_aliasing);
     settings.render_scale = options.scale.unwrap_or(settings.render_scale);
 

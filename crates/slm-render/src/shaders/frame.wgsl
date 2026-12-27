@@ -21,7 +21,7 @@ struct Frame {
     screen: vec4f,
     output: vec4f,
     jitter: vec4f,
-    sun_dir: vec4f,
+    sun_dir: vec4f, // w = strength of the hero light
     sun_color: vec4f,
     sky_zenith: vec4f,
     sky_mid: vec4f,

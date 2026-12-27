@@ -131,7 +131,7 @@ pub struct Instance {
     face_forward: Vec4,
     face_center: Vec4,
     /// First matrix of the current and the previous palette; z = 1 for anything that can move,
-    /// whose textures must be projected in model space.
+    /// whose textures must be projected in model space; w = bits of the share of hero light.
     palette: UVec4,
 }
 
@@ -144,7 +144,7 @@ impl Instance {
             flash: Vec4::new(fx.flash[0], fx.flash[1], fx.flash[2], fx.near_fade),
             face_forward: Vec3::NEG_Z.extend(seed),
             face_center: Vec4::ZERO,
-            palette: UVec4::ZERO,
+            palette: UVec4::new(0, 0, 0, fx.hero.to_bits()),
         }
     }
 }
@@ -665,7 +665,7 @@ impl Scene {
                 .normalize_or(Vec3::NEG_Z)
                 .extend(instance.face_forward.w);
             instance.face_center = model.face_center;
-            instance.palette = UVec4::new(current, previous, 1, 0);
+            instance.palette = UVec4::new(current, previous, 1, item.fx.hero.to_bits());
             self.instances.push(instance);
             palettes_now.insert(item.key, palette);
         }

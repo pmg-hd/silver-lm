@@ -16,7 +16,7 @@ struct Instance {
     flash: vec4f, // w = near fade
     face_forward: vec4f, // w = random value
     face_center: vec4f,
-    palette: vec4u,
+    palette: vec4u, // current, previous, can move, bits of the hero light share
 }
 
 @group(1) @binding(0) var<uniform> material: Material;
