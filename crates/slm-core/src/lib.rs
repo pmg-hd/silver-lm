@@ -18,6 +18,7 @@ pub mod input;
 pub mod material;
 pub mod math;
 pub mod mesh;
+pub mod people;
 pub mod scene;
 pub mod settings;
 pub mod ui_model;

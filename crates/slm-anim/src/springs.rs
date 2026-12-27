@@ -7,7 +7,10 @@
 //! frame is cut into substeps no longer than a fixed limit, with the anchors interpolated along
 //! the way, so the result does not depend on the frame rate and survives sudden turns.
 
+use std::collections::BTreeSet;
+
 use glam::{Quat, Vec3};
+use slm_core::mesh::SkinnedVertex;
 use slm_core::settings::PhysicsRate;
 
 use crate::asset::SkinnedPart;
@@ -47,7 +50,20 @@ struct Traits {
     hair: bool,
 }
 
-const FAMILIES: [(&str, Traits); 6] = [
+/// Bend limits of the strands of a closed skirt, like [`Traits::bend`].
+const RING_BEND: (f32, f32) = (1.6, 0.55);
+
+/// The same for a skirt on a lap, and how much of its stiffness is left below the hips. Any softer
+/// and the rising knees throw it over.
+const LAP_BEND: (f32, f32) = (1.6, 0.75);
+const LAP_STIFFNESS: f32 = 0.7;
+
+/// How far a strand on the wrong side of a leg comes back at once.
+const CATCH_UP: f32 = 0.018;
+/// The cloth between two strands is flat and the leg under it round: extra distance for that.
+const RING_ROOM: f32 = 0.025;
+
+const FAMILIES: [(&str, Traits); 9] = [
     (
         "hair_tail",
         Traits {
@@ -70,6 +86,43 @@ const FAMILIES: [(&str, Traits); 6] = [
             radius: (0.006, 0.02),
             bend: (1.0, 0.7),
             hair: true,
+        },
+    ),
+    (
+        // Loose hair behind the head: heavier than a fringe, and it rests on the back.
+        "hair_back",
+        Traits {
+            stiffness: (17.0, 6.0),
+            damping: 4.5,
+            drag: 1.1,
+            carry: 0.6,
+            radius: (0.010, 0.035),
+            bend: (1.2, 0.65),
+            hair: true,
+        },
+    ),
+    (
+        "cape",
+        Traits {
+            stiffness: (12.0, 4.5),
+            damping: 5.0,
+            drag: 1.6,
+            carry: 0.5,
+            radius: (0.012, 0.035),
+            bend: (1.1, 0.45),
+            hair: false,
+        },
+    ),
+    (
+        "scarf",
+        Traits {
+            stiffness: (13.0, 5.0),
+            damping: 4.5,
+            drag: 1.4,
+            carry: 0.5,
+            radius: (0.010, 0.025),
+            bend: (1.5, 0.7),
+            hair: false,
         },
     ),
     (
@@ -150,6 +203,9 @@ struct Chain {
     /// Lock of hair or piece of cloth it belongs to.
     group: usize,
     phase: f32,
+    /// For closed skirts: away from the legs, in the space of the anchor. The strand always stays
+    /// on that side of them.
+    outward: Option<Vec3>,
 }
 
 /// Keeps neighbouring strands of a cloth together.
@@ -179,6 +235,9 @@ pub(crate) struct SpringLayout {
     /// Closest distance every particle may keep to every capsule axis; zero disables the pair.
     clearance: Vec<f32>,
     capsules: usize,
+    /// Bit sets of the capsules of the legs and of the arms.
+    legs: u32,
+    arms: u32,
 }
 
 impl SpringLayout {
@@ -215,6 +274,7 @@ impl SpringLayout {
             if joints.is_empty() {
                 continue;
             }
+            // "hair_back_b_1" belongs to strand "hair_back_b" of group "hair_back", and
             // "hair_tail_l_2_0" belongs to strand "hair_tail_l_2" of group "hair_tail_l".
             let strand = family
                 .rsplit_once('_')
@@ -223,7 +283,12 @@ impl SpringLayout {
             let numbered = strand
                 .rsplit_once('_')
                 .filter(|(_, n)| n.bytes().all(|b| b.is_ascii_digit()));
-            let group_name = numbered.map_or(strand.as_str(), |(g, _)| g).to_owned();
+            let group_name = if family.starts_with("hair_back") {
+                "hair_back"
+            } else {
+                numbered.map_or(strand.as_str(), |(g, _)| g)
+            };
+            let group_name = group_name.to_owned();
             let group = group_names
                 .iter()
                 .position(|g| *g == group_name)
@@ -244,6 +309,7 @@ impl SpringLayout {
                 first,
                 group,
                 phase: layout.chains.len() as f32 * 2.399,
+                outward: None,
             });
         }
         for group in 0..group_names.len() {
@@ -278,7 +344,7 @@ impl SpringLayout {
         let mut cloth: Vec<&(usize, String)> = strands
             .iter()
             .filter(|(c, _)| {
-                ["skirt", "coat"]
+                ["skirt", "coat", "cape"]
                     .iter()
                     .any(|f| self.family(*c, skeleton, f))
             })
@@ -297,6 +363,96 @@ impl SpringLayout {
                 });
             }
         }
+    }
+
+    /// The same, with cloth kept `extra` metres further from the legs: over a bent knee the flat
+    /// cloth between two strands cuts deeper than along a straight leg. What hangs from the `pelvis`
+    /// ignores the arms, because hands lie on a lap, not under it.
+    pub fn over_bent_knees(&self, extra: f32, pelvis: usize) -> Self {
+        let mut layout = self.clone();
+        for (i, chain) in self.chains.iter().enumerate() {
+            if chain.traits.hair {
+                continue;
+            }
+            if chain.outward.is_some() {
+                // It falls over the knees instead of standing out like a board.
+                let below = layout.chains[i].bones.iter_mut().skip(1);
+                below.for_each(|b| b.stiffness *= LAP_STIFFNESS);
+                layout.chains[i].traits.bend = LAP_BEND;
+            }
+            for particle in chain.first..chain.first + chain.bones.len() {
+                for capsule in 0..self.capsules {
+                    let gap = &mut layout.clearance[particle * self.capsules + capsule];
+                    if self.arms & (1 << capsule) != 0 && chain.anchor == pelvis {
+                        *gap = 0.0;
+                    } else if self.legs & (1 << capsule) != 0 && *gap > 0.0 {
+                        *gap += extra;
+                    }
+                }
+            }
+        }
+        layout
+    }
+
+    /// Ties the last strand of a cloth to the first one where the mesh goes all the way around.
+    pub fn close_rings(&mut self, skeleton: &Skeleton, body: &BodyShape, parts: &[SkinnedPart]) {
+        let rest = RestSpace::new(skeleton);
+        for group in self.chains.iter().map(|c| c.group).collect::<BTreeSet<_>>() {
+            let ring: Vec<usize> = (0..self.chains.len())
+                .filter(|&c| self.chains[c].group == group && !self.chains[c].traits.hair)
+                .collect();
+            let (Some(&first), Some(&last)) = (ring.first(), ring.last()) else {
+                continue;
+            };
+            let owns = |c: usize, joint: u16| {
+                let mut bones = self.chains[c].bones.iter();
+                bones.any(|b| b.joint == joint as usize)
+            };
+            let moves = |v: &SkinnedVertex, c: usize| {
+                (0..4).any(|k| v.weights[k] > 0.05 && owns(c, v.joints[k]))
+            };
+            let mut triangles = parts.iter().flat_map(|p| {
+                let corners = p.mesh.indices.as_chunks::<3>().0.iter();
+                corners.map(|t| t.map(|i| &p.mesh.vertices[i as usize]))
+            });
+            let around = ring.len() > 2
+                && triangles
+                    .any(|t| t.iter().any(|v| moves(v, first)) && t.iter().any(|v| moves(v, last)));
+            if !around {
+                continue;
+            }
+            // A closed skirt has nowhere to open: a raised knee lifts it.
+            let roots = ring.iter().map(|&c| self.chains[c].root);
+            let middle = roots.sum::<Vec3>() / ring.len() as f32;
+            for &c in &ring {
+                let chain = &mut self.chains[c];
+                chain.traits.bend = RING_BEND;
+                chain.outward = (chain.root - middle).try_normalize();
+                chain.bones.iter_mut().for_each(|b| b.radius += RING_ROOM);
+            }
+            let (a, b) = (&self.chains[first], &self.chains[last]);
+            let tails = rest_tails(a, skeleton, &rest).into_iter();
+            for (i, (pa, pb)) in tails.zip(rest_tails(b, skeleton, &rest)).enumerate() {
+                self.links.push(Link {
+                    a: a.first + i,
+                    b: b.first + i,
+                    rest: pa.distance(pb),
+                });
+            }
+        }
+        let limbs = |names: &[&str]| {
+            let named = |c: &Capsule| {
+                let name = &skeleton.joints[c.joint].name;
+                names.iter().any(|n| name.starts_with(n))
+            };
+            let capsules = body.capsules.iter().enumerate();
+            let found = capsules.filter(|(_, c)| named(c));
+            found.fold(0, |limbs, (i, _)| limbs | 1 << i)
+        };
+        self.legs = limbs(&["thigh", "calf"]);
+        self.arms = limbs(&["upperarm", "lowerarm", "hand"]);
+        self.clearance.clear();
+        self.measure_clearance(&rest, skeleton, body);
     }
 
     fn family(&self, chain: usize, skeleton: &Skeleton, family: &str) -> bool {
@@ -471,7 +627,7 @@ impl Frame {
         self.position + self.rotation * p
     }
 
-    fn mix(&self, other: &Frame, t: f32) -> Frame {
+    pub fn mix(&self, other: &Frame, t: f32) -> Frame {
         Frame {
             position: self.position.lerp(other.position, t),
             rotation: self.rotation.slerp(other.rotation, t),
@@ -661,10 +817,10 @@ impl Springs {
                 self.pull_links(layout);
             }
             for chain in &layout.chains {
-                let root = self.previous[chain.anchor]
-                    .mix(&frames[chain.anchor], t)
-                    .point(chain.root);
-                self.collide(layout, chain, root, env);
+                let anchor = self.previous[chain.anchor].mix(&frames[chain.anchor], t);
+                let root = anchor.point(chain.root);
+                let outward = chain.outward.map(|o| anchor.rotation * o);
+                self.collide(layout, chain, root, outward, env);
                 self.solve_lengths(chain, root);
             }
         }
@@ -811,6 +967,7 @@ impl Springs {
                 let k = chain.first + i;
                 // Half a bone, because its middle is tested too, and some room to be pushed around.
                 let margin = bone.length * 0.5 + 0.05;
+                let margin = margin + if chain.outward.is_some() { 0.2 } else { 0.0 };
                 let mut near = 0;
                 for (c, (solid, limit)) in self.solids.iter().zip(layout.limits(k)).enumerate() {
                     if *limit > 0.0
@@ -839,7 +996,14 @@ impl Springs {
         }
     }
 
-    fn collide(&mut self, layout: &SpringLayout, chain: &Chain, root: Vec3, env: &SpringEnv) {
+    fn collide(
+        &mut self,
+        layout: &SpringLayout,
+        chain: &Chain,
+        root: Vec3,
+        outward: Option<Vec3>,
+        env: &SpringEnv,
+    ) {
         let floor = env.floor.unwrap_or(f32::MIN);
         let mut head = root;
         for (i, bone) in chain.bones.iter().enumerate() {
@@ -849,14 +1013,19 @@ impl Springs {
                 let c = near.trailing_zeros() as usize;
                 near &= near - 1;
                 let (solid, limit) = (self.solids[c], layout.limits(k)[c]);
-                if let Some(push) = push_out(self.positions[k], &solid, limit) {
+                let outward = outward.filter(|_| layout.legs >> c & 1 == 1);
+                let push_out = |p: Vec3, limit: f32| match outward {
+                    Some(outward) => push_aside(p, &solid, limit, outward),
+                    None => push_out(p, &solid, limit),
+                };
+                if let Some(push) = push_out(self.positions[k], limit) {
                     self.positions[k] += push;
                 }
                 // The middle of the bone must stay outside as well.
                 if i > 0 && env.rate != PhysicsRate::Simplified && layout.limits(k - 1)[c] > 0.0 {
                     let middle = (head + self.positions[k]) * 0.5;
                     let limit = limit.min(layout.limits(k - 1)[c]) * 0.94;
-                    if let Some(push) = push_out(middle, &solid, limit) {
+                    if let Some(push) = push_out(middle, limit) {
                         self.positions[k] += push;
                         self.positions[k - 1] += push;
                     }
@@ -985,6 +1154,32 @@ fn push_out(p: Vec3, solid: &WorldCapsule, limit: f32) -> Option<Vec3> {
             .map_or(Vec3::X, |along| along.any_orthonormal_vector())
     };
     Some(normal * (limit - distance))
+}
+
+/// Like [`push_out`], but along `outward`, also from behind the capsule: a knee that rises between
+/// two strands of a skirt takes them along instead of parting them.
+fn push_aside(p: Vec3, solid: &WorldCapsule, limit: f32, outward: Vec3) -> Option<Vec3> {
+    let near = || push_out(p, solid, limit);
+    let from = p - solid.a;
+    let axis = solid.along * solid.scale.sqrt();
+    let slope = outward.dot(axis);
+    let across = outward - axis * slope;
+    let speed = across.length();
+    if speed < 0.2 {
+        return near();
+    }
+    let out = across / speed;
+    let offset = from - axis * from.dot(axis);
+    let height = offset.dot(out);
+    let aside = (offset - out * height).length_squared();
+    let needed = (limit * limit - aside).max(0.0).sqrt();
+    // Where the way out goes through the axis: past the ends there is nothing to go around.
+    let crossing = from.dot(axis) - height / speed * slope;
+    if aside >= limit * limit || !(0.0..=1.0 / solid.scale.sqrt()).contains(&crossing) {
+        return near();
+    }
+    // Little by little, or the cloth would be thrown into the air.
+    (height < needed).then(|| outward * ((needed - height) / speed).min(CATCH_UP))
 }
 
 /// Moves some of the `values` a part of the way towards their mean.

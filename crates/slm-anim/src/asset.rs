@@ -1,5 +1,6 @@
 //! glTF models: skinned characters and rigid props.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
@@ -58,10 +59,24 @@ impl CharacterAsset {
         skeleton: Skeleton,
         parts: &mut Vec<SkinnedPart>,
     ) -> Result<Self> {
+        Self::assemble_around(name, skeleton, parts, None)
+    }
+
+    /// Like [`Self::assemble`]. `figure` replaces `parts` where the volume of the body is measured,
+    /// for people whose clothes hide it; round skirts are then tied into a ring.
+    pub(crate) fn assemble_around(
+        name: &str,
+        skeleton: Skeleton,
+        parts: &mut Vec<SkinnedPart>,
+        figure: Option<&[SkinnedPart]>,
+    ) -> Result<Self> {
         let humanoid = Humanoid::new(&skeleton)?;
         // Measured before the face rig rewrites the influences of the head mesh.
-        let body = BodyShape::measure(&skeleton, &humanoid, parts);
-        let springs = SpringLayout::new(&skeleton, &body, parts);
+        let body = BodyShape::measure(&skeleton, &humanoid, figure.unwrap_or(parts));
+        let mut springs = SpringLayout::new(&skeleton, &body, parts);
+        if figure.is_some() {
+            springs.close_rings(&skeleton, &body, parts);
+        }
         let face = FaceRig::build(&skeleton, humanoid.head, parts);
         smooth_normals(parts);
         let model = SkinnedModelData {
@@ -125,24 +140,87 @@ pub fn load_rigid_placed(relative_path: &str) -> Result<Vec<(ModelData, Vec3)>> 
         .with_context(|| format!("loading model {relative_path}"))
 }
 
-struct File {
+/// A skinned mesh node with its custom properties.
+pub(crate) struct NamedMesh {
+    pub name: String,
+    pub extras: [serde_json::Value; 2],
+    pub parts: Vec<SkinnedPart>,
+}
+
+type Imported = (
+    gltf::Document,
+    Vec<gltf::buffer::Data>,
+    Vec<gltf::image::Data>,
+);
+
+pub(crate) struct File {
     document: gltf::Document,
     buffers: Vec<gltf::buffer::Data>,
-    textures: Vec<Texture>,
+    /// Images as colour textures.
+    textures: Vec<Arc<Texture>>,
+    /// The same images used as plain data.
+    data_textures: RefCell<HashMap<usize, Arc<Texture>>>,
 }
 
 impl File {
-    fn parse(bytes: &[u8]) -> Result<Self> {
-        let (document, buffers, images) = gltf::import_slice(bytes)?;
+    pub(crate) fn parse(bytes: &[u8]) -> Result<Self> {
+        Self::new(gltf::import_slice(bytes)?)
+    }
+
+    /// Reads a file together with those it refers to.
+    pub(crate) fn open(path: &Path) -> Result<Self> {
+        Self::new(gltf::import(path)?)
+    }
+
+    fn new((document, buffers, images): Imported) -> Result<Self> {
         let textures = images
             .into_iter()
-            .map(decode_image)
+            .map(|image| decode_image(image).map(Arc::new))
             .collect::<Result<_>>()?;
         Ok(Self {
             document,
             buffers,
             textures,
+            data_textures: RefCell::default(),
         })
+    }
+
+    /// Custom properties of the scene.
+    pub(crate) fn scene_extras(&self) -> serde_json::Value {
+        let scene = self.document.default_scene();
+        let scene = scene.or_else(|| self.document.scenes().next());
+        scene.map_or(serde_json::Value::Null, |s| json(s.extras()))
+    }
+
+    /// Every skinned mesh node by itself, in the order of the file.
+    pub(crate) fn named_meshes(
+        &self,
+        skeleton: &Skeleton,
+        joint_of_node: &HashMap<usize, usize>,
+    ) -> Result<Vec<NamedMesh>> {
+        let mut meshes = Vec::new();
+        for node in self.document.nodes() {
+            let (Some(mesh), Some(skin), Some(name)) = (node.mesh(), node.skin(), node.name())
+            else {
+                continue;
+            };
+            let joints = skin_joints(&skin, joint_of_node);
+            let mut parts = Vec::new();
+            self.read_skinned(
+                &mesh,
+                Mat4::from_quat(FILE_TO_ENGINE),
+                &joints,
+                skeleton,
+                &mut parts,
+            )
+            .with_context(|| format!("reading {name:?}"))?;
+            meshes.push(NamedMesh {
+                name: name.to_owned(),
+                extras: [json(node.extras()), json(mesh.extras())],
+                parts,
+            });
+        }
+        Ok(meshes)
     }
 
     fn roots(&self) -> Result<Vec<gltf::Node<'_>>> {
@@ -154,7 +232,7 @@ impl File {
     }
 
     /// Joints of every skin, parents first, plus the glTF node to joint mapping.
-    fn skeleton(&self) -> Result<(Skeleton, HashMap<usize, usize>)> {
+    pub(crate) fn skeleton(&self) -> Result<(Skeleton, HashMap<usize, usize>)> {
         let mut inverse_bind = HashMap::new();
         for skin in self.document.skins() {
             let reader = skin.reader(|b| Some(&self.buffers[b.index()]));
@@ -220,15 +298,12 @@ impl File {
         let global = parent * Mat4::from_cols_array_2d(&node.transform().matrix());
         let own_joint = joint_of_node.get(&node.index()).copied().or(parent_joint);
         if let Some(mesh) = node.mesh() {
-            let names = target_names(&mesh);
             // The transform of a skinned mesh node is ignored, as the specification requires. A mesh
             // parented to a bone without a skin follows that bone rigidly.
             let (transform, joints): (Mat4, Vec<u16>) = match (node.skin(), own_joint) {
                 (Some(skin), _) => (
                     Mat4::from_quat(FILE_TO_ENGINE),
-                    skin.joints()
-                        .map(|j| joint_of_node[&j.index()] as u16)
-                        .collect(),
+                    skin_joints(&skin, joint_of_node),
                 ),
                 (None, Some(joint)) => (global, vec![joint as u16]),
                 (None, None) => {
@@ -239,14 +314,27 @@ impl File {
                     return Ok(());
                 }
             };
-            for primitive in mesh.primitives() {
-                if let Some(raw) = self.read_primitive(&primitive, transform)? {
-                    parts.push(raw.into_skinned(&joints, &names, skeleton));
-                }
-            }
+            self.read_skinned(&mesh, transform, &joints, skeleton, parts)?;
         }
         for child in node.children() {
             self.collect_skinned(&child, global, own_joint, skeleton, joint_of_node, parts)?;
+        }
+        Ok(())
+    }
+
+    fn read_skinned(
+        &self,
+        mesh: &gltf::Mesh<'_>,
+        transform: Mat4,
+        joints: &[u16],
+        skeleton: &Skeleton,
+        parts: &mut Vec<SkinnedPart>,
+    ) -> Result<()> {
+        let names = target_names(mesh);
+        for primitive in mesh.primitives() {
+            if let Some(raw) = self.read_primitive(&primitive, transform)? {
+                parts.push(raw.into_skinned(joints, &names, skeleton));
+            }
         }
         Ok(())
     }
@@ -376,9 +464,18 @@ impl File {
         let shading = shading_from_name(&name);
         let pbr = source.pbr_metallic_roughness();
         let texture = |index: usize, srgb: bool| {
-            let mut texture = self.textures[index].clone();
-            texture.srgb = srgb;
-            Some(Arc::new(texture))
+            let image = &self.textures[index];
+            if srgb {
+                return Some(image.clone());
+            }
+            let mut data = self.data_textures.borrow_mut();
+            let texture = data.entry(index).or_insert_with(|| {
+                Arc::new(Texture {
+                    srgb: false,
+                    ..Texture::clone(image)
+                })
+            });
+            Some(texture.clone())
         };
         let strength = source.emissive_strength().unwrap_or(1.0);
         Material {
@@ -513,12 +610,22 @@ impl JointBuilder {
     }
 }
 
+fn skin_joints(skin: &gltf::Skin<'_>, joint_of_node: &HashMap<usize, usize>) -> Vec<u16> {
+    skin.joints()
+        .map(|j| joint_of_node[&j.index()] as u16)
+        .collect()
+}
+
+fn json(extras: &gltf::json::Extras) -> serde_json::Value {
+    extras
+        .as_ref()
+        .and_then(|e| serde_json::from_str(e.get()).ok())
+        .unwrap_or_default()
+}
+
 /// Exporters store morph target names in the `targetNames` extra of the mesh.
 fn target_names(mesh: &gltf::Mesh<'_>) -> Vec<String> {
-    let Some(extras) = mesh.extras() else {
-        return Vec::new();
-    };
-    let value: serde_json::Value = serde_json::from_str(extras.get()).unwrap_or_default();
+    let value = json(mesh.extras());
     let names = value["targetNames"].as_array().into_iter().flatten();
     names
         .map(|n| n.as_str().unwrap_or_default().to_owned())

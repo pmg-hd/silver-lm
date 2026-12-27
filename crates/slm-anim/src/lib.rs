@@ -23,6 +23,7 @@ mod ik;
 mod inertia;
 mod layers;
 mod motions;
+pub mod people;
 mod skeleton;
 mod sockets;
 mod springs;

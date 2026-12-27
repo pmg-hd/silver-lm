@@ -332,7 +332,10 @@ fn shade_cel(in: ForwardOut, s: Surface, px: Pixel) -> vec3f {
     let ring = pow(sqrt(max(1.0 - crisp * crisp, 0.0)), mix(150.0, 420.0, wet));
     let glow = pow(sqrt(max(1.0 - wide * wide, 0.0)), 26.0);
     let shine = smoothstep(0.32, 0.62, ring) * smoothstep(0.02, 0.35, px.ndv);
-    c += (shine * vec3f(0.46, 0.47, 0.52) + glow * albedo * 0.13) * mix(0.35, 1.0, lit) * mix(1.0, 1.7, wet);
+    // White only on fair hair; darker hair shines in a lighter version of its own colour.
+    let fair = smoothstep(0.22, 0.50, luminance(s.albedo));
+    let ring_color = mix(sqrt(max(s.albedo, vec3f(0.0))) * 0.30 + s.albedo * 0.35, vec3f(0.46, 0.47, 0.52), fair);
+    c += (shine * ring_color + glow * albedo * 0.13) * mix(0.35, 1.0, lit) * mix(1.0, 1.7, wet);
 #endif
 #ifdef SHADE_SKIN
     // A hint of sheen even when dry.
