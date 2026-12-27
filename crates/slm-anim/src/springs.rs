@@ -58,6 +58,9 @@ const RING_BEND: (f32, f32) = (1.6, 0.55);
 const LAP_BEND: (f32, f32) = (1.6, 0.75);
 const LAP_STIFFNESS: f32 = 0.7;
 
+/// Height over its root from which a strand stands up like an ear, and the way to its full effect.
+const OVERHEAD: (f32, f32) = (0.05, 0.12);
+
 /// How far a strand on the wrong side of a leg comes back at once.
 const CATCH_UP: f32 = 0.018;
 /// The cloth between two strands is flat and the leg under it round: extra distance for that.
@@ -577,6 +580,13 @@ pub(crate) struct SpringEnv {
     pub floor: Option<f32>,
     /// The bed around a sleeper, whose walls hold the hair in.
     pub cradle: Option<Cradle>,
+    /// How much of [`Traits::carry`] applies. A body that turns over in the air leaves its hair
+    /// behind.
+    pub carry: f32,
+    /// Times the usual gravity.
+    pub weight: f32,
+    /// 0..1, she stands on the floor: hair that a turn threw over her head comes down at once.
+    pub settling: f32,
 }
 
 /// Upright elliptical wall, longest along the body lying in it.
@@ -805,7 +815,7 @@ impl Springs {
 
         for (i, chain) in layout.chains.iter().enumerate() {
             let anchor = self.previous[chain.anchor].mix(&frames[chain.anchor], t);
-            let root_velocity = self.follow_root(i, chain, anchor.point(chain.root), h);
+            let root_velocity = self.follow_root(i, chain, anchor.point(chain.root), env.carry, h);
             self.integrate(chain, env, &anchor, root_velocity, h);
         }
         if env.wetness > 0.02 {
@@ -844,7 +854,7 @@ impl Springs {
 
     /// Tracks the point a chain hangs from, passes part of its acceleration on to the particles
     /// and returns its velocity.
-    fn follow_root(&mut self, index: usize, chain: &Chain, root: Vec3, h: f32) -> Vec3 {
+    fn follow_root(&mut self, index: usize, chain: &Chain, root: Vec3, carry: f32, h: f32) -> Vec3 {
         let (old, old_velocity) = self.roots[index];
         if h <= 1e-6 {
             return old_velocity.unwrap_or_default();
@@ -853,7 +863,7 @@ impl Springs {
         let particles = &mut self.velocities[chain.first..chain.first + chain.bones.len()];
         match old_velocity {
             Some(before) => {
-                let push = (velocity - before) * chain.traits.carry;
+                let push = (velocity - before) * chain.traits.carry * carry;
                 particles.iter_mut().for_each(|v| *v += push);
             }
             // Appearing while moving is not a jolt.
@@ -894,13 +904,14 @@ impl Springs {
         let in_air = Medium {
             drag: traits.drag * (1.0 - 0.45 * wet),
             flow: env.wind * gust,
-            gravity: Vec3::NEG_Y * GRAVITY * (1.0 + 0.2 * wet),
+            gravity: Vec3::NEG_Y * GRAVITY * (env.weight + 0.2 * wet),
             preload: 1.0 - 0.45 * wet,
             stiffness: 1.0,
         };
         let damping = traits.damping * (1.0 + 1.8 * wet);
 
         let mut head = anchor.point(chain.root);
+        let root_height = head.y;
         let mut parent = anchor.rotation;
         // Velocity of the point a particle hangs from: only motion relative to it is damped.
         let mut head_velocity = root_velocity;
@@ -924,6 +935,12 @@ impl Springs {
             v = head_velocity
                 + relative * (-damping * h).exp() / (1.0 + WHIP_DAMPING * relative.length() * h);
             v = flow + (v - flow) * (-medium.drag * h).exp();
+            if traits.hair && env.settling > 0.0 && self.positions[k].y >= env.water {
+                let over = (self.positions[k].y - root_height - OVERHEAD.0) / OVERHEAD.1;
+                let over = over.clamp(0.0, 1.0) * env.settling;
+                let rising = (v.y - root_velocity.y).max(0.0);
+                v.y -= rising * (1.0 - (-18.0 * over * h).exp()) + 3.5 * GRAVITY * over * h;
+            }
             v += (medium.gravity - anchor.rotation * bone.preload * medium.preload) * h;
             v = head_velocity + (v - head_velocity).clamp_length_max(MAX_SPEED);
             let mut p = self.positions[k] + v * h;
@@ -931,6 +948,11 @@ impl Springs {
             let w = (bone.stiffness * medium.stiffness * h).powi(2);
             let target = head + natural * bone.tail;
             p += (target - p) * (w / (1.0 + w));
+            if traits.hair && env.settling > 0.0 && p.y >= env.water {
+                // Her head may also drop away from under it, faster than anything falls.
+                let over = (p.y - root_height - OVERHEAD.0).max(0.0);
+                p.y -= over * (1.0 - (-22.0 * env.settling * h).exp());
+            }
             self.velocities[k] = v;
             self.positions[k] = p;
             parent = Quat::from_rotation_arc(

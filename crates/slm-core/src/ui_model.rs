@@ -106,6 +106,16 @@ pub struct GrappleMarker {
     pub ready: f32,
 }
 
+/// A blow on its way, shown at the edge of the screen while its owner is out of sight.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Warning {
+    /// World position of whoever strikes.
+    pub pos: Vec3,
+    /// Seconds until it lands.
+    pub left: f32,
+    pub unblockable: bool,
+}
+
 /// Large centred text cards (area names, final title).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Card {
@@ -139,4 +149,10 @@ pub struct HudModel {
     pub letterbox: f32,
     /// World positions damage recently came from with their remaining life 0..1.
     pub threats: Vec<(Vec3, f32)>,
+    /// Blows that have not landed yet and that she cannot see.
+    pub warnings: Vec<Warning>,
+    /// Links of the current chain. Never drawn as a number.
+    pub flow: u32,
+    /// The chain is long enough for the group finisher.
+    pub finisher_ready: bool,
 }

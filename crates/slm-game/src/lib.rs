@@ -20,6 +20,7 @@ pub mod motor;
 pub mod physics;
 pub mod player;
 pub mod rescue;
+pub mod scenario;
 pub mod sim;
 pub mod story;
 pub mod view;
@@ -32,6 +33,7 @@ use slm_core::view::GameView;
 use slm_level::{CheckpointId, DynamicId};
 
 use crate::physics::group;
+use crate::scenario::Scenario;
 use crate::sim::Sim;
 use crate::view::Snapshot;
 
@@ -72,6 +74,20 @@ impl Game {
             accumulator: 0.0,
         };
         game.refresh_view();
+        game
+    }
+
+    /// The same for any scenario. An arena is under way at once: there is nothing to wake up from.
+    pub fn with_scenario(
+        gameplay: GameplaySettings,
+        controls: ControlSettings,
+        scenario: Scenario,
+    ) -> Self {
+        let mut game = Self::new(gameplay, controls);
+        if let Scenario::Arena(drill) = scenario {
+            game.sim.enter_arena(drill);
+            game.resync();
+        }
         game
     }
 
@@ -226,6 +242,11 @@ impl Game {
 
     pub fn debug_give_vials(&mut self, vials: u8) {
         self.sim.player.vials = vials;
+    }
+
+    /// As if somebody had struck her for this much.
+    pub fn debug_hurt(&mut self, amount: f32) {
+        self.sim.player.suffer(amount, &mut self.sim.events);
     }
 
     /// The level as if this fight had already been won.

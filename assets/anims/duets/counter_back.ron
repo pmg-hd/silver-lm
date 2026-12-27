@@ -1,0 +1,81 @@
+// Counter to a blow from behind: she sinks and turns under it with the blade over her, and the turn
+// goes on into the answer.
+//
+// Pair frame: the anchor is where her feet are when she presses, -Z points at the attacker, so she
+// begins with her back to -Z. The 0.22 s before `Contact` are the length of the perfect window; the
+// simulation squeezes them into the time that is really left. He joins at `Contact` and not before.
+// See `slm_core::duet` for every field.
+(
+    id: CounterBack,
+    length: 0.77,
+    marks: [(Contact, 0.22), (Answer, 0.38), (Free, 0.50)],
+    lead: (
+        // Always over her left shoulder: the sword arm comes round last and fastest.
+        root: [
+            (0.00, (0, 0, 0), -3.142),
+            (0.12, (-0.01, 0, 0.07), -1.90),
+            (0.22, (0.06, 0, 0.17), -0.62),
+            (0.38, (0.02, 0, -0.12), 0.0),
+            (0.77, (0.02, 0, -0.12), 0.0),
+        ],
+        keys: [
+            (at: 0.00, hips: (0, -0.06, 0), turn: (0, 0.10, 0), chest: (0, 0.35, 0), head: (0, 0.70, 0),
+             arm_l: (at: (-0.50, -0.55, -0.35), elbow: (-0.8, -0.4, 0.5), palm: (0.3, -0.9, 0), grip: 0.1),
+             arm_r: (at: (0.45, -0.25, -0.60), elbow: (0.9, -0.8, 0), blade: (0.2, 0.75, -0.60)),
+             step_l: (at: (-0.12, 0, -0.10), heel: 0.3, out: 0.4), step_r: (at: (0.12, 0, 0.02), heel: 0.3, out: 0.2)),
+            (at: 0.12, hips: (0, -0.24, 0.02), turn: (-0.15, 0.10, 0.12), chest: (-0.22, 0.25, 0.10), head: (0.25, 0.55, 0),
+             arm_l: (at: (-0.80, -0.35, 0.10), elbow: (-0.5, -0.3, 0.8), palm: (0.0, -1, 0), grip: 0),
+             arm_r: (at: (0.35, 0.62, -0.25), elbow: (1, 0.2, -0.2), blade: (-0.55, -0.10, 0.80)),
+             step_l: (at: (-0.06, 0, -0.14), heel: 0.55, out: 0.2), step_r: (at: (0.22, 0, 0.30), heel: 0.9, out: 0.3)),
+            (at: 0.22, hips: (-0.05, -0.32, 0.04), turn: (-0.20, 0.0, 0.16), chest: (-0.18, 0.05, 0.14), head: (0.35, 0.45, 0),
+             arm_l: (at: (-0.92, -0.18, 0.10), elbow: (-0.3, -0.3, 0.9), palm: (0.0, -1, 0), grip: 0),
+             arm_r: (at: (0.28, 0.72, -0.35), elbow: (1, 0.3, -0.2), blade: (-0.93, -0.22, -0.20)),
+             step_l: (at: (-0.03, 0, -0.16), heel: 0.25, out: 0.2), step_r: (at: (0.34, 0, 0.42), heel: 0.95, out: 0.4)),
+            (at: 0.30, hips: (0, -0.24, -0.06), turn: (-0.12, 0.10, 0.02), chest: (-0.05, -0.45, 0), head: (0.15, 0.40, 0),
+             arm_l: (at: (-0.60, -0.10, -0.60), elbow: (-0.7, -0.6, 0.2), palm: (0.2, -0.9, 0), grip: 0.1),
+             arm_r: (at: (0.85, 0.10, 0.35), elbow: (0.5, -0.6, 0.6), blade: (0.45, -0.10, 0.88)),
+             step_r: (at: (0.20, 0, -0.05), heel: 0.5, out: 0.1)),
+            (at: 0.38, hips: (0, -0.13, -0.16), turn: (-0.10, 0.30, -0.04), chest: (0.0, 0.10, 0), head: (0.05, -0.25, 0),
+             arm_l: (at: (-0.75, -0.30, 0.10), elbow: (-0.5, -0.5, 0.7), palm: (0.1, -0.9, 0), grip: 0),
+             arm_r: (at: (0.30, 0.0, -0.92), elbow: (0.6, -0.9, 0), blade: (0.10, 0.15, -0.98)),
+             step_l: (at: (-0.12, 0, 0.16), heel: 0.6, out: 0.4), step_r: (at: (0.12, 0, -0.42), heel: 0, out: 0)),
+            (at: 0.46, hips: (0, -0.08, -0.20), turn: (-0.06, 0.55, -0.06), chest: (0.08, 0.45, 0), head: (0.02, -0.80, 0),
+             arm_l: (at: (-0.85, -0.05, 0.45), elbow: (-0.3, -0.5, 0.8), palm: (0, -1, 0), grip: 0),
+             arm_r: (at: (-0.45, 0.35, -0.65), elbow: (0.8, -0.5, -0.4), blade: (-0.92, 0.35, 0.10)),
+             step_l: (at: (-0.14, 0, 0.26), heel: 0.75, out: 0.5), step_r: (at: (0.22, 0, -0.38), heel: 0, out: -0.2)),
+            (at: 0.77, ease: Rest, hips: (0, -0.05, -0.05), turn: (0, 0.15, 0), chest: (0.05, 0.10, 0), head: (0, -0.2, 0),
+             arm_l: (at: (-0.40, -0.80, 0.10), elbow: (-0.6, -0.3, 0.9), palm: (0.6, -0.5, 0), grip: 0.1),
+             arm_r: (at: (0.35, -0.85, -0.10), elbow: (0.7, 0, 1), blade: (0.35, -0.55, -0.75)),
+             step_l: (at: (-0.13, 0, 0.12), heel: 0.2, out: 0.3), step_r: (at: (0.06, 0, -0.43), heel: 0, out: 0.0)),
+        ],
+    ),
+    partner: (
+        root: [
+            (0.22, (0.05, 0, -1.15), 3.142),
+            (0.38, (0.10, 0, -1.22), 3.05),
+            (0.70, (0.12, 0, -1.70), 3.10),
+            (0.77, (0.12, 0, -1.70), 3.10),
+        ],
+        keys: [
+            // His own blow carries him past.
+            (at: 0.22, hips: (0, -0.08, -0.06), turn: (-0.20, 0.30, 0), chest: (-0.20, 0.45, 0), head: (0.15, -0.3, 0),
+             arm_l: (at: (-0.45, -0.45, -0.55), elbow: (-0.8, -0.6, 0), palm: (0.6, -0.5, 0), grip: 0.6),
+             arm_r: (at: (-0.10, 0.0, -0.85), elbow: (0.8, -0.6, 0), palm: (-1, 0, 0), grip: 1),
+             step_l: (at: (-0.14, 0, 0.12), heel: 0.5, out: 0.3), step_r: (at: (0.14, 0, -0.40), heel: 0, out: 0.1)),
+            (at: 0.34, hips: (0, -0.12, -0.10), turn: (-0.35, 0.45, 0), chest: (-0.30, 0.55, 0), head: (0.3, -0.5, 0),
+             arm_l: (at: (-0.55, -0.60, 0.20), elbow: (-0.8, -0.2, 0.6), palm: (0.6, -0.5, 0), grip: 0.4),
+             arm_r: (at: (-0.45, -0.25, -0.70), elbow: (0.8, -0.4, 0), palm: (-1, 0, 0), grip: 1)),
+            // Struck.
+            (at: 0.46, hips: (0, -0.10, 0.14), turn: (0.25, -0.35, 0.1), chest: (0.35, -0.45, 0.1), head: (0.3, 0.2, 0.2),
+             arm_l: (at: (-0.80, 0.20, -0.35), elbow: (-0.5, -0.6, 0.4), palm: (0, -1, 0), grip: 0),
+             arm_r: (at: (0.80, 0.25, -0.20), elbow: (0.5, -0.7, 0.4), palm: (0, -1, 0), grip: 0.9),
+             step_l: (at: (-0.18, 0, 0.30), heel: 0.2, out: 0.4), step_r: (at: (0.16, 0.04, -0.25), heel: -0.3, out: 0.2)),
+            (at: 0.77, ease: Rest, hips: (0, -0.12, 0.05), turn: (0.05, -0.15, 0), chest: (-0.10, -0.15, 0), head: (-0.2, 0, 0),
+             arm_l: (at: (-0.50, -0.65, -0.30), elbow: (-0.7, -0.4, 0.5), palm: (0.5, -0.6, 0), grip: 0.2),
+             arm_r: (at: (0.50, -0.65, -0.30), elbow: (0.7, -0.4, 0.5), palm: (-0.5, -0.6, 0), grip: 0.9),
+             step_l: (at: (-0.18, 0, -0.10), heel: 0, out: 0.3), step_r: (at: (0.17, 0, 0.18), heel: 0.3, out: 0.3)),
+        ],
+    ),
+    contacts: [],
+    plants: [(from: 0.05, to: 0.22, who: Lead, foot: L), (from: 0.38, to: 0.70, who: Lead, foot: R)],
+)

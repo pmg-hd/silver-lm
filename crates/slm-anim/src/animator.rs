@@ -5,12 +5,13 @@ use std::f32::consts::TAU;
 use std::sync::Arc;
 
 use glam::{Mat4, Quat, Vec3};
-use slm_core::math::{Spring, damp, damp_vec3, flat, smoothstep};
+use slm_core::math::{Spring, damp, damp_vec3, flat, smoothstep, wrap_angle, yaw_of};
 use slm_core::settings::PhysicsRate;
 use slm_core::view::{ActorView, Expression, Motion};
 
 use crate::asset::CharacterAsset;
 use crate::clips::{ClipLibrary, Retarget};
+use crate::duet;
 use crate::face::Blinker;
 use crate::feet::{Feet, Footing, Placement};
 use crate::ik::{self, Reach, hand_with_palm};
@@ -26,6 +27,9 @@ use crate::springs::{Cradle, Frame, SpringEnv, Springs};
 use crate::tread::{Clearance, Footfall, Tread};
 use crate::tumble::{LYING, Thud, Tumble};
 
+/// Final place of a joint of somebody else, by name, in the world.
+pub type FindJoint<'a> = &'a dyn Fn(&str) -> Option<Mat4>;
+
 /// Surroundings of an actor.
 pub struct AnimEnv<'a> {
     pub wind: Vec3,
@@ -35,12 +39,20 @@ pub struct AnimEnv<'a> {
     pub physics: PhysicsRate,
     /// Ground under a point: `(height, normal)`, for foot placement. Queried from knee height.
     pub ground: &'a dyn Fn(Vec3) -> Option<(f32, Vec3)>,
+    /// The other body of a duet. He has to be updated before whoever holds him.
+    pub partner: Option<FindJoint<'a>>,
 }
 
 /// Moving further than its velocity explains by this much is a teleport.
 const TELEPORT: f32 = 1.5;
 /// Longest step the pose advances at once.
 const MAX_STEP: f32 = 0.1;
+/// Fastest turn a body shows as it comes, in rad/s. The simulation turns her at once to whoever she
+/// strikes; the picture takes [`CATCH_UP`] seconds for the rest.
+const QUICK_TURN: f32 = 16.0;
+const CATCH_UP: f32 = 0.10;
+/// Share of the usual carry of hair and cloth in the air between two enemies.
+const LOOSE: f32 = 0.18;
 
 /// Per-actor animation state: blending, IK and spring bones.
 pub struct Animator {
@@ -71,6 +83,12 @@ pub struct Animator {
     shield: f32,
     guard: f32,
     lean: f32,
+    /// 0 in the hands of somebody or with nothing in his own, 1 armed.
+    armed: f32,
+    /// How much hair and cloth share the motion of the body, see [`SpringEnv::carry`].
+    carry: f32,
+    /// Heading of the actor in the last update.
+    heading: f32,
     /// How far the gaze target counts and how much the motion lets the head turn.
     gaze_target: f32,
     gaze_weight: f32,
@@ -166,6 +184,9 @@ impl Animator {
             shield: 0.0,
             guard: 0.0,
             lean: 0.0,
+            armed: 1.0,
+            carry: 1.0,
+            heading: 0.0,
             gaze_target: 0.0,
             gaze_weight: 0.0,
             expression: Expression::default(),
@@ -207,6 +228,7 @@ impl Animator {
             self.breath = (actor.id as f32 * 0.377).fract();
             self.blinker = Blinker::new(u64::from(actor.id) + 7);
             (self.position, self.velocity) = (actor.position, body.velocity);
+            self.heading = yaw_of(actor.rotation * Vec3::NEG_Z);
         }
         self.clock += dt;
         let bearing = Bearing::of(actor.kind);
@@ -228,6 +250,7 @@ impl Animator {
         if unexplained.length() > TELEPORT {
             self.feet.reset();
             self.springs.reset();
+            self.heading = yaw_of(actor.rotation * Vec3::NEG_Z);
         } else {
             self.springs.shift(unexplained);
         }
@@ -260,6 +283,15 @@ impl Animator {
             dt,
         };
         let mut take = self.performer.perform(&shot);
+        let heading = yaw_of(actor.rotation * Vec3::NEG_Z);
+        let turned = wrap_angle(heading - std::mem::replace(&mut self.heading, heading));
+        // A duet writes its own turn; whatever it is, somebody meant it.
+        let written = !changed && matches!(body.motion, Motion::Duet { .. });
+        let swift = QUICK_TURN.max(1.3 * body.turn_rate.abs()) * dt.max(1.0 / 240.0);
+        if !written && turned.abs() > swift {
+            let sudden = turned - turned.signum() * swift;
+            self.inertia.rebase(h.root, sudden, CATCH_UP);
+        }
         if changed {
             self.inertia
                 .start(&take.rig.pose, transition(self.motion, body.motion));
@@ -331,6 +363,10 @@ impl Animator {
             lean,
             dt,
         );
+        if let (Some(view), Some(partner)) = (&body.duet, env.partner) {
+            // Last, so that nothing moves her hands away from him any more.
+            duet::hold(&mut take.rig, h, view, partner, place, scale);
+        }
         // The head stays level while the body leans.
         take.rig
             .turn(h.neck, Quat::IDENTITY.slerp(lean.inverse(), 0.6));
@@ -360,7 +396,6 @@ impl Animator {
         self.footfalls
     }
 
-    /// Feet the current motion keeps on the ground.
     /// Parts of a dying body that hit the floor during the last update.
     pub fn thuds(&self) -> [Option<Thud>; 2] {
         self.thuds
@@ -407,7 +442,10 @@ impl Animator {
     ) {
         // Nothing to touch down on along a wall but the wall itself, which the pose does not know.
         let wall = matches!(motion, Motion::WallRun { .. });
-        let airborne = matches!(motion, Motion::AirLight { .. } | Motion::Plunge);
+        let airborne = matches!(
+            motion,
+            Motion::AirLight { .. } | Motion::Plunge | Motion::Leap { .. }
+        );
         let grounded = footing != Footing::Free && !airborne;
         let pace = flat(self.velocity).length();
         self.footfalls = [LEFT, RIGHT].map(|side| {
@@ -448,6 +486,21 @@ impl Animator {
                 settling,
             })
         });
+    }
+
+    /// Length of the legs, against those of the library.
+    #[cfg(test)]
+    pub(crate) fn scale(&self) -> f32 {
+        self.retarget.scale
+    }
+
+    /// Place of a joint in the world after the last update, for whoever holds this body.
+    pub fn joint_transform(&self, asset: &CharacterAsset, name: &str) -> Option<Mat4> {
+        let frame = self.frames[asset.skeleton.find(name)?];
+        Some(Mat4::from_rotation_translation(
+            frame.rotation,
+            frame.position,
+        ))
     }
 
     /// World position of a joint after the last update, by its name in the skeleton.
@@ -515,7 +568,10 @@ impl Animator {
                 Grip::HILT.apply(rig, h, RIGHT, sword * (1.0 - take.hands[RIGHT]));
             }
             Bearing::Soldier => {
-                if self.arms > 0.01 {
+                let armed = if actor.loadout.disarmed { 0.0 } else { 1.0 };
+                self.armed = settle(self.armed, armed, 14.0, dt, fresh);
+                let arms = self.arms * self.armed;
+                if arms > 0.01 {
                     let ready = self.aim.weight;
                     let free = rig.pose.clone();
                     layers::hold_rifle(
@@ -526,19 +582,19 @@ impl Animator {
                         body.recoil[RIGHT],
                         scale,
                     );
-                    if self.arms < 0.99 {
+                    if arms < 0.99 {
                         let held = std::mem::replace(&mut rig.pose, free);
-                        rig.pose.blend(&held, self.arms);
+                        rig.pose.blend(&held, arms);
                         rig.refresh();
                     }
                 }
-                Grip::PISTOL.apply(rig, h, RIGHT, 1.0);
+                Grip::PISTOL.apply(rig, h, RIGHT, self.armed);
                 Grip {
                     index: 0.75,
                     others: 0.8,
                     thumb: 0.3,
                 }
-                .apply(rig, h, LEFT, self.arms);
+                .apply(rig, h, LEFT, arms);
             }
             Bearing::Colossus => {
                 ArmPose::heavy_low().apply(rig, h, RIGHT, self.arms);
@@ -556,7 +612,8 @@ impl Animator {
                     Motion::EnemyAttack { variant: 3 }
                     | Motion::Death
                     | Motion::Knockdown
-                    | Motion::Juggled => 0.0,
+                    | Motion::Juggled
+                    | Motion::Thrown => 0.0,
                     Motion::EnemyAttack { .. } => 0.85,
                     _ => 0.45 + 0.55 * self.arms,
                 };
@@ -693,8 +750,18 @@ impl Animator {
             half_width: 0.60 * self.retarget.scale,
             half_length: 1.08 * self.retarget.scale,
         });
+        let leaping = matches!(actor.body.motion, Motion::Leap { .. }) && !actor.body.grounded;
+        // The landing would throw loose hair up again, so it takes a while to share the motion of the
+        // body, and falls faster than hair does: it frames her face in time for the next move.
+        let (carry, haste) = if leaping { (LOOSE, 18.0) } else { (1.0, 5.0) };
+        self.carry = damp(self.carry, carry, haste, dt);
+        let fallen = if leaping { 0.0 } else { 1.0 - self.carry };
         let surroundings = SpringEnv {
-            floor: floor.filter(|height| (height - actor.position.y).abs() < reach),
+            // Upside down her hair hangs far below her feet.
+            floor: floor.filter(|height| (-2.0..reach).contains(&(height - actor.position.y))),
+            carry: self.carry,
+            weight: 1.0 + 2.2 * fallen,
+            settling: if actor.body.grounded { 1.0 } else { 0.0 },
             wind: if env.wind.is_finite() {
                 env.wind.clamp_length_max(30.0)
             } else {
@@ -783,9 +850,15 @@ fn transition(from: Option<Motion>, to: Motion) -> f32 {
             Some(Light { .. } | AirLight { .. } | Launcher),
             Light { .. } | AirLight { .. } | Launcher,
         ) => 0.13,
+        // Out of a dance the legs are far from where any other move wants them.
+        (Some(Duet { .. }), Light { .. } | Launcher | Takedown | ParryStance) => 0.15,
         (_, Light { .. } | AirLight { .. } | Launcher | Plunge | Takedown) => 0.11,
+        (_, Leap { .. } | Duet { .. }) => 0.10,
         (_, Dodge { .. } | ParryStance | ParryDeflect) => 0.09,
-        (_, Hurt | Stagger | Knockdown | Juggled) => 0.10,
+        // Limbs that were flying reach the floor after the back does.
+        (Some(Thrown | Juggled | Duet { .. }), Knockdown) => 0.24,
+        (Some(Duet { .. }), Thrown) | (_, Juggled) => 0.16,
+        (_, Hurt | Stagger | Knockdown | Thrown) => 0.10,
         (_, JumpStart) => 0.12,
         (_, Land { hard: true } | LandRoll) => 0.12,
         (_, Land { hard: false }) => 0.16,
@@ -795,10 +868,11 @@ fn transition(from: Option<Motion>, to: Motion) -> f32 {
             0.32
         }
         (Some(Air | JumpStart), Air) => 0.25,
-        (Some(Wake | Talk | Dormant | TakeSword), _) | (_, Dormant | Talk | Wake | Death) => 0.45,
+        // Whoever is struck down falls at once.
+        (_, Death) => 0.18,
+        (Some(Wake | Talk | Dormant | TakeSword), _) | (_, Dormant | Talk | Wake) => 0.45,
         (_, Swim | Dive) => 0.40,
         (Some(Swim | Dive), _) => 0.35,
-        (_, EnemyAttack { .. }) => 0.26,
         _ => 0.26,
     }
 }

@@ -9,8 +9,9 @@ use slm_core::math::{Rng, flat};
 use slm_core::view::ActorKind;
 use slm_game::STEP;
 use slm_game::combat::tuning as t;
-use slm_game::enemies::{Act, Encounter};
+use slm_game::enemies::{Act, Encounter, Status};
 use slm_game::player::State;
+use slm_game::scenario::Drill;
 use slm_level::terrain;
 
 /// Somebody at the controls. Everything a person does is a press with a reaction time.
@@ -50,9 +51,17 @@ fn fight(who: &Fighter, encounter: Encounter, seed: u64) -> Result {
         Encounter::Guardian => terrain::point(0.0, layout.guardian.z + 6.0),
         Encounter::Drones => terrain::point(0.0, -136.0),
         Encounter::Camp => layout.troopers[0].points[0] + Vec3::Z * 12.0,
-        Encounter::Warden => layout.warden + Vec3::Z * 9.0,
+        Encounter::Warden | Encounter::Arena => layout.warden + Vec3::Z * 9.0,
     };
-    let mut sim = sim_with(feet, 0.0, &[encounter]);
+    let mut sim = if encounter == Encounter::Arena {
+        let mut sim = sim_with(layout.arena_center, 0.0, &[]);
+        sim.enter_arena(Drill::Waves);
+        // One life, as everywhere else in here.
+        sim.debug.immortal = false;
+        sim
+    } else {
+        sim_with(feet, 0.0, &[encounter])
+    };
     if encounter == Encounter::Drones {
         sim.enemies.spawn(encounter, &mut sim.physics);
     }
@@ -74,7 +83,8 @@ fn fight(who: &Fighter, encounter: Encounter, seed: u64) -> Result {
         if matches!(sim.player.state, State::Fallen) {
             break;
         }
-        if sim.enemies.alive(encounter) == 0 && time > 1.0 {
+        // A wave is not the fight.
+        if sim.enemies.status(encounter) == Status::Defeated && time > 1.0 {
             break;
         }
         let feet = sim.player.pos;
@@ -137,7 +147,7 @@ fn fight(who: &Fighter, encounter: Encounter, seed: u64) -> Result {
         pad.step(held, stick);
     }
     Result {
-        won: pad.sim.enemies.alive(encounter) == 0,
+        won: pad.sim.enemies.status(encounter) == Status::Defeated,
         seconds: time,
         health: pad.sim.player.health,
         vials: pad.sim.player.vials as u32,
@@ -203,6 +213,16 @@ fn the_warden_asks_for_everything() {
     assert_eq!(masher.wins, 0);
     assert!((35.0..90.0).contains(&competent.seconds));
     assert!(competent.left > sloppy.left + 0.4);
+}
+
+/// A crowd is won by answering its blows. Whoever only attacks is worn down.
+#[test]
+fn the_hall_is_no_stroll_and_no_wall() {
+    let competent = survey(&COMPETENT, Encounter::Arena);
+    let masher = survey(&MASHER, Encounter::Arena);
+    assert_eq!(competent.wins, RUNS);
+    assert!(competent.health > 0.6, "{competent:?}");
+    assert!(masher.wins * 2 <= RUNS, "{masher:?}");
 }
 
 #[test]

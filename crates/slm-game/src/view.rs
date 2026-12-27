@@ -3,6 +3,7 @@
 use glam::{Mat4, Vec3};
 use slm_core::audio::{AudioState, MusicArea};
 use slm_core::events::Rub;
+use slm_core::math::wrap_angle;
 use slm_core::ui_model::HudModel;
 use slm_core::view::{
     ActorKind, ActorView, Atmosphere, BeamView, Fx, GameView, ProjectileView, PropKind, PropView,
@@ -16,6 +17,9 @@ use crate::sim::Sim;
 
 /// Displacements above this between two steps are teleports, not motion.
 const JUMP_CUT: f32 = 1.5;
+
+/// Glow of the blade at the end of a long chain, against 1 for a full charge.
+const CHAIN_GLOW: f32 = 0.7;
 
 /// State of everything drawable right after a step.
 #[derive(Clone, Debug, Default)]
@@ -56,7 +60,11 @@ impl Snapshot {
         }
         sim.debris.props(&sim.physics, &mut props);
         let layout = slm_level::layout();
-        let mut actors = vec![player.view(camera.forward)];
+        let mut silver = player.view(camera.forward);
+        // The blade glows with the chain, and more while a heavy cut is held.
+        let charge = &mut silver.loadout.blade_charge;
+        *charge = charge.max(CHAIN_GLOW * sim.combat.glow);
+        let mut actors = vec![silver];
         actors.extend(sim.enemies.iter().map(Enemy::view));
         actors.extend(sim.soren.iter().map(Soren::view));
         actors.extend(sim.director.actors(player.pos));
@@ -200,6 +208,15 @@ fn mix_actor(a: &ActorView, b: &ActorView, t: f32) -> ActorView {
     body.reach = points(x.reach, y.reach);
     body.look_at = points(x.look_at, y.look_at);
     body.aim = points(x.aim, y.aim);
+    if let (Some(p), Some(q), Some(duet)) = (x.duet, y.duet, &mut body.duet)
+        && (p.id, p.role, p.partner) == (q.id, q.role, q.partner)
+        && q.clock >= p.clock
+    {
+        duet.clock = mix(p.clock, q.clock, t);
+        // The frame turns with the aim.
+        duet.anchor = mix_point(p.anchor, q.anchor, t);
+        duet.yaw = p.yaw + wrap_angle(q.yaw - p.yaw) * t;
+    }
     if let (Some(p), Some(q)) = (x.hand_holds, y.hand_holds) {
         body.hand_holds = Some([mix_point(p[0], q[0], t), mix_point(p[1], q[1], t)]);
     }

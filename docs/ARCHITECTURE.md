@@ -39,6 +39,15 @@ others through plain data defined in `slm-core`.
 * Third-party assets are only accepted when compatible with MIT and are listed in
   `ASSETS_LICENSE.md`.
 
+## Trying the combat
+
+`silver --arena [leap|counter|throw|waves]`, windowed or with `--headless`, opens the Warden's hall with groups of
+soldiers and without story; saved progress is not touched (`slm-game::scenario`). Headless, `bot::Showcase` plays the
+drill with inputs only and the capture ends with it (`--speed 0.5` films at half speed). `crates/silver/examples/reel.rs` films
+the same in software within a minute and measures jumps, sliding soles and overlaps. Moves for two bodies are data in
+`assets/anims/duets/*.ron`, read by the simulation and by `slm-anim` through `slm_core::duet`. The plan is
+[COMBAT.md](COMBAT.md).
+
 ## Files written for the player
 
 `silver::preferences` owns one folder per user (`SLM_CONFIG_DIR` overrides it): `settings.ron`,

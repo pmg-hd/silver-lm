@@ -5,7 +5,7 @@ use slm_core::events::{GameEvent, PropSound};
 use slm_core::math::{approach, damp, damp_vec3, smoothstep};
 use slm_core::settings::{ControlSettings, GameplaySettings};
 use slm_core::view::Atmosphere;
-use slm_level::{CheckpointId, kill_height, terrain};
+use slm_level::{CheckpointId, DynamicId, kill_height, terrain};
 
 use crate::camera::{Camera, CameraAsk};
 use crate::combat::tuning::DOWN_TIME;
@@ -19,11 +19,15 @@ use crate::level::{LevelState, Pickup, Place};
 use crate::physics::{ColliderKind, Physics};
 use crate::player::{Arms, Ctx, Player, State, depth_at};
 use crate::rescue::{Rescue, Spot};
+use crate::scenario::{Drill, Scenario, arena_spot};
 use crate::story::Story;
 use crate::{DebugFlags, STEP};
 
 /// Closer than this to the waking statue she is still in its duel, metres.
 const DUEL_RANGE: f32 = 12.0;
+
+/// She has at least these at the start of every attempt in the arena.
+const ARENA_VIALS: u8 = 2;
 
 /// The pod is open before Silver sits up.
 const POD_TIME: f32 = 0.85;
@@ -53,6 +57,7 @@ pub struct Sim {
     pub time: f64,
     /// Seconds since the final balcony was reached.
     pub finale: Option<f32>,
+    pub scenario: Scenario,
     /// 0..1, the camera is under water.
     pub underwater: f32,
     begun: bool,
@@ -98,6 +103,7 @@ impl Sim {
             debug: DebugFlags::default(),
             time: 0.0,
             finale: None,
+            scenario: Scenario::Prologue,
             underwater: 0.0,
             begun: false,
             defeated: false,
@@ -159,6 +165,7 @@ impl Sim {
         let hooks = self.hooks();
         let foes = combat::aim::foes(&self.enemies, self.combat.lock);
         self.combat.begin();
+        self.player.timing_assist = self.gameplay.timing_assist;
         self.player.step(&mut Ctx {
             dt: dt * haste,
             controls: &mut self.controls,
@@ -190,7 +197,9 @@ impl Sim {
         }
         self.step_world(dt);
         self.step_failure(dt);
-        self.step_direction(first_event, dt);
+        if !self.scenario.is_arena() {
+            self.step_direction(first_event, dt);
+        }
         self.step_air(dt);
         self.debris
             .react(&mut self.physics, &self.events[first_event..]);
@@ -250,7 +259,9 @@ impl Sim {
                 .enemies
                 .of(Encounter::Guardian)
                 .any(|e| e.alive() && e.pos.distance(feet) < DUEL_RANGE);
-        if under.is_some() && !duelling && self.level.reach_checkpoint(feet) {
+        // The arena is no part of the journey, and must not be saved as if it were.
+        let journey = !self.scenario.is_arena();
+        if journey && under.is_some() && !duelling && self.level.reach_checkpoint(feet) {
             self.events.push(GameEvent::Checkpoint);
         }
 
@@ -332,6 +343,7 @@ impl Sim {
         if self.rescue.step(dt) {
             let spot = if std::mem::take(&mut self.defeated) {
                 combat::retry(self);
+                self.reset_arena();
                 self.retry_spot()
             } else {
                 self.rescue_spot()
@@ -345,10 +357,7 @@ impl Sim {
         let layout = slm_level::layout();
         let feet = self.player.pos;
         if feet.distance(layout.arena_center) < layout.arena_radius {
-            return Spot {
-                feet: layout.arena_center + Vec3::Z * 11.0,
-                yaw: 0.0,
-            };
+            return arena_spot();
         }
         if self.level.escape_time().is_some() {
             return self.rescue_spot();
@@ -373,6 +382,9 @@ impl Sim {
     }
 
     fn checkpoint_spot(&self) -> Spot {
+        if self.scenario.is_arena() {
+            return arena_spot();
+        }
         let id = self.level.checkpoint;
         let c = slm_level::layout()
             .checkpoints
@@ -404,6 +416,7 @@ impl Sim {
         self.level.restore_bridge();
         self.rescue.reset(spot);
         combat::restart(self);
+        self.reset_arena();
         self.defeated = false;
         self.player.health = 1.0;
         self.put_back(spot, Some(spot.yaw));
@@ -447,6 +460,40 @@ impl Sim {
         self.level.step(&mut self.physics, &mut self.events, STEP);
         self.physics.step();
         self.restart_checkpoint();
+    }
+
+    /// Shuts her in the Warden's hall, armed, with nobody but the groups of the drill.
+    pub fn enter_arena(&mut self, drill: Drill) {
+        self.scenario = Scenario::Arena(drill);
+        for encounter in Encounter::ALL {
+            if encounter != Encounter::Arena {
+                self.enemies.skip(encounter, &mut self.physics);
+            }
+        }
+        self.player.arms = Arms::all();
+        self.level.checkpoint = CheckpointId::Hall;
+        self.level.sword_in_altar = false;
+        self.level.pod_open = 1.0;
+        self.level.force_gate();
+        for barrier in [DynamicId::ArenaEntry, DynamicId::ArenaExit] {
+            self.level.set_barrier(barrier, true, &mut self.events);
+        }
+        self.level.step(&mut self.physics, &mut self.events, STEP);
+        self.physics.step();
+        self.restart_checkpoint();
+        // Nobody heard the hall being closed.
+        self.events.clear();
+    }
+
+    /// Everybody and everything in the arena back in its place, for a new attempt.
+    fn reset_arena(&mut self) {
+        let Scenario::Arena(drill) = self.scenario else {
+            return;
+        };
+        self.enemies.open_arena(drill, &mut self.physics);
+        self.debris.clear(&mut self.physics);
+        self.level.stock_arena(&mut self.world, &mut self.physics);
+        self.player.vials = self.player.vials.max(ARENA_VIALS);
     }
 
     /// Drops her anywhere, awake and with the camera behind her.

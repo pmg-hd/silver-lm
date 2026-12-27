@@ -1,9 +1,12 @@
 //! Read-only picture of the simulation after a tick. Produced by `slm-game`.
 
 use glam::{Mat4, Quat, Vec3};
+use serde::Deserialize;
 
 use crate::audio::AudioState;
+use crate::duet::{DuetId, DuetRole};
 use crate::events::{GameEvent, Rub};
+use crate::math::{wrap_angle, yaw_of};
 use crate::ui_model::HudModel;
 
 /// Everything with a skeleton or an individual look.
@@ -27,10 +30,58 @@ pub enum ActorKind {
 /// Stable identity of an actor between frames (animation state is keyed by it).
 pub type ActorId = u32;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 pub enum Side {
+    #[serde(alias = "L")]
+    Left,
+    #[serde(alias = "R")]
+    Right,
+}
+
+impl Side {
+    pub fn other(self) -> Self {
+        match self {
+            Self::Left => Self::Right,
+            Self::Right => Self::Left,
+        }
+    }
+}
+
+/// Where something is around a body, from its own point of view.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Quarter {
+    Front,
+    Back,
     Left,
     Right,
+}
+
+impl Quarter {
+    /// Quarter of the direction `toward` around a body that faces `yaw`.
+    pub fn of(yaw: f32, toward: Vec3) -> Self {
+        use std::f32::consts::FRAC_PI_4;
+        let angle = wrap_angle(yaw_of(toward) - yaw);
+        if angle.abs() <= FRAC_PI_4 {
+            Self::Front
+        } else if angle.abs() >= 3.0 * FRAC_PI_4 {
+            Self::Back
+        } else if angle > 0.0 {
+            Self::Left
+        } else {
+            Self::Right
+        }
+    }
+}
+
+/// How she travels to the next enemy.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LeapStyle {
+    /// Low turn over a short gap.
+    Spin,
+    /// Forward somersault.
+    Flip,
+    /// Hands on the shoulders of whoever is in the way.
+    Over,
 }
 
 /// What the body is doing. The simulation owns timing; animation only visualises it.
@@ -87,6 +138,15 @@ pub enum Motion {
     Dodge {
         dir: Vec3,
     },
+    /// Flight to the next enemy and the cut she arrives with. `progress` covers all of it.
+    Leap {
+        style: LeapStyle,
+    },
+    /// Half of a move for two. Everything else about it is in [`BodyState::duet`].
+    Duet {
+        id: DuetId,
+        role: DuetRole,
+    },
     Takedown,
     Hurt,
     Knockdown,
@@ -109,10 +169,25 @@ pub enum Motion {
     Stagger,
     /// Thrown in the air by the launcher.
     Juggled,
+    /// Flying out of her hands, or knocked over by somebody who does.
+    Thrown,
     /// Looking around / suspicious.
     Search,
     /// Standing with arms folded, talking.
     Talk,
+}
+
+/// A move two bodies make together, as one of them needs to know it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DuetView {
+    pub id: DuetId,
+    pub role: DuetRole,
+    pub partner: ActorId,
+    /// Pair frame: origin, and heading of its -Z, which points from the lead to the partner.
+    pub anchor: Vec3,
+    pub yaw: f32,
+    /// Authored seconds. The simulation has already stretched them.
+    pub clock: f32,
 }
 
 /// Input of the animation system for one actor.
@@ -131,6 +206,9 @@ pub struct BodyState {
     pub aim: Option<Vec3>,
     /// Seconds since the left / right pistol fired, for recoil.
     pub recoil: [f32; 2],
+    /// World direction of the last blow taken, as long as it was strong (0..1), and seconds since then.
+    pub blow: Vec3,
+    pub since_blow: f32,
     /// World point the head and eyes turn to.
     pub look_at: Option<Vec3>,
     /// World point the right hand reaches for (beam origin, ledge, lever).
@@ -143,6 +221,8 @@ pub struct BodyState {
     pub exertion: f32,
     /// 0..1 facial expression weights.
     pub face: Expression,
+    /// Set while `motion` is [`Motion::Duet`].
+    pub duet: Option<DuetView>,
 }
 
 impl Default for BodyState {
@@ -156,12 +236,15 @@ impl Default for BodyState {
             ground_normal: Vec3::Y,
             aim: None,
             recoil: [10.0; 2],
+            blow: Vec3::ZERO,
+            since_blow: 10.0,
             look_at: None,
             reach: None,
             hand_holds: None,
             turn_rate: 0.0,
             exertion: 0.0,
             face: Expression::default(),
+            duet: None,
         }
     }
 }
@@ -190,6 +273,8 @@ pub struct Loadout {
     pub blade_trail: f32,
     /// Warden only: the tower shield is still attached.
     pub shield: bool,
+    /// Soldiers only: the rifle is not in their hands.
+    pub disarmed: bool,
 }
 
 /// Per-instance shading effects.
@@ -414,4 +499,23 @@ pub struct GameView {
     /// What slides or rolls right now.
     pub rubs: Vec<Rub>,
     pub events: Vec<GameEvent>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quarters_go_round_the_body() {
+        // Facing -X, so -Z is on the right.
+        let yaw = std::f32::consts::FRAC_PI_2;
+        for (toward, quarter) in [
+            (Vec3::NEG_X, Quarter::Front),
+            (Vec3::X, Quarter::Back),
+            (Vec3::NEG_Z, Quarter::Right),
+            (Vec3::Z, Quarter::Left),
+        ] {
+            assert_eq!(Quarter::of(yaw, toward), quarter);
+        }
+    }
 }

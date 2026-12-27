@@ -167,8 +167,10 @@ fn the_waterfall_soaks_and_the_wind_dries() {
 #[test]
 fn shaking_follows_the_setting() {
     let shake = |scale: f32| {
-        let mut settings = slm_core::settings::GameplaySettings::default();
-        settings.camera_shake = scale;
+        let settings = slm_core::settings::GameplaySettings {
+            camera_shake: scale,
+            ..Default::default()
+        };
         let mut sim = Sim::new(settings, Default::default());
         sim.place(Vec3::new(0.0, 4.0, -212.0), 0.0);
         run(&mut sim, 1.0, Buttons::empty(), Vec2::ZERO);

@@ -12,7 +12,7 @@ use slm_core::math::{damp, damp_vec3, flat, yaw_of};
 use slm_core::view::ActorId;
 use slm_level::metrics;
 
-use super::{Air, Ctx, Player, State};
+use super::{Air, Ctx, Grip, Player, State};
 use crate::combat::aim::{self, Foe};
 use crate::combat::tuning::{self as t, Cut};
 use crate::combat::{PlayerActs, Strike, StrikeKind};
@@ -30,6 +30,9 @@ const PLUNGE_HEIGHT: f32 = 0.35;
 const ALTAR_REACH: f32 = 2.1;
 /// Distance from which the hand gets to the grip.
 const ALTAR_ARM: f32 = 0.78;
+
+/// Angle to the stick within which a takedown in a crowd finds its victim.
+const TAKEDOWN_CONE: f32 = 0.6;
 
 const TAKEDOWN_CUT: Cut = Cut {
     duration: t::TAKEDOWN_TIME,
@@ -65,7 +68,7 @@ pub struct Takedown {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Combo {
     /// Next step of the ground combo.
-    next: u8,
+    pub(super) next: u8,
     /// Seconds since the last attack ended.
     rest: f32,
     /// Cuts used in this flight.
@@ -73,9 +76,11 @@ pub struct Combo {
     /// Seconds left to answer a perfect parry.
     pub riposte: f32,
     /// Counts swings, so that nobody is hit twice by one.
-    serial: u32,
+    pub(super) serial: u32,
     /// The current launcher threw somebody up.
-    launched: bool,
+    pub(super) launched: bool,
+    /// Who the light attack that is about to start is for, in a crowd.
+    pub(super) meant: Option<ActorId>,
 }
 
 impl Combo {
@@ -118,6 +123,9 @@ impl Player {
             ctx.controls
                 .take_within(Buttons::INTERACT, t::ATTACK_BUFFER);
             self.start_takedown(ctx, foe);
+            return true;
+        }
+        if light && self.try_leap(ctx) {
             return true;
         }
         if ctx.controls.take_within(Buttons::HEAVY, t::ATTACK_BUFFER) {
@@ -177,9 +185,23 @@ impl Player {
 
     fn begin(&mut self, ctx: &mut Ctx, kind: StrikeKind, cut: &'static Cut) {
         let airborne = matches!(kind, StrikeKind::Air(_));
-        let wish = ctx.controls.wish;
         let facing = self.facing();
-        let foe = aim::for_sword(ctx.foes, self.pos, wish, facing, ctx.view.forward, airborne);
+        // In a crowd the direction is the one of the press.
+        let wish = match kind {
+            StrikeKind::Light(_) if self.crowded => self.lit_towards(ctx),
+            _ => ctx.controls.wish,
+        };
+        let meant = self
+            .combo
+            .meant
+            .take()
+            .filter(|_| matches!(kind, StrikeKind::Light(_)));
+        let foe = meant
+            .and_then(|id| ctx.foes.iter().find(|f| f.id == id).copied())
+            .filter(|f| f.gap(self.pos) <= t::MAGNET_RANGE)
+            .or_else(|| {
+                aim::for_sword(ctx.foes, self.pos, wish, facing, ctx.view.forward, airborne)
+            });
         let ahead = if wish.length() > 0.3 {
             wish.normalize()
         } else {
@@ -218,6 +240,10 @@ impl Player {
 
     pub(super) fn attack_step(&mut self, ctx: &mut Ctx, mut attack: Attack) {
         let cut = attack.cut;
+        if self.crowded {
+            // No press of a dance gets lost, however early it comes.
+            ctx.controls.keep(self.time);
+        }
         if self.combo.launched && self.time > cut.contact + 0.05 {
             let follow = ctx.controls.held(Buttons::HEAVY)
                 || ctx.controls.peek(Buttons::JUMP, crate::input::BUFFER);
@@ -435,6 +461,18 @@ impl Player {
     // --- Takedown -----------------------------------------------------------------------------
 
     fn takedown_target(&self, ctx: &Ctx) -> Option<Foe> {
+        // In a crowd the stick says who: a takedown must not steal the way to the next one.
+        let light = ctx.controls.peek(Buttons::LIGHT, t::ATTACK_BUFFER);
+        let stick = if light {
+            self.lit_towards(ctx)
+        } else {
+            ctx.controls.meant(Buttons::INTERACT)
+        };
+        let meant = (self.crowded && stick.length() > aim::STEERED).then_some(stick);
+        let whom = meant
+            .filter(|_| light)
+            .and_then(|stick| self.lit_at(ctx, stick))
+            .map(|f| f.id);
         let ahead = if ctx.controls.wish.length() > 0.3 {
             ctx.controls.wish
         } else {
@@ -447,7 +485,11 @@ impl Player {
                 let gap = f.gap(self.pos);
                 let to = flat(f.center - self.pos);
                 gap < t::TAKEDOWN_RANGE
-                    && (gap < 0.8 || to.angle_between(ahead) < 1.2)
+                    && match (whom, meant) {
+                        (Some(id), _) => f.id == id,
+                        (None, Some(stick)) => to.angle_between(stick) < TAKEDOWN_CONE,
+                        _ => gap < 0.8 || to.angle_between(ahead) < 1.2,
+                    }
                     && (f.feet.y - self.pos.y).abs() < 1.4
                     && ctx.physics.clear(self.center(), f.center, group::OPAQUE)
             })
@@ -464,7 +506,10 @@ impl Player {
         self.stance = Stance::STAND;
         ctx.controls.stand_up();
         self.face_now(dir);
-        self.grabbed = Some((foe.id, if foe.unaware { foe.facing } else { -dir }));
+        self.grabbed = Some(Grip::Seize {
+            id: foe.id,
+            facing: if foe.unaware { foe.facing } else { -dir },
+        });
         self.enter(State::Takedown(Takedown {
             foe: foe.id,
             from: self.pos,

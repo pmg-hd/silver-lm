@@ -44,6 +44,9 @@ pub fn settled_palette(
         rate: PhysicsRate::Full,
         floor: Some(0.0),
         cradle: None,
+        carry: 1.0,
+        weight: 1.0,
+        settling: 0.0,
     };
     let layout = asset.springs.over_bent_knees(KNEE_ROOM, pelvis);
     let mut springs = Springs::default();

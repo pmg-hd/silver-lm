@@ -16,6 +16,9 @@ mod animator;
 mod asset;
 mod body;
 mod clips;
+mod duet;
+#[cfg(test)]
+mod duet_check;
 mod face;
 mod feet;
 mod gait;
@@ -34,7 +37,7 @@ mod tests;
 mod tread;
 mod tumble;
 
-pub use animator::{AnimEnv, Animator};
+pub use animator::{AnimEnv, Animator, FindJoint};
 pub use asset::{CharacterAsset, load_rigid, load_rigid_placed};
 pub use clips::{Clip, ClipId, ClipLibrary};
 pub use gait::step_length;

@@ -32,7 +32,8 @@ room for them, so encounters are short, distinct and spaced.
 
 `sg/` is `crates/slm-game/src/`; other paths are relative to `crates/`. Line numbers were read on
 2026-12-27 and drift; names do not. Numbers marked (t) are starting values to tune by eye and belong in
-`sg/combat/tuning.rs`. Nothing here has been built or measured yet.
+`sg/combat/tuning.rs`. **M1 has been built** (sections 2 to 10); section 10 ends with what differs and what is still
+weak. M2 and M3 have not been started.
 
 | Milestone | Content | Ends with |
 | --- | --- | --- |
@@ -82,9 +83,9 @@ the live stick. Styles by gap between bodies:
 
 | Style | Gap | Ground drive | Flight | Contact after the press |
 | --- | --- | --- | --- | --- |
-| `Spin` | 2.4 to 3.8 m | 0.08 to 0.12 | 0.24 | 0.42 to 0.46 |
-| `Flip` | 3.8 to 7 m (9 from 5 links) | 0.10 to 0.14 | 0.46 | 0.60 to 0.66 |
-| `Over` (M2) | A body on the way | 0.10 | hands on his shoulders | about 0.60 |
+| `Spin` | 2.4 to 3.8 m | 0.08 to 0.12 | 0.24 | 0.34 |
+| `Flip` | 3.8 to 7 m (9 from 5 links) | 0.10 to 0.14 | 0.46 | 0.58 |
+| `Over` (M2) | A body on the way | 0.10 | hands on his shoulders | 0.58, with the poses of `Flip` until M2 |
 
 * Target: score = angle to the latched direction + 0.06 per metre; -0.25 if he is winding up; +0.35 for
   the one just hit; +0.6 if floored. Nobody beyond 1.05 rad. No stick: the nearest in view. A locked foe
@@ -131,7 +132,7 @@ pub fn f_act(player: &Player, foes: &[Foe], marker: Option<&Marker>, view: &View
 
 1. Holding somebody: `Release`. 2. The Warden's shield in view: as today. 3. A light or unbalanced foe
 with a gap of at most 2.4 m (2.6 in a crowd), who has noticed her, within 1.1 rad of stick
-or facing: `Grab`. 4. A balanced heavy at that distance: `Spring` (M2; in M1, `Nothing` and he shrugs her
+or facing and not behind a column (`Player::look_for_walls`): `Grab`. 4. A balanced heavy at that distance: `Spring` (M2; in M1, `Nothing` and he shrugs her
 off). 5. The marked hook.
 A ring of the level beats 3 only within 0.12 rad of the view centre and with nobody closer than 1.2 m. A
 grab press is remembered 0.25 s, like the hook (`sg/player/beam.rs:82`). In the air F is unchanged in M1.
@@ -154,66 +155,75 @@ the release point is swept from her chest so that he never starts inside a wall.
 turn. The balance is hers and his together: she leans away from him as much as he pulls. A shoulder throw may
 join in M2 for variety.
 
-## 3. Contracts between crates (written by WP0, then frozen)
+## 3. Contracts between crates (written by WP0, frozen)
+
+Written, compiled and called from their place; the code is the reference, this is the map.
 
 ```rust
-// slm-core/src/view.rs   (`Side` exists at :31, hence `Quarter`)
-pub enum Quarter { Front, Back, Left, Right }
-// StrikeKind gains Leap and Counter (matched in sg/combat/resolve.rs:125 and sg/player/body.rs:80)
+// slm-core/src/view.rs
+pub enum Quarter { Front, Back, Left, Right }    // Quarter::of(yaw, toward): around a body that faces yaw
+impl Side { pub fn other(self) -> Self }         // "L" and "R" in the RON files
 pub enum LeapStyle { Spin, Flip, Over }
 pub enum Motion { /* + */ Leap { style: LeapStyle }, Duet { id: DuetId, role: DuetRole }, Thrown }
 pub struct DuetView { pub id: DuetId, pub role: DuetRole, pub partner: ActorId,
-                      pub anchor: Vec3, pub yaw: f32,
-                      /// Authored seconds. The simulation has already stretched them.
-                      pub clock: f32 }
-// BodyState (:120)  + pub duet: Option<DuetView>    (default None)
-// Loadout   (:180)  + pub disarmed: bool            (default false: soldiers keep their rifles)
+                      pub anchor: Vec3, pub yaw: f32, pub clock: f32 /* authored seconds */ }
+// BodyState + duet: Option<DuetView>;  Loadout + disarmed: bool (the rifle is not drawn)
 
-// slm-core/src/ui_model.rs, HudModel (:119). `threats` (:141) is pain already received: leave it.
+// slm-core/src/ui_model.rs. HudModel.threats is pain already received: leave it.
 pub struct Warning { pub pos: Vec3, pub left: f32, pub unblockable: bool }
-// + pub warnings: Vec<Warning>, pub flow: u32, pub finisher_ready: bool
+// HudModel + warnings: Vec<Warning>, flow: u32, finisher_ready: bool
 
-// slm-core/src/duet.rs (new; slm-core already has ron and serde)
-pub enum DuetId { CounterBack, ThrowWhirl }
+// slm-core/src/events.rs   GameEvent +  (no sound and no picture yet: E)
+BlowComing { pos }, Leap { pos, dir }, Seize { pos }, Throw { pos, velocity }
+
+// slm-core/src/duet.rs
+pub enum DuetId { CounterBack, ThrowWhirl, ThrowWhirlMirrored }   // the last from the file of the second
 pub enum DuetRole { Lead, Partner }
-pub fn duet(id: DuetId) -> &'static Duet;      // assets::read_text + OnceLock, like the dialogue
-impl Duet { pub fn root(&self, role: DuetRole, clock: f32) -> (Vec3, f32);  // in the pair frame
-            pub fn mark(&self, mark: Mark) -> f32; }
+pub enum Mark { Contact, Answer, Grip, Past, Lift, Release, Free }
+pub fn duet(id: DuetId) -> &'static Duet;        // the file, or the copy compiled into the program
+impl Duet { pub length; fn root(role, clock) -> (Vec3, f32);        // pair frame
+            fn place(role, clock, anchor, yaw) -> (Vec3, f32);      // world
+            fn mark(Mark) -> f32; fn posture(role, clock) -> Posture;
+            fn contacts(role, clock); fn planted(role, clock) -> [bool; 2] }
 
-// sg/combat/mod.rs:54   PlayerActs becomes u64 (bits 0..=26 are used, BOUNCED at :92)
-// CHAIN 27, COUNTER 28, COUNTER_DOUBLE 29, GRAB 30, THROW 31, THROW_HIT 32, VAULT_OVER 33, FINISHER 34
+// slm-anim   AnimEnv + partner: Option<FindJoint>  (fn(&str) -> Option<Mat4>, his final joints in the world)
 
-// sg/combat/aim.rs:15   Foe gains (filled in `foes`, :76; Held and Thrown bodies are left out there)
-pub contact: Option<f32>,   // seconds until his melee blow lands, never a gunshot
-pub unblockable: bool, pub light: bool, pub reeling: bool   // `open` and `unaware` exist
-// sg/enemies/mod.rs:72   Prey gains (built in sg/combat/mod.rs:218)
-pub committed: Option<Committed>   // Leap { lands_in: f32 } in world seconds, or Holding
-
-// sg/enemies/body.rs:31   Act gains
-Held { duet: DuetId, anchor: Vec3, yaw: f32, clock: f32 },
-Thrown { serial: u32, depth: u8, struck: u8, bounced: bool }
-// sg/camera.rs:46   CameraAsk gains
-pub group: Option<Group>   // struct Group { center: Vec3, radius: f32, count: u8, threat: Option<Vec3> }
-// sg/scenario.rs (new)
+// sg/combat/mod.rs   PlayerActs: u64 + CHAIN 27, COUNTER, COUNTER_DOUBLE, GRAB, THROW, THROW_HIT, VAULT_OVER, FINISHER 34
+//                    StrikeKind + Leap, Counter(ActorId): the answer only touches whoever struck
+// sg/combat/aim.rs   Foe + contact: Option<f32> (melee only), unblockable, light, reeling; Foe::toward(from)
+// sg/enemies/mod.rs  Prey + committed: Option<Committed>, links: u32;  Scene + crowd: &Crowd
+pub enum Committed { Leap { lands_in: f32 /* world seconds */ }, Holding }
+// sg/enemies/body.rs Act + Held { duet, anchor, yaw, clock }, Thrown { serial, depth, struck, bounced };
+//                    Floored { seconds };  Source + Counter, Body;  Enemy::disarmed, is_light(), in_her_hands(), blow_in()
+// sg/camera.rs       CameraAsk + group: Option<Group { center, radius, count, threat }>
+// sg/player          State + Leap(Leap), Counter(Counter), Hold(Hold);  Guard + against: Option<Threat>
+//                    Player + flow: Flow;  grabbed: Option<Grip>;  Incoming + striker: Option<ActorId>
+pub enum Grip { Seize { id, facing }, Hold { id, duet, anchor, yaw, clock }, Hurl { id, velocity, serial } }
+// Answer + Countered { quarter }
+// sg/scenario.rs
 pub enum Scenario { Prologue, Arena(Drill) }  pub enum Drill { Leap, Counter, Throw, Waves }
+// Game::with_scenario, Sim::enter_arena, Enemies::open_arena, bot::Showcase
 ```
 
-* A counter also sets `PARRY_OK | PARRY_PERFECT` for the director **and** pushes `GameEvent::Parry { perfect:
-  true }`, which is what the barks listen to (`sg/story/mod.rs:208`). `meet` (`resolve.rs:290`) gets an arm for
-  `Answer::Countered`, with the counter's hitstop instead of the parry's 0.12 (`:320`), not on top of it.
-* `Encounter::Arena` needs arms in `Enemies::spawn` (`sg/enemies/mod.rs:171`), `sg/bot/mod.rs:110`,
-  `sg/bot/fight.rs:299` and `balance.rs:49`. Add it last in `Encounter::ALL`, which also sizes and indexes
-  `defeated`, and check the loops over it (`sg/lib.rs:243`, `sg/combat/mod.rs:350`, `tests/traversal.rs:398`,
-  `tests/combat.rs:1089`): the arena must not spawn there. New `Loadout` fields also touch
-  `sg/player/arms.rs:43` and the echo.
-* A duet file that is missing or broken must not reach the player: embed them with `include_str!` as the
-  fallback, and a test loads every `DuetId`.
-* `mix_actor` (`sg/view.rs:180`) mixes `duet.clock` when id, role and partner match, else takes the new one.
-* Damage, ranges and windows live in `tuning.rs`; poses and times inside a duet live in its RON file. A
-  test compares the few that appear in both.
-* `Encounter::first_id` (`sg/enemies/mod.rs:55`) becomes an explicit match: 10, 20, 30, 40 as today, Arena
-  100, Relief 200. Today's formula would give the fifth group Soren's number (50, `sg/enemies/soren.rs:7`).
-  Echoes start at 0x1000_0000 and 0x4000_0000: no clash.
+* **Where the stubs are.** `Player::try_leap`, `try_counter`, `try_hold` and `f_act` (called, always say no);
+  `combat::bodies::step`; `Crowd::step`; `Waves` (one group per drill); `Brawler` (walks up, circles, swings);
+  `combat::hud::warnings`; `CameraAsk.group` is always `None`; `Showcase` is the fighter of the prologue bot.
+* **Holding is asked anew in every step.** Player sets `grabbed = Some(Grip::Hold { .. })`; `resolve::beam` calls
+  `Enemy::hold`, which puts him where `Duet::place` says, in the same step and before he moves. An enemy that is
+  not asked for falls out of the duet by himself (`Floored`), so no retry, blow or bug can leave somebody `Held`. One
+  slot only: a hold for two needs another.
+* **Counter.** `receive` answers `Countered` once, for the melee blow of `against.owner` while the state is `Counter`; other
+  parryable blows and bullets glance off until `Mark::Answer`. A counter sets `PARRY_OK | PARRY_PERFECT | COUNTER`
+  **and** pushes `GameEvent::Parry { perfect: true }`, which is what the barks listen to, with its own hitstop instead of the
+  parry's. Player code has to push `CHAIN` itself.
+* **`Floored` has its own length**: `FLOORED_TIME` after a juggle, as before, `ENEMY_FLOORED` after a throw.
+* `Encounter::Arena` is last in `Encounter::ALL`, numbered from 100 (the others stay 10, 20, 30, 40; Soren is 50, the relief will be
+  200). `Status` says `Fighting` while a group has still to come. Loops over `ALL` are safe: nothing spawns there unless asked.
+* In an arena, `Sim` steps neither director nor story and never reaches a checkpoint; the window neither loads progress nor offers
+  to continue, and has no title screen: *Back to title* starts the drill again.
+* `mix_actor` (`sg/view.rs`) mixes the clock and the frame of a duet when id, role and partner match, else takes the new one.
+* Damage, ranges and windows live in `tuning.rs`; poses and times inside a duet live in its RON file. `COUNTER.contact`
+  appears in both (0.38 - 0.22 = 0.16): a test should compare them once C uses it.
 
 ## 4. Paired moves
 
@@ -221,19 +231,29 @@ Written by hand as data in `assets/anims/duets/<id>.ron`. No new clips and no Bl
 be solved against each other, and it has to be retunable in seconds.
 
 ```ron
-(id: ThrowWhirl, length: 0.95,
- marks: [(Grip, 0.16), (Past, 0.28), (Lift, 0.42), (Release, 0.60), (Free, 0.70)],
+(id: ThrowWhirl, length: 1.05,
+ marks: [(Grip, 0.16), (Past, 0.28), (Lift, 0.42), (Release, 0.60), (Free, 0.72)],
  // Pair frame: anchor = her feet at Grip, -Z = towards him, metres, radians. Yaw keeps growing: a turn is not wrapped.
- lead:    (root: [(0.16, (0, 0, 0), 0.0), (0.60, (0.10, 0, -0.15), 4.71)], keys: [/* time, pose, ease */]),
+ lead:    (root: [(0.16, (0, 0, 0), 0.0), (0.60, (-0.01, 0, -0.07), 4.66), /* ... */], keys: [/* ... */]),
  partner: (root: [/* ... */], keys: [/* ... */]),
- contacts: [(from: 0.16, to: 0.60, who: Lead, hand: R, on: (Partner, "lowerarm_r", (0, 0.10, 0))),
-            (from: 0.28, to: 0.50, who: Lead, hand: L, on: (Partner, "upperarm_r", (0, 0.05, 0)))],
- plants:   [(from: 0.28, to: 0.60, who: Lead, foot: L)]) // the ball of this foot is the pivot
+ contacts: [(from: 0.24, to: 0.60, who: Lead, hand: L, on: (Partner, "lowerarm_r", (0, 0.19, 0)),
+             path: [(0.24, (-0.07, 1.24, -0.36)), /* ... */])], // where both hands meet, seen from her hips
+ plants:   [(from: 0.26, to: 0.80, who: Lead, foot: L)]) // the ball of this foot is the pivot
 ```
 
-* A key lists only the joints it changes: angles for pelvis, spine, neck and limbs in the body's own
-  frame, and hand or foot goals. Between keys: cubic with monotone tangents, so nothing overshoots. Poses
-  are normalised by leg length, so one duet fits every soldier.
+* A key is `(at: 0.28, ease: Rest, hips: .., turn: .., chest: .., head: .., arm_l: (at: .., elbow: .., palm: .., blade: ..,
+  grip: ..), step_l: (at: .., heel: .., out: ..), leg_l: (at: .., knee: .., point: ..), joints: {..})`; everything but `at`
+  may be left out, and passes through the key untouched. `turn` is the whole body from the hips, `chest` is relative to it,
+  arms and head to the chest; `step` is a foot on the floor and `leg` one in the air. Angles are `(pitch, yaw, roll)`, lengths
+  shares of the arm or the leg, so one duet fits every soldier. `ease` is `Flow` (default) or `Rest`. Between keys: cubic with
+  monotone tangents, so nothing overshoots. Chest, arms and blade lag by themselves. The fields are described in
+  `slm-core/src/duet.rs`.
+* **Leaps and the flight of a thrown body** are written in the same notation in `assets/anims/solos/{spin,flip,thrown}.ron`, with
+  `takeoff` and `landing` instead of marks. Between those two, `hips` moves the centre of mass and not the hips.
+* **He leaves along her heading.** The simulation throws him where her root looks at `Release`, so his root has to be
+  moving that way then (`Duet::departure`; `duet_check` measures it). Her hips are still half a radian behind it.
+* **Retuning needs no build:** the files are read at start. `pose_sheet --only throw --from 0.1 --to 0.8 --views
+  side,front,quarter,top,game` shows both bodies; scenes: `leap spin`, `leap flip`, `counter`, `throw`, `throw mirrored`, `thrown away`.
 * **Who moves whom.** The simulation owns both roots (`Duet::root`) and the anchor; slm-anim never moves an
   actor. The partner is posed first; her hands are then solved on his *final* pose.
 * **One clock, hers.** Her time is multiplied by `haste`, up to 2.4 after a perfect dodge (`sg/sim.rs:138,163`), and
@@ -297,6 +317,9 @@ resolved in `combat::step` (`sg/combat/mod.rs:177`).
 * Fixes on the way in `take` (`body.rs:824`): a cut on a `Hauled` foe leaves him `Juggled`; a cut on a
   `Floored` one leaves him there and does 0.7 of the damage. In `die` (`:1056`), a body killed in flight
   keeps its momentum.
+* **Blows are seen.** `BodyState::blow` and `since_blow` tell the animator where the last blow came from; `motions::flinch`
+  bends a soldier that way on top of whatever he does, so that even one who cannot be stopped any more reacts. A brawler
+  who dies of a blow of at least `SWEEPS` flies back instead of folding up at her feet, where the next man has to stand.
 * Impacts use the existing `GameEvent::Impact` and its synthesis. No new sample.
 
 ## 6. The crowd
@@ -308,9 +331,10 @@ the brain has to be passed to `Enemy::new`, and `max_health` has to ask it.
 | | Brawler (t) |
 | --- | --- |
 | Health, run, turn | 48, 5.2 m/s, 4.5 rad/s |
-| Blows, contact after the start | 0.85, 0.95, 1.05 s, damage 0.10 to 0.14 |
-| Inner ring | 2.4 m, 4 places |
-| Outer ring | 4.2 to 5.5 m, 8 places, always drifting, never a frozen audience |
+| Blows, contact after the start | 0.85, 0.95, 1.05 s, damage 0.13 to 0.17. In the last 0.62 s a plain cut hurts him but does not stop him |
+| Inner ring | 3.0 m, 4 places: closer, and no gap would be wide enough for a leap |
+| Outer ring | 4.2 to 5.5 m, 8 places between those of the inner one, always drifting, never a frozen audience |
+| Without his rifle | Fists: 0.10, reach 1.7 m. A rifleman picks his rifle up again |
 
 * **She outclasses them.** When she passes over or behind somebody he loses her for 0.45 s: he does not
   turn, starts nothing and looks where she was. From 8 links the inner ring backs off 0.8 m and the rest
@@ -324,7 +348,8 @@ the brain has to be passed to `Enemy::new`, and `max_health` has to ask it.
   Nobody starts a blow that would land between her take-off and landing or while she holds somebody
   (`Prey.committed`); a blow already under way continues.
 * **From behind.** At most one attacker off screen, never unblockable, announced 0.77 s ahead by an arc at
-  the edge of the HUD and a low breath. **The glint and its sound stay exactly `PARRY_LEAD` = 0.42 s before
+  the edge of the HUD and a low breath. For the breath and for this limit, whoever stands between her and
+  the camera counts as off screen too. **The glint and its sound stay exactly `PARRY_LEAD` = 0.42 s before
   contact** (`sg/enemies/melee.rs:24`): it is the promise of the whole parry.
 * **Waves** (`sg/enemies/waves.rs`): the next comes when at most 1 is left, within 2 s. `status()`
   (`sg/enemies/mod.rs:276`) counts bodies as a victory the moment the last one falls, so it must answer
@@ -339,10 +364,17 @@ the brain has to be passed to `Enemy::new`, and `max_health` has to ask it.
 * **It never fights the player.** Added yaw at most 0.6 rad/s, and 0 while he looks and 0.8 s after. No roll.
   It follows at most 0.25 m of a leap's height. Enemies fade only as
   today, within 0.85 m of the camera; nobody winding up a blow may fade more. A wider fade is M2, if videos ask.
+* **Built:** `combat::gather` finds the group and `Camera::attend` turns towards it. Whoever stands between the camera
+  and her makes it walk round slowly (`Group::veil`). `CameraAsk::landing` and the measured turn of the view let the
+  arm shorten early in front of columns. `tests/eye.rs` plays every drill and checks that each attacker is in the
+  picture or announced.
 * **Hitstop** (`sg/combat/tempo.rs`), per event and not per victim: leap 0.04, release 0.04, body on body 0.05,
   counter 0.07, wall 0.07, double 0.09, finisher 0.14. Budget: 0.18 s in any 1.5 s, or the dance
   stutters; only in a crowd, so duels keep their weight.
   Slow motion only for the last enemy of a fight, at most once every 6 s, and **never to teach**.
+* **Her eyes.** In a crowd her head stays on the threat (`Player::threat`): whoever strikes next, else whoever is
+  close and in front.
+* The trail of her blade is a brush stroke: it thins out towards the edge as it ages, or it would hide her in a flip.
 * Camera shake obeys `GameplaySettings::camera_shake`, and `timing_assist` widens counters like parries.
 
 ## 8. The arena
@@ -352,8 +384,12 @@ Flat, closed, with something to throw people at.
 
 * `silver --arena [leap|counter|throw|waves]` (default `waves`), windowed and with `--headless`. Options are
   matched by hand in `silver/src/main.rs:65-95`, where a value is always the next argument: peek, so that
-  `--arena --headless` works. Also update `HELP` (`:22`). Headless defaults to 1280x720 at 30 fps, so videos need
-  `--size 1920x1080 --fps 60`.
+  `--arena --headless` works. Headless defaults to 1280x720 at 30 fps, so videos need
+  `--size 1920x1080 --fps 60`; `--speed 0.5` films at half speed.
+* `cargo run --release -p silver --example reel -- throw --video throw.mp4 --check --trace` films a drill without the renderer:
+  poses, camera and bot of the game, painted in software at about 10 pictures a second. `--view side|front|top`
+  looks from elsewhere, `--check` lists joints that jump, soles that slide and trunks inside each other, `--trace` every
+  change of motion. Its hall has crates but no columns.
 * `Enemies::new` puts the statue, the camp and the Warden in the world: the arena starts without them.
 * `leap`: 5 brawlers that rarely attack. `counter`: 3, always one behind. `throw`: 4, crates and columns near.
   The next group comes by itself. `waves`: the real thing.
@@ -368,7 +404,9 @@ Flat, closed, with something to throw people at.
 
 ## 9. Tests and quality checks
 
-`crates/slm-game/tests/crowd.rs` (new):
+All in `crates/slm-game/tests/`: `crowd.rs` (one foe only, hitstop, travel, `f_act`), `moves.rs` (stick, leap paths, retry, one
+clock, F held, counter contact), `brawl.rs` (turns, glint, same seed), `eye.rs` (off-screen blows), `bodies.rs` (thrown bodies),
+`arena.rs` (contracts).
 
 | Test | Limit |
 | --- | --- |
@@ -377,22 +415,21 @@ Flat, closed, with something to throw people at.
 | Off-screen blows announced | 100 %, at least 0.75 s ahead |
 | Silver's travel in 1/60 s | under 0.5 m, no teleports (times `haste` after a perfect dodge) |
 | Share of a fight spent in hitstop | at most 12 % |
-| `f_act` marker equals what F does | 10 000 random steps |
+| `f_act` marker equals what F does | 10 000 random moments of a fight; an earlier press, a blow, or a foe who leaves her reach in that very step are ties, under 5 % of the grabs |
 | Retry during leap, counter and hold | nobody stays `Held`, not solid or invulnerable |
 | Thrown bodies | end inside the hall; the void kills within 3 s |
-| One foe only | the same positions as before the change, step by step (recorded first by WP0; exceptions in section 1) |
+| One foe only | the same positions, health and speed of time as before the change, within 2 mm every 0.15 s: 4 kinds of foe, 3 scripted players (`tests/duels/`, recorded before any change; `SLM_RECORD=1` overwrites them, only for an intended change; exceptions in section 1) |
 | Same seed twice | identical |
 | Leap paths | never within 0.6 m of the axis of a body that is not the target |
 | Pair during a perfect dodge's `haste` | both clocks equal at every step |
 | F held through a close throw | no hook fires afterwards |
 
-* `balance.rs:49-56` matches every `Encounter`; add Arena: competent wins 8/8 with health above 0.6; masher
-  loses at least half (t). `chaos` (`combat.rs:1078`) also runs in the arena.
+* `balance.rs` plays the waves too: competent wins 8/8 with health above 0.6 (0.88 today), masher
+  loses at least half (all of them today). `chaos` (`combat.rs`) also runs in the arena.
 * `duet_check` (slm-anim, at 30, 60, 120 and 144 Hz): palm on its contact within 1 cm in 95 % of frames and
-  2 cm always; asked reach at most 0.96 of the arm; planted feet slide at most 3 cm; soles sink at most 1.5
-  cm; bodies overlap at most 2.5 cm (4 on contacts); centre of mass off the parabola at most 1.5 cm; angular
-  momentum drift at most 5 %; entering and leaving at most 0.1 m/s and 0.3 rad/s off; something visibly
-  moves within 50 ms of the press. New motions join `testing::motions()` (`slm-anim/src/testing.rs:140`), so
+  2 cm always; asked reach at most 0.965 of the arm; planted feet slide at most 3 cm; soles sink at most 1.5
+  cm; bodies overlap at most 2.5 cm (4 on contacts); centre of mass off the parabola at most 1.5 cm; something visibly
+  moves within 50 ms of the press. Not measured yet: drift of the angular momentum, and speeds on entering and leaving. New motions join `testing::motions()` (`slm-anim/src/testing.rs:140`), so
   `changing_motion_never_teleports_a_limb` covers them.
 * `pose_sheet` gets pair scenes: front, side, *and the game camera*, as strips. **Whoever makes a move looks
   at the strips and at a half-speed video before calling it done.** Checks find errors, not beauty.
@@ -418,10 +455,24 @@ WP0 goes alone and first, after the work on residents (`slm_anim::people`) has l
 * Nobody owns `sg/debris.rs`, `sg/director/*`, `sg/story/*`, `sg/enemies/{senses,drone,warden,soren}.rs` or
   `sg/combat/{shots,shield}.rs` in M1: WP0 adds the arms they need, and later needs are reported to H.
 * C and D meet in three calls that WP0 declares: `Enemy::hold(duet, anchor, yaw, clock)`, `Enemy::hurl(velocity, serial)`
-  and `Enemy::countered(quarter)`, called on a new `Answer::Countered` (`sg/player/guard.rs:27`). C asks
+  and `Enemy::countered(quarter, events)`, called on a new `Answer::Countered` (`sg/player/guard.rs:27`). C asks
   through `player.grabbed` (`sg/player/mod.rs:196`), and D resolves in
   `resolve::beam` (`:214`) and `resolve::blow` (`:257`). C never edits an enemy; D never edits Silver.
 * G can start before F using single bodies in `pose_sheet`; contacts need G3.
+
+**What differs from the plan, or is weak:**
+
+* A brawler without his rifle still swings as if he held it: his fists need a motion of their own.
+* A rifle that is let go dissolves, and `Over` uses the poses of `Flip` (both M2).
+* Counters depend on who strikes from behind, so among the waves they are rarer than leaps and throws.
+* The spinning cut (light, third step) turns her legs at up to 30 m/s, the clip as it is; a flash of the beam moves
+  her hand half a metre in one picture. `reel --check` lists both.
+* The guard answers only blows that will reach her: `Foe::blow_range` is the reach of the blow with what is left of
+  its lunge. Before, she could start to turn under a blow that fell short.
+* Once she stands, hair that a turn threw over her head comes down at once (`SpringEnv::settling`).
+* `tests/harsh.rs` plays the waves badly at 30, 60 and 144 fps, next to walls and columns.
+* Rarely (once in 21 minutes of the bots) a column between her and the camera still makes a cut in the picture.
+* Out of the whirl, men leave at 7 m/s in the pose and at 9 to 14 in the world: it reads as a snap of the arm.
 
 **M1 ends** with one video per drill and one of `waves`, 1080p at 60 fps with sound, plus the three moves
 at half speed. Ask the author three things: does it feel like her, is anything slow, is anything unreadable.

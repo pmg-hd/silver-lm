@@ -8,11 +8,11 @@ use slm_core::view::{ActorId, ActorKind};
 use super::shield::TornShield;
 use super::shots::{Bullet, End};
 use super::tuning as t;
-use super::{PlayerActs, Strike, StrikeKind};
+use super::{PlayerActs, Strike, StrikeKind, bodies};
 use crate::enemies::{Blow, Effect, Enemy, Lift, Source, Wound};
 use crate::grapple::HookAction;
 use crate::level::{Crate, Place};
-use crate::player::{Answer, Incoming, State};
+use crate::player::{Answer, Grip, Incoming, State};
 use crate::sim::Sim;
 
 /// Extra reach around a dodging Silver in which a bullet counts as a near miss.
@@ -21,7 +21,7 @@ const NEAR_MISS: f32 = 0.55;
 const CRATE_CUT: f32 = 0.5;
 const CRATE_SHOT: f32 = 0.2;
 
-fn surface(kind: ActorKind) -> SurfaceKind {
+pub(super) fn surface(kind: ActorKind) -> SurfaceKind {
     match kind {
         ActorKind::Guardian | ActorKind::Warden => SurfaceKind::Stone,
         _ => SurfaceKind::Metal,
@@ -49,7 +49,10 @@ pub fn strike(sim: &mut Sim) {
         sim.combat.struck.1.push(id);
         cut(sim, &strike, id);
     }
-    if !matches!(strike.kind, StrikeKind::Takedown(_)) {
+    if !matches!(
+        strike.kind,
+        StrikeKind::Takedown(_) | StrikeKind::Counter(_)
+    ) {
         cut_crates(sim, &strike);
     }
 }
@@ -87,7 +90,7 @@ fn cut_crates(sim: &mut Sim, strike: &Strike) {
 }
 
 /// Damages a crate and takes it apart when it has had enough.
-fn dent(sim: &mut Sim, entity: hecs::Entity, damage: f32, dir: Vec3) {
+pub(super) fn dent(sim: &mut Sim, entity: hecs::Entity, damage: f32, dir: Vec3) {
     let Ok((place, crate_)) = sim.world.query_one_mut::<(&Place, &mut Crate)>(entity) else {
         return;
     };
@@ -106,7 +109,7 @@ fn dent(sim: &mut Sim, entity: hecs::Entity, damage: f32, dir: Vec3) {
 }
 
 fn touches(strike: &Strike, enemy: &Enemy) -> bool {
-    if let StrikeKind::Takedown(id) = strike.kind {
+    if let StrikeKind::Takedown(id) | StrikeKind::Counter(id) = strike.kind {
         return enemy.id == id;
     }
     let body = enemy.hull();
@@ -125,11 +128,12 @@ fn cut(sim: &mut Sim, strike: &Strike, id: ActorId) {
     let (source, lift) = match strike.kind {
         StrikeKind::Launcher => (Source::Launcher, Lift::Up(t::LAUNCH_SPEED)),
         StrikeKind::Air(2) => (Source::Blade, Lift::Slam),
-        StrikeKind::Air(_) | StrikeKind::Light(_) => {
+        StrikeKind::Air(_) | StrikeKind::Light(_) | StrikeKind::Leap => {
             (Source::Blade, Lift::Hold(t::JUGGLE_CUT_LIFT))
         }
         StrikeKind::Plunge => (Source::Plunge, Lift::Up(t::LAUNCH_SPEED * 0.5)),
         StrikeKind::Takedown(_) => (Source::Takedown, Lift::None),
+        StrikeKind::Counter(_) => (Source::Counter, Lift::None),
     };
     let away = flat(enemy.pos - strike.feet).normalize_or(strike.dir);
     let chest = enemy.center();
@@ -212,10 +216,23 @@ fn finish_takedown(sim: &mut Sim, id: ActorId, effect: Effect) {
 
 /// What the energy beam and a takedown in progress do to enemies.
 pub fn beam(sim: &mut Sim) {
-    if let Some((id, facing)) = sim.player.grabbed.take()
-        && let Some(enemy) = sim.enemies.get_mut(id)
-    {
-        enemy.seize(facing);
+    if let Some(grip) = sim.player.grabbed.take() {
+        let (Grip::Seize { id, .. } | Grip::Hold { id, .. } | Grip::Hurl { id, .. }) = grip;
+        if let Some(enemy) = sim.enemies.get_mut(id).filter(|e| e.alive()) {
+            match grip {
+                Grip::Seize { facing, .. } => enemy.seize(facing),
+                Grip::Hold {
+                    duet,
+                    anchor,
+                    yaw,
+                    clock,
+                    ..
+                } => enemy.hold(duet, anchor, yaw, clock),
+                Grip::Hurl {
+                    velocity, serial, ..
+                } => bodies::release(sim, id, velocity, serial),
+            }
+        }
     }
     for result in std::mem::take(&mut sim.player.grapple.results) {
         let feet = sim.player.pos;
@@ -245,7 +262,7 @@ pub fn beam(sim: &mut Sim) {
             } else {
                 0.0
             };
-            let to = feet + away * 1.45 + Vec3::Y * lift;
+            let to = feet + away * t::HAULED_TO + Vec3::Y * lift;
             enemy.haul(to, &mut sim.events);
             sim.combat.acts |= PlayerActs::GRAPPLE_FOE;
         }
@@ -272,6 +289,7 @@ pub fn blow(sim: &mut Sim, blow: &Blow) {
         dir: flat(sim.player.pos - blow.from).normalize_or(blow.dir),
         unblockable: blow.swing.unblockable,
         knocks: blow.swing.knocks,
+        striker: Some(blow.owner),
     };
     let answer = meet(sim, &hit, blow.from + Vec3::Y * 1.2);
     let Some(enemy) = sim.enemies.get_mut(blow.owner) else {
@@ -281,6 +299,7 @@ pub fn blow(sim: &mut Sim, blow: &Blow) {
         Answer::Deflected => {
             enemy.parried(&mut sim.events);
         }
+        Answer::Countered { quarter } => enemy.countered(quarter, &mut sim.events),
         Answer::Blocked => enemy.blocked(&mut sim.events),
         _ => {}
     }
@@ -316,9 +335,24 @@ fn meet(sim: &mut Sim, hit: &Incoming, from: Vec3) -> Answer {
                 pos: chest,
                 dir: -hit.dir,
                 perfect,
+                turned: false,
             });
             sim.combat.tempo.hit(if perfect { 0.12 } else { 0.05 });
             sim.camera.shake(if perfect { 0.3 } else { 0.22 });
+        }
+        Answer::Countered { .. } => {
+            // The director and the barks take it for the perfect parry it is.
+            sim.combat.acts |=
+                PlayerActs::PARRY_OK | PlayerActs::PARRY_PERFECT | PlayerActs::COUNTER;
+            sim.events.push(GameEvent::Parry {
+                // Where his weapon slides off her blade, over her shoulder.
+                pos: chest - hit.dir * 0.45 + Vec3::Y * 0.35,
+                dir: -hit.dir,
+                perfect: true,
+                turned: true,
+            });
+            sim.combat.tempo.hit(t::COUNTER_HITSTOP);
+            sim.camera.shake(0.24);
         }
         Answer::Hurt { amount } => {
             sim.combat.acts |= PlayerActs::HURT;
@@ -377,6 +411,7 @@ fn fly_at_silver(sim: &mut Sim, bullet: &Bullet, next: Vec3) -> bool {
         dir: flat(bullet.direction()).normalize_or(Vec3::Z),
         unblockable: false,
         knocks: false,
+        striker: None,
     };
     let from = sim
         .enemies
@@ -391,7 +426,8 @@ fn fly_at_silver(sim: &mut Sim, bullet: &Bullet, next: Vec3) -> bool {
             sim.player.shots.push(back);
             false
         }
-        Answer::Blocked | Answer::Hurt { .. } => false,
+        // Only a melee blow can be countered.
+        Answer::Countered { .. } | Answer::Blocked | Answer::Hurt { .. } => false,
     }
 }
 
@@ -399,7 +435,7 @@ fn fly_at_enemies(sim: &mut Sim, bullet: &Bullet, next: Vec3) -> bool {
     let hit = sim
         .enemies
         .iter()
-        .filter(|e| e.alive() && !bullet.spares(e.id, e.unaware()))
+        .filter(|e| e.alive() && !e.in_her_hands() && !bullet.spares(e.id, e.unaware()))
         .filter_map(|e| {
             let k = e
                 .hull()

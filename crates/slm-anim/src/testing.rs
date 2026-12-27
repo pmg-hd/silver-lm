@@ -3,9 +3,10 @@
 use std::sync::OnceLock;
 
 use glam::{Quat, Vec3};
+use slm_core::duet::{DuetId, DuetRole};
 use slm_core::material::{Material, Shading};
 use slm_core::mesh::{MeshPart, SkinnedVertex};
-use slm_core::view::{ActorKind, ActorView, BodyState, Fx, Loadout, Motion, Side};
+use slm_core::view::{ActorKind, ActorView, BodyState, Fx, LeapStyle, Loadout, Motion, Side};
 
 use crate::asset::{CharacterAsset, SkinnedPart};
 use crate::clips::ClipLibrary;
@@ -191,5 +192,31 @@ pub fn motions() -> Vec<Motion> {
         Juggled,
         Search,
         Talk,
+        Leap {
+            style: LeapStyle::Spin,
+        },
+        Leap {
+            style: LeapStyle::Flip,
+        },
+        Leap {
+            style: LeapStyle::Over,
+        },
+        Duet {
+            id: DuetId::CounterBack,
+            role: DuetRole::Lead,
+        },
+        Duet {
+            id: DuetId::CounterBack,
+            role: DuetRole::Partner,
+        },
+        Duet {
+            id: DuetId::ThrowWhirl,
+            role: DuetRole::Lead,
+        },
+        Duet {
+            id: DuetId::ThrowWhirl,
+            role: DuetRole::Partner,
+        },
+        Thrown,
     ]
 }

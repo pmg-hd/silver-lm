@@ -12,6 +12,7 @@ use slm_game::combat::shots::Bullet;
 use slm_game::combat::{PlayerActs, tuning as t};
 use slm_game::enemies::{Act, Encounter, Status};
 use slm_game::player::State;
+use slm_game::scenario::Drill;
 use slm_game::sim::Sim;
 use slm_level::terrain;
 
@@ -996,6 +997,7 @@ fn a_hit_in_the_water_does_not_stop_the_swim() {
         dir: Vec3::X,
         unblockable: false,
         knocks: true,
+        striker: None,
     };
     let answer = pad.sim.player.receive(&hit, 1.0, false);
     assert_eq!(answer, slm_game::player::Answer::Hurt { amount: 0.1 });
@@ -1083,12 +1085,16 @@ fn chaos(seed: u64, seconds: f32) -> (Vec3, u64) {
         (terrain::point(0.0, -150.0), Encounter::Camp),
         (Vec3::new(0.0, 4.0, -206.0), Encounter::Warden),
         (terrain::point(-3.0, -136.0), Encounter::Drones),
+        (slm_level::layout().arena_center, Encounter::Arena),
     ];
     let mut last = Vec3::ZERO;
     for (spot, encounter) in spots {
         let mut sim = sim_with(spot, 0.0, &Encounter::ALL);
         if encounter == Encounter::Drones {
             sim.enemies.spawn(encounter, &mut sim.physics);
+        }
+        if encounter == Encounter::Arena {
+            sim.enter_arena(Drill::Waves);
         }
         sim.enemies.wake(encounter, &mut sim.events);
         let mut pad = Pad::new(sim);

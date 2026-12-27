@@ -3,11 +3,15 @@
 use glam::{Quat, Vec3};
 use rapier3d::math::Pose;
 use rapier3d::prelude::{ColliderBuilder, ColliderHandle};
+use slm_core::duet::{DuetId, DuetRole, duet};
 use slm_core::events::{GameEvent, Impact, SurfaceKind, Thing};
-use slm_core::math::{Rng, approach, damp_vec3, flat, wrap_angle, yaw_forward, yaw_of};
-use slm_core::view::{ActorId, ActorKind, ActorView, BodyState, Fx, Loadout, Motion};
-use slm_level::{Patrol, metrics, terrain};
+use slm_core::math::{Rng, approach, damp_vec3, flat, smoothstep, wrap_angle, yaw_forward, yaw_of};
+use slm_core::view::{
+    ActorId, ActorKind, ActorView, BodyState, DuetView, Fx, Loadout, Motion, Quarter,
+};
+use slm_level::{Patrol, kill_height, metrics, terrain};
 
+use super::brawler::Brawler;
 use super::drone::Drone;
 use super::melee::Guardian;
 use super::trooper::Trooper;
@@ -17,14 +21,27 @@ use crate::combat::shots::Body;
 use crate::combat::tuning::{self as t, Swing};
 use crate::grapple::HookAction;
 use crate::motor::{self, Stance};
-use crate::physics::{ColliderInfo, ColliderKind, Physics, group};
+use crate::physics::{ColliderInfo, ColliderKind, Hit, Physics, group};
 
+/// Actor number of the player.
+const SILVER: ActorId = 0;
 /// Seconds a statue needs to come to life.
 pub const RISE_TIME: f32 = 1.7;
 /// Pause in which the Warden changes phase.
 const GATHER_TIME: f32 = 1.2;
-/// Flight of a light enemy on the beam.
-const HAUL_TIME: f32 = 0.28;
+/// Joining a duet he moves from where he is to where it wants him in this time.
+const JOIN_TIME: f32 = 0.12;
+/// Farther away than this he is not dragged into it, he is simply there.
+const JOIN_REACH: f32 = 3.0;
+/// Fraction of [`Motion::Knockdown`] at which he lies flat.
+const FLAT: f32 = 0.40;
+/// Moment of the tumble at which a body is still upright: there it begins for whoever is knocked
+/// off his feet.
+const UPRIGHT: f32 = 0.18;
+/// Seconds nobody flies longer than.
+const FLIGHT_LIMIT: f32 = 3.0;
+/// A newcomer takes this long to become solid to the eye.
+const ARRIVAL: f32 = 0.7;
 
 /// What an enemy is doing. Brains only run in [`Act::Free`], [`Act::Swing`] and [`Act::Aim`].
 #[derive(Clone, Copy, Debug)]
@@ -50,7 +67,9 @@ pub enum Act {
     /// Thrown in the air.
     Juggled,
     /// Knocked down, then getting up.
-    Floored,
+    Floored {
+        seconds: f32,
+    },
     /// Flying to Silver on the energy beam.
     Hauled {
         from: Vec3,
@@ -58,6 +77,23 @@ pub enum Act {
     },
     /// Held by a takedown until the blade goes in.
     Seized,
+    /// Half of a duet with Silver. She asks for it anew in every step: this copy of her clock and
+    /// frame is all he knows, and without it he drops to the floor.
+    Held {
+        duet: DuetId,
+        anchor: Vec3,
+        yaw: f32,
+        clock: f32,
+    },
+    /// Flying out of her hands, or knocked over by somebody who does.
+    Thrown {
+        /// Tells one throw from the next.
+        serial: u32,
+        /// 0 for whoever she threw, 1 for whoever he hit, and so on.
+        depth: u8,
+        /// Has already met a wall.
+        bounced: bool,
+    },
     /// The Warden between two phases. Nothing hurts it.
     Gather,
     Dead,
@@ -73,6 +109,10 @@ pub enum Source {
     Bullet,
     /// Its own bullet, sent back.
     Reflected,
+    /// Her answer to its own blow.
+    Counter,
+    /// Hit by a body, or by what a thrown body flew into.
+    Body,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -113,6 +153,17 @@ pub enum Effect {
     Killed,
 }
 
+/// What a thrown body met in this step. `combat::bodies` decides what comes of it.
+#[derive(Clone, Copy, Debug)]
+pub struct Touch {
+    /// The hardest thing in the way, if it was not the floor.
+    pub wall: Option<Hit>,
+    /// What he came down on.
+    pub floor: Option<ColliderHandle>,
+    /// How he flew before he met it.
+    pub velocity: Vec3,
+}
+
 /// Where it stands and walks when nothing happens.
 #[derive(Clone, Debug)]
 pub struct Home {
@@ -147,6 +198,7 @@ pub(super) enum Brain {
     Warden(Warden),
     Trooper(Trooper),
     Drone(Drone),
+    Brawler(Brawler),
 }
 
 pub struct Enemy {
@@ -172,6 +224,8 @@ pub struct Enemy {
     pub phase: u8,
     /// The Warden still carries its shield.
     pub shield: bool,
+    /// Lost its rifle.
+    pub disarmed: bool,
     /// Pulls of the beam its shield still withstands.
     grip: u8,
     /// Where the weapon points while aiming.
@@ -194,17 +248,32 @@ pub struct Enemy {
     grounded: bool,
     /// Seconds since the last wound.
     unhurt: f32,
+    /// Where the last blow pushed, as long as it was strong.
+    blow: Vec3,
     flash: f32,
     recoil: f32,
     turn_rate: f32,
     juggled_for: f32,
     /// Direction that got around the last obstacle.
     detour: f32,
+    /// Counts down while a newcomer fades in.
+    arriving: f32,
+    /// Way left to his place in a duet when he joined it, in metres and radians, and the clock
+    /// at which he did.
+    joined: (Vec3, f32, f32),
+    touch: Option<Touch>,
+    /// The last throw that hit him, or that he was.
+    struck_by: Option<u32>,
+    /// Died in the air or on the floor: he does not fall over a second time.
+    lying: bool,
+    /// Seconds of the tumble of [`Motion::Thrown`]. Dying in flight does not start it anew.
+    tumble: f32,
     brain: Brain,
     collider: ColliderHandle,
 }
 
 impl Enemy {
+    /// With the brain that goes with its kind.
     pub(super) fn new(
         id: ActorId,
         kind: ActorKind,
@@ -218,6 +287,17 @@ impl Enemy {
             ActorKind::Drone => Brain::Drone(Drone::default()),
             _ => Brain::Trooper(Trooper::default()),
         };
+        Self::with_brain(id, kind, brain, encounter, home, physics)
+    }
+
+    pub(super) fn with_brain(
+        id: ActorId,
+        kind: ActorKind,
+        brain: Brain,
+        encounter: Encounter,
+        home: Home,
+        physics: &mut Physics,
+    ) -> Self {
         let stance = stance_of(kind);
         let shape = ColliderBuilder::new(slm_shape(stance))
             .position(Pose::from_translation(home.route[0] + stance.center()));
@@ -242,6 +322,7 @@ impl Enemy {
             alert: false,
             phase: u8::from(kind == ActorKind::Warden),
             shield: kind == ActorKind::Warden,
+            disarmed: false,
             grip: t::WARDEN_GRIP,
             aim: None,
             low: false,
@@ -254,11 +335,18 @@ impl Enemy {
             rng: Rng::new(0x5117E2 + id as u64),
             grounded: true,
             unhurt: f32::MAX,
+            blow: Vec3::ZERO,
             flash: 0.0,
             recoil: 10.0,
             turn_rate: 0.0,
             juggled_for: 0.0,
             detour: 0.0,
+            arriving: 0.0,
+            joined: (Vec3::ZERO, 0.0, 0.0),
+            touch: None,
+            struck_by: None,
+            lying: false,
+            tumble: 0.0,
             brain,
             collider,
         };
@@ -279,6 +367,9 @@ impl Enemy {
         self.aim = None;
         self.low = false;
         self.searching = false;
+        self.disarmed = false;
+        self.touch = None;
+        self.lying = false;
         self.flash = 0.0;
         self.grounded = true;
         self.health = self.max_health();
@@ -286,6 +377,7 @@ impl Enemy {
         self.brain = match self.brain {
             Brain::Guardian(_) => Brain::Guardian(Guardian::default()),
             Brain::Trooper(_) => Brain::Trooper(Trooper::default()),
+            Brain::Brawler(_) => Brain::Brawler(Brawler::default()),
             Brain::Drone(_) => {
                 // They do not fly in a second time.
                 if was_awake {
@@ -304,13 +396,20 @@ impl Enemy {
         };
         // Whoever was already fighting keeps fighting: she knows them, and nobody waits twice.
         let statue = matches!(self.kind, ActorKind::Guardian | ActorKind::Warden);
-        self.alert = (statue && was_awake) || self.kind == ActorKind::Drone;
+        self.alert = (statue && was_awake)
+            || self.kind == ActorKind::Drone
+            || matches!(self.brain, Brain::Brawler(_));
         self.enter(if statue && !was_awake {
             Act::Dormant
         } else {
             Act::Free
         });
         self.sync(physics);
+    }
+
+    /// Comes out of nowhere, softly.
+    pub(super) fn arrive(&mut self) {
+        self.arriving = ARRIVAL;
     }
 
     /// Gives it a new place to guard.
@@ -386,6 +485,40 @@ impl Enemy {
         matches!(self.act, Act::Juggled)
     }
 
+    /// Can be seized and thrown.
+    pub fn is_light(&self) -> bool {
+        self.kind == ActorKind::Trooper
+    }
+
+    /// Fights hand to hand in a group.
+    pub fn is_brawler(&self) -> bool {
+        matches!(self.brain, Brain::Brawler(_))
+    }
+
+    /// Seconds since something last hurt it.
+    pub(super) fn unhurt(&self) -> f32 {
+        self.unhurt
+    }
+
+    /// Knocked down or getting up.
+    pub fn is_floored(&self) -> bool {
+        matches!(self.act, Act::Floored { .. })
+    }
+
+    /// Held by Silver or flying out of her hands: solid for nobody and a target of nothing else.
+    pub fn in_her_hands(&self) -> bool {
+        matches!(self.act, Act::Held { .. } | Act::Thrown { .. })
+    }
+
+    /// Seconds until its melee blow lands, and whether that blow cannot be parried.
+    pub fn blow_in(&self) -> Option<(f32, bool)> {
+        match &self.act {
+            Act::Swing(swing) => Some((swing.contact - self.time, swing.unblockable)),
+            _ => None,
+        }
+        .filter(|(seconds, _)| *seconds > 0.0)
+    }
+
     /// Seconds until its current attack connects.
     pub fn contact_in(&self) -> Option<f32> {
         match (&self.act, &self.brain) {
@@ -397,6 +530,9 @@ impl Enemy {
     }
 
     pub fn max_health(&self) -> f32 {
+        if let Brain::Brawler(_) = self.brain {
+            return t::BRAWLER_HEALTH;
+        }
         match self.kind {
             ActorKind::Guardian => t::GUARDIAN_HEALTH,
             ActorKind::Warden => t::WARDEN_HEALTH,
@@ -471,7 +607,7 @@ impl Enemy {
     pub fn hook(&self) -> Option<(HookAction, Vec3)> {
         let action = match (self.kind, &self.act) {
             (_, Act::Dormant | Act::Rising | Act::Dead | Act::Seized | Act::Gather) => return None,
-            (_, Act::Hauled { .. }) => return None,
+            (_, Act::Hauled { .. } | Act::Held { .. } | Act::Thrown { .. }) => return None,
             // Pulled off balance it holds on with both hands: one pull at a time.
             (ActorKind::Warden, Act::Reel { .. }) if self.shield => return None,
             (ActorKind::Warden, _) if self.shield => {
@@ -497,7 +633,9 @@ impl Enemy {
         let dt = scene.dt;
         self.time += dt;
         self.unhurt += dt;
+        self.tumble += dt;
         self.recoil += dt;
+        self.arriving = (self.arriving - dt).max(0.0);
         self.flash = approach(self.flash, 0.0, dt / 0.16);
         if self.unhurt > t::STAGGER_REST && !self.is_open() {
             self.stagger = approach(self.stagger, 0.0, t::STAGGER_RECOVERY * dt);
@@ -522,17 +660,24 @@ impl Enemy {
                 }
             }
             Act::Juggled => self.fall(scene),
-            Act::Floored => {
+            Act::Floored { seconds } => {
                 self.settle(scene);
-                if self.time >= t::FLOORED_TIME {
+                if self.time >= seconds {
+                    // A rifleman picks his rifle up again; a brawler goes on with his fists.
+                    self.disarmed &= self.is_brawler();
                     self.enter(Act::Free);
                 }
             }
             Act::Hauled { from, to } => {
-                let k = (self.time / HAUL_TIME).min(1.0);
-                let arc = Vec3::Y * 1.1 * (4.0 * k * (1.0 - k));
-                self.vel = (to - from) / HAUL_TIME;
-                self.pos = from.lerp(to, k) + arc;
+                // Torn off his feet, not teleported into full speed; he never quite stops either.
+                let k = (self.time / t::HAUL_TIME).min(1.0);
+                let (s, pace) = (
+                    k * (0.35 + 1.95 * k - 1.3 * k * k),
+                    0.35 + 3.9 * k * (1.0 - k),
+                );
+                let arc = Vec3::Y * 0.9 * (4.0 * k * (1.0 - k)).powi(2);
+                self.vel = (to - from) * pace / t::HAUL_TIME;
+                self.pos = from.lerp(to, s) + arc;
                 if k >= 1.0 {
                     self.vel = Vec3::ZERO;
                     self.pos =
@@ -552,6 +697,10 @@ impl Enemy {
             // The takedown decides; this is only a way out if she was interrupted.
             Act::Seized if self.time > t::TAKEDOWN_TIME * 1.5 => self.enter(Act::Free),
             Act::Seized => self.settle(scene),
+            // Her steps move him, see `hold`. Whoever she forgot falls out of the duet.
+            Act::Held { .. } if self.time > crate::STEP * 1.5 => self.release(),
+            Act::Held { .. } => {}
+            Act::Thrown { .. } => self.tumble(scene),
             Act::Dead => self.drop_dead(scene),
         }
         self.turn_rate = wrap_angle(self.yaw - yaw) / dt;
@@ -564,6 +713,7 @@ impl Enemy {
             Brain::Warden(b) => b.step(self, scene),
             Brain::Trooper(b) => b.step(self, scene),
             Brain::Drone(b) => b.step(self, scene),
+            Brain::Brawler(b) => b.step(self, scene),
         }
         self.brain = brain;
     }
@@ -598,6 +748,13 @@ impl Enemy {
         let dir = to.normalize_or_zero();
         let speed = speed.min(distance * 3.0);
         let dir = self.around(scene, dir, distance);
+        self.steer(scene, dir * speed);
+    }
+
+    /// Moves with this velocity, or around whatever is in the way.
+    pub(super) fn stroll(&mut self, scene: &Scene, wish: Vec3) {
+        let speed = wish.length();
+        let dir = self.around(scene, wish.normalize_or_zero(), speed * 0.4);
         self.steer(scene, dir * speed);
     }
 
@@ -686,12 +843,17 @@ impl Enemy {
     }
 
     pub(super) fn face(&mut self, dir: Vec3, rate: f32, dt: f32) {
+        self.turn(dir, rate, 5.5, dt);
+    }
+
+    /// Turns towards `dir`, the faster the more is missing, up to `limit` radians per second.
+    pub(super) fn turn(&mut self, dir: Vec3, rate: f32, limit: f32, dt: f32) {
         if dir.length_squared() < 1e-4 {
             return;
         }
         let delta = wrap_angle(yaw_of(dir) - self.yaw);
         let step = delta * (1.0 - (-rate * dt).exp());
-        self.yaw = wrap_angle(self.yaw + step.clamp(-5.5 * dt, 5.5 * dt));
+        self.yaw = wrap_angle(self.yaw + step.clamp(-limit * dt, limit * dt));
     }
 
     fn fall(&mut self, scene: &mut Scene) {
@@ -704,55 +866,133 @@ impl Enemy {
         let brake = damp_vec3(flat(self.vel), Vec3::ZERO, 1.2, dt);
         self.vel = brake + Vec3::Y * self.vel.y;
         let speed = -self.vel.y;
-        if self.fly(scene) {
+        if self.pos.y < kill_height(self.pos.z) {
+            return self.perish(scene.events);
+        }
+        if self.fly(scene.physics, dt).is_some() {
             self.vel = Vec3::ZERO;
-            self.crash(scene, speed, t::JUGGLED_NOISE);
+            self.crash(scene.physics, scene.events, speed, t::JUGGLED_NOISE);
             if self.kind == ActorKind::Drone {
                 self.stagger = 1.0;
                 self.enter(Act::Open);
             } else {
-                self.enter(Act::Floored);
+                self.enter(Act::Floored {
+                    seconds: t::FLOORED_TIME,
+                });
             }
         }
     }
 
-    /// Free flight; true once it touches the ground.
-    fn fly(&mut self, scene: &Scene) -> bool {
+    /// Out of her hands. What he meets is the business of `combat::bodies`.
+    fn tumble(&mut self, scene: &mut Scene) {
+        let dt = scene.dt;
+        self.vel.y -= t::THROWN_GRAVITY * dt;
+        // He goes backwards, as he left her hands: arms and legs trail behind.
+        let back = -flat(self.vel);
+        if back.length() > 2.0 {
+            let delta = wrap_angle(yaw_of(back) - self.yaw);
+            self.yaw = wrap_angle(self.yaw + delta * (1.0 - (-9.0 * dt).exp()));
+        }
+        let velocity = self.vel;
+        let before = self.pos;
+        let floor = self.fly(scene.physics, dt);
+        let wall = self.wall_met(scene.physics, before, velocity, dt);
+        if floor.is_some() || wall.is_some() {
+            self.touch = Some(Touch {
+                wall,
+                floor,
+                velocity,
+            });
+        }
+        let lost = self.pos.y < kill_height(self.pos.z) || self.time > FLIGHT_LIMIT;
+        if lost || drowned(self.pos) {
+            self.perish(scene.events);
+        }
+    }
+
+    /// Whatever stood in the way of the last move, unless it was the floor.
+    fn wall_met(&self, physics: &Physics, from: Vec3, velocity: Vec3, dt: f32) -> Option<Hit> {
+        let dir = velocity.try_normalize()?;
         let stance = self.stance();
-        let delta = self.vel * scene.dt;
-        let out = motor::slide(
-            scene.physics,
-            stance,
-            self.pos,
-            delta,
-            false,
-            group::WALKABLE,
-        );
+        let ahead = velocity.length() * dt + 0.01;
+        let shape = stance.capsule();
+        let center = from + stance.center();
+        physics
+            .sweep(&shape, center, dir, ahead, motor::SKIN, group::WALKABLE)
+            .filter(|hit| hit.normal.y.abs() < 0.6)
+    }
+
+    /// Serial of the last throw he took part in: no throw hits anybody twice.
+    pub fn struck_by(&self) -> Option<u32> {
+        self.struck_by
+    }
+
+    pub fn meet_throw(&mut self, serial: u32) {
+        self.struck_by = Some(serial);
+    }
+
+    /// What the flight met in the step that just ended.
+    pub fn take_touch(&mut self) -> Option<Touch> {
+        self.touch.take()
+    }
+
+    /// Fell where nobody can help him.
+    fn perish(&mut self, events: &mut Vec<GameEvent>) {
+        let wound = Wound {
+            source: Source::Body,
+            damage: self.health,
+            stagger: 0.0,
+            dir: flat(self.vel).normalize_or(self.facing()),
+            push: 0.0,
+            lift: Lift::None,
+            point: self.center(),
+        };
+        self.die(&wound, events);
+    }
+
+    /// End of a flight: he slides on for a moment and stays down.
+    pub fn sprawl(&mut self, physics: &Physics, events: &mut Vec<GameEvent>, speed: f32) {
+        self.crash(physics, events, speed, t::JUGGLED_NOISE);
+        self.vel = flat(self.vel).clamp_length_max(t::THROWN_SKID);
+        self.grounded = true;
+        // Whoever died of it lies where he fell.
+        if self.alive() {
+            self.enter(Act::Floored {
+                seconds: t::ENEMY_FLOORED,
+            });
+        }
+    }
+
+    /// Free flight. What it stands on once it touches the ground.
+    fn fly(&mut self, physics: &Physics, dt: f32) -> Option<ColliderHandle> {
+        let stance = self.stance();
+        let delta = self.vel * dt;
+        let out = motor::slide(physics, stance, self.pos, delta, false, group::WALKABLE);
         self.pos = out.feet;
         self.vel = out.clip(self.vel);
         if self.vel.y > 0.5 {
-            return false;
+            return None;
         }
         let floor = if self.kind == ActorKind::Drone {
-            ground_under(scene.physics, self.pos)
-                .map(|y| y + 0.25)
-                .filter(|y| self.pos.y - y < stance.radius)
+            physics
+                .ray(self.pos + Vec3::Y * 0.3, Vec3::NEG_Y, 14.0, group::WALKABLE)
+                .map(|hit| (hit.point.y + 0.25, hit.collider))
+                .filter(|(y, _)| self.pos.y - y < stance.radius)
         } else {
-            motor::probe(scene.physics, stance, self.pos, 0.05, group::WALKABLE).map(|g| g.height)
+            motor::probe(physics, stance, self.pos, 0.05, group::WALKABLE)
+                .map(|ground| (ground.height, ground.collider))
         };
-        if let Some(floor) = floor {
-            self.pos.y = floor;
-            self.grounded = true;
-        }
-        floor.is_some()
+        let (height, collider) = floor?;
+        self.pos.y = height;
+        self.grounded = true;
+        Some(collider)
     }
 
     /// Comes down at `speed` where it is.
-    fn crash(&self, scene: &mut Scene, speed: f32, noise: f32) {
+    fn crash(&self, physics: &Physics, events: &mut Vec<GameEvent>, speed: f32, noise: f32) {
         let Some(thing) = Thing::body(self.kind) else {
             return;
         };
-        let physics = scene.physics;
         let from = self.pos + Vec3::Y * 0.3;
         let floor = physics.ray(from, Vec3::NEG_Y, 1.5, group::WALKABLE);
         let hit = Impact {
@@ -761,11 +1001,14 @@ impl Enemy {
             surface: floor.map_or(SurfaceKind::Dirt, |f| physics.surface(f.collider, f.point)),
             speed: speed.max(0.0),
         };
-        scene.events.push(GameEvent::Impact { hit, noise });
+        events.push(GameEvent::Impact { hit, noise });
     }
 
     fn drop_dead(&mut self, scene: &mut Scene) {
         if self.grounded {
+            if self.lying && self.vel.length_squared() > 0.01 {
+                self.settle(scene);
+            }
             return;
         }
         self.vel.y -= metrics::GRAVITY * scene.dt;
@@ -773,11 +1016,15 @@ impl Enemy {
             self.yaw += 9.0 * scene.dt;
         }
         let (wreck, speed) = (self.pos, -self.vel.y);
-        if self.fly(scene) {
+        if self.fly(scene.physics, scene.dt).is_some() {
+            if self.lying {
+                self.sprawl(scene.physics, scene.events, speed);
+                return;
+            }
             self.vel = Vec3::ZERO;
             // Bodies with limbs are heard as they are seen falling: see `slm_anim::Thud`.
             if self.kind == ActorKind::Drone {
-                self.crash(scene, speed, 0.0);
+                self.crash(scene.physics, scene.events, speed, 0.0);
                 scene.events.push(GameEvent::Collapse {
                     pos: wreck,
                     size: 0.5,
@@ -789,7 +1036,12 @@ impl Enemy {
     pub(super) fn sync(&mut self, physics: &mut Physics) {
         let solid = !matches!(
             self.act,
-            Act::Juggled | Act::Dead | Act::Hauled { .. } | Act::Seized
+            Act::Juggled
+                | Act::Dead
+                | Act::Hauled { .. }
+                | Act::Seized
+                | Act::Held { .. }
+                | Act::Thrown { .. }
         );
         physics.set_enabled(self.collider, solid);
         if solid {
@@ -831,7 +1083,22 @@ impl Enemy {
         if matches!(self.act, Act::Seized) && wound.source != Source::Takedown {
             return Effect::None;
         }
+        // In her hands only her answer reaches him, in the air only what he flies into.
+        let reached = match self.act {
+            Act::Held { .. } => wound.source == Source::Counter,
+            Act::Thrown { .. } => wound.source == Source::Body,
+            _ => true,
+        };
+        if !reached {
+            return Effect::None;
+        }
         self.unhurt = 0.0;
+        let weight = if wound.source == Source::Bullet {
+            0.3
+        } else {
+            1.0
+        };
+        self.blow = flat(wound.dir).normalize_or_zero() * weight;
         if wound.source != Source::Takedown {
             self.alarm(events);
         }
@@ -842,7 +1109,13 @@ impl Enemy {
         }
         let (toughness, poise) = self.resistance(wound);
         let open = self.is_open() || self.is_juggled();
-        let bonus = if open { t::OPEN_BONUS } else { 1.0 };
+        let floored = self.is_floored();
+        let bonus = match open {
+            true => t::OPEN_BONUS,
+            // The floor takes part of the blow.
+            false if floored => t::FLOORED_HURT,
+            false => 1.0,
+        };
         let damage = wound.damage
             * if wound.source == Source::Takedown {
                 match self.kind {
@@ -893,12 +1166,42 @@ impl Enemy {
             }
             _ => {}
         }
-        if self.is_juggled() {
+        // Her answer throws him down.
+        if wound.source == Source::Counter && self.is_light() {
+            self.vel = wound.dir * wound.push;
+            self.enter(Act::Floored {
+                seconds: t::FLOORED_TIME,
+            });
+            return Effect::Hurt;
+        }
+        // Whoever flies, lies or is in her hands stays there.
+        if self.is_juggled() || self.in_her_hands() {
+            return Effect::Hurt;
+        }
+        if floored {
+            self.stagger = self.stagger.min(0.9);
+            self.vel += wound.dir * wound.push * 0.2;
+            return Effect::Hurt;
+        }
+        // Torn out of the pull of the beam he has no floor under his feet.
+        if let Act::Hauled { .. } = self.act
+            && self.is_light()
+        {
+            let on = flat(self.vel).clamp_length_max(2.0) + wound.dir * wound.push * 0.5;
+            self.throw(on + Vec3::Y * t::JUGGLE_CUT_LIFT * 1.6);
             return Effect::Hurt;
         }
         if self.stagger >= 1.0 && !was_open {
             self.break_guard(events);
             return Effect::Broken;
+        }
+        // Far enough into his blow a plain cut hurts him but does not stop him: whoever keeps
+        // cutting without looking pays for it. Her answer, the beam and other bodies still do.
+        if self.is_brawler()
+            && matches!(wound.source, Source::Blade)
+            && self.blow_in().is_some_and(|(left, _)| left <= t::COMMITTED)
+        {
+            return Effect::Hurt;
         }
         let push = wound.push * if heavy { 0.3 } else { 1.0 };
         self.vel += wound.dir * push;
@@ -933,7 +1236,10 @@ impl Enemy {
         self.is_open()
             || self.is_juggled()
             || self.recovering()
-            || matches!(self.act, Act::Reel { .. } | Act::Seized)
+            || matches!(
+                self.act,
+                Act::Reel { .. } | Act::Seized | Act::Held { .. } | Act::Thrown { .. }
+            )
     }
 
     /// After its own attack, before the guard is up again.
@@ -967,6 +1273,7 @@ impl Enemy {
             return;
         }
         self.unhurt = 0.0;
+        self.blow = -self.facing();
         self.stagger = (self.stagger + self.parry_share() * t::BLOCK_STAGGER).min(1.0);
         if self.stagger >= 1.0 {
             self.break_guard(events);
@@ -988,6 +1295,7 @@ impl Enemy {
             return false;
         }
         self.unhurt = 0.0;
+        self.blow = -self.facing();
         self.flash = 0.6;
         self.stagger = (self.stagger + self.parry_share()).min(1.0);
         if self.stagger >= 1.0 {
@@ -1000,6 +1308,92 @@ impl Enemy {
             self.enter(Act::Reel { seconds: 0.95 });
         }
         false
+    }
+
+    /// Silver turned under its blow. `quarter` is where it stood, as seen by her.
+    pub fn countered(&mut self, _quarter: Quarter, events: &mut Vec<GameEvent>) {
+        if !self.is_light() || !self.alive() {
+            self.parried(events);
+            return;
+        }
+        // Not a broken guard: his weight goes past her and he is hers until she has answered.
+        self.unhurt = 0.0;
+        self.flash = 0.35;
+        self.vel = self.facing() * 1.2;
+        self.enter(Act::Reel { seconds: 0.95 });
+    }
+
+    /// Somebody was thrown at it, and it is too heavy to fall.
+    pub fn rammed(&mut self, dir: Vec3, events: &mut Vec<GameEvent>) {
+        let asleep = matches!(self.act, Act::Dormant | Act::Rising | Act::Gather);
+        if !self.alive() || asleep || self.is_open() || self.is_juggled() {
+            return;
+        }
+        self.unhurt = 0.0;
+        self.flash = 0.6;
+        self.stagger = (self.stagger + t::RAMMED_STAGGER).min(1.0);
+        self.vel += dir * 1.5;
+        if self.stagger >= 1.0 {
+            self.break_guard(events);
+        } else {
+            self.enter(Act::Reel {
+                seconds: t::RAMMED_TIME,
+            });
+        }
+    }
+
+    /// Hit by somebody flying: he flies too, one link further down the row.
+    pub fn bowl_over(&mut self, velocity: Vec3, serial: u32, depth: u8) {
+        self.hurl(velocity, serial);
+        self.tumble = UPRIGHT;
+        self.act = Act::Thrown {
+            serial,
+            depth,
+            bounced: false,
+        };
+    }
+
+    /// Half of a duet in this step: he stands where it says. The clock is hers.
+    pub fn hold(&mut self, id: DuetId, anchor: Vec3, yaw: f32, clock: f32) {
+        self.aim = None;
+        self.low = false;
+        self.vel = Vec3::ZERO;
+        self.disarmed |= matches!(id, DuetId::ThrowWhirl | DuetId::ThrowWhirlMirrored);
+        let (feet, heading) = duet(id).place(DuetRole::Partner, clock, anchor, yaw);
+        if !matches!(self.act, Act::Held { duet, .. } if duet == id) {
+            let way = self.pos - feet;
+            self.joined = if way.length() < JOIN_REACH {
+                (way, wrap_angle(self.yaw - heading), clock)
+            } else {
+                (Vec3::ZERO, 0.0, clock)
+            };
+        }
+        let (way, turn, since) = self.joined;
+        let left = 1.0 - smoothstep(0.0, JOIN_TIME, clock - since);
+        self.pos = feet + way * left;
+        self.yaw = wrap_angle(heading + turn * left);
+        self.enter(Act::Held {
+            duet: id,
+            anchor,
+            yaw,
+            clock,
+        });
+    }
+
+    /// Silver lets go of him.
+    pub fn hurl(&mut self, velocity: Vec3, serial: u32) {
+        self.vel = velocity;
+        self.grounded = false;
+        self.aim = None;
+        self.low = false;
+        self.touch = None;
+        self.struck_by = Some(serial);
+        self.tumble = 0.0;
+        self.enter(Act::Thrown {
+            serial,
+            depth: 0,
+            bounced: false,
+        });
     }
 
     /// The beam pulls it to `to`.
@@ -1047,22 +1441,45 @@ impl Enemy {
         self.enter(Act::Seized);
     }
 
-    /// Let go by a takedown it survived.
+    /// Let go by a takedown it survived, or by a duet that broke off.
     pub fn release(&mut self) {
         self.stagger = 0.0;
-        self.enter(Act::Floored);
+        self.enter(Act::Floored {
+            seconds: t::FLOORED_TIME,
+        });
     }
 
     fn die(&mut self, wound: &Wound, events: &mut Vec<GameEvent>) {
-        let airborne = self.is_juggled() || self.kind == ActorKind::Drone;
+        let thrown = matches!(self.act, Act::Thrown { .. });
+        let hauled = matches!(self.act, Act::Hauled { .. });
+        // Whoever is nearly up again falls like everybody else.
+        let down = matches!(self.act, Act::Floored { seconds } if self.time < seconds * 0.6);
+        let dir = flat(wound.dir).normalize_or(-self.facing());
+        // The blow that ends a dance sweeps him off his feet, back first.
+        let swept = self.is_brawler()
+            && self.grounded
+            && !down
+            && wound.push >= t::SWEEPS
+            && dir.dot(self.facing()) < 0.2;
+        let airborne =
+            self.is_juggled() || thrown || hauled || swept || self.kind == ActorKind::Drone;
+        self.lying = thrown || down || swept;
         self.health = 0.0;
         self.stagger = 0.0;
         self.aim = None;
         self.low = false;
         self.call = None;
         self.grounded = !airborne;
-        self.vel = if airborne {
-            wound.dir * 3.0 + Vec3::Y * self.vel.y.max(1.5)
+        // What flies goes on flying.
+        self.vel = if thrown {
+            self.vel
+        } else if swept {
+            self.yaw = yaw_of(-dir);
+            self.tumble = UPRIGHT;
+            dir * wound.push + Vec3::Y * 2.6
+        } else if airborne {
+            let on = flat(self.vel).clamp_length_max(4.0);
+            on + wound.dir * 3.0 + Vec3::Y * self.vel.y.max(1.5)
         } else {
             Vec3::ZERO
         };
@@ -1114,8 +1531,21 @@ impl Enemy {
             Act::Reel { seconds } => (Motion::Hurt, (t / seconds).min(1.0)),
             Act::Open => (Motion::Stagger, (t / self.open_time()).min(1.0)),
             Act::Juggled | Act::Hauled { .. } => (Motion::Juggled, 0.0),
-            Act::Floored => (Motion::Knockdown, (t / t::FLOORED_TIME).min(1.0)),
+            Act::Floored { seconds } => (Motion::Knockdown, (t / seconds).min(1.0)),
+            Act::Held {
+                duet: id, clock, ..
+            } => (
+                Motion::Duet {
+                    id,
+                    role: DuetRole::Partner,
+                },
+                (clock / duet(id).length).min(1.0),
+            ),
+            Act::Thrown { .. } => (Motion::Thrown, 0.0),
             Act::Seized => (Motion::Stagger, (t / t::TAKEDOWN_TIME).min(1.0)),
+            Act::Dead if self.lying && !self.grounded => (Motion::Thrown, 0.0),
+            // Flat on the floor already, or about to be.
+            Act::Dead if self.lying => (Motion::Knockdown, FLAT),
             Act::Dead => (Motion::Death, 0.0),
         }
     }
@@ -1140,7 +1570,23 @@ impl Enemy {
         let dissolve = if dead {
             ((self.time - t::CORPSE_TIME) / t::DISSOLVE_TIME).clamp(0.0, 1.0)
         } else {
-            0.0
+            smoothstep(0.0, ARRIVAL, self.arriving)
+        };
+        let half = match self.act {
+            Act::Held {
+                duet,
+                anchor,
+                yaw,
+                clock,
+            } => Some(DuetView {
+                id: duet,
+                role: DuetRole::Partner,
+                partner: SILVER,
+                anchor,
+                yaw,
+                clock,
+            }),
+            _ => None,
         };
         let cutting = matches!(self.act, Act::Swing(s)
             if (s.contact - 0.16..s.contact + 0.12).contains(&self.time));
@@ -1165,19 +1611,27 @@ impl Enemy {
             rotation: Quat::from_rotation_y(self.yaw) * lean,
             body: BodyState {
                 motion,
-                time: self.time,
+                time: match half {
+                    Some(duet) => duet.clock,
+                    None if motion == Motion::Thrown => self.tumble,
+                    None => self.time,
+                },
                 progress,
                 velocity: self.vel,
                 grounded: self.grounded,
                 aim: self.aim,
                 recoil: [10.0, self.recoil],
+                blow: self.blow,
+                since_blow: self.unhurt,
                 look_at: (self.alive() && self.clue_age < 6.0).then_some(self.clue),
                 turn_rate: self.turn_rate,
+                duet: half,
                 ..BodyState::default()
             },
             loadout: Loadout {
                 blade_trail: if cutting { 1.0 } else { 0.0 },
                 shield: self.shield,
+                disarmed: self.disarmed,
                 ..Loadout::default()
             },
             fx: Fx {
@@ -1218,6 +1672,11 @@ fn stance_of(kind: ActorKind) -> Stance {
 fn slm_shape(stance: Stance) -> rapier3d::prelude::SharedShape {
     let capsule = stance.capsule();
     rapier3d::prelude::SharedShape::new(capsule)
+}
+
+/// Under the surface of the lake.
+fn drowned(feet: Vec3) -> bool {
+    terrain::lake(feet.x, feet.z) > 0.0 && feet.y < terrain::LAKE_LEVEL - 1.0
 }
 
 pub(super) fn ground_under(physics: &Physics, from: Vec3) -> Option<f32> {

@@ -515,6 +515,96 @@ pub fn dodge_perfect(v: &mut Vary) -> Fx {
         .glue(1.2)
 }
 
+// --- Among several enemies ---
+
+/// Air around a body that turns in flight: one long breath that opens and closes, with skirts and
+/// hair fluttering through it. No thump, she has no weight here.
+pub fn leap_wind(v: &mut Vary) -> Fx {
+    let top = v.near(1_050.0, 0.12);
+    let mut fx = Fx::new(0.75)
+        .layer(1.0, whoosh(300.0, top, 0.6, 0.20, 0.34))
+        .at(
+            0.06,
+            0.34,
+            noise(WHITE)
+                .bp(arch(1_400.0, v.near(3_800.0, 0.12), 0.16, 0.26), 1.2)
+                .env(0.14, 0.26, 0.0, 0.0),
+        );
+    let mut beat = v.range(0.07, 0.10);
+    for gain in [0.40, 0.30, 0.20, 0.12] {
+        fx = fx.at(
+            beat,
+            gain,
+            noise(PINK)
+                .bp(v.near(1_500.0, 0.25), 0.8)
+                .env(0.018, 0.05, 0.0, 0.0),
+        );
+        beat += v.range(0.065, 0.095);
+    }
+    fx
+}
+
+/// Somebody draws breath and raises his arm behind her.
+pub fn behind(v: &mut Vary) -> Fx {
+    let chest = [
+        (v.near(210.0, 0.06), 0.05, 1.0),
+        (v.near(430.0, 0.06), 0.035, 0.6),
+        (v.near(980.0, 0.08), 0.02, 0.25),
+    ];
+    Fx::new(0.60)
+        .layer(
+            1.0,
+            noise(PINK)
+                .ring(&chest)
+                .swell(0.22)
+                .env(0.20, 0.18, 0.0, 0.0),
+        )
+        .layer(
+            0.55,
+            rumble(slide(70.0, 130.0, 0.30)).env(0.22, 0.20, 0.0, 0.0),
+        )
+        .at(
+            0.10,
+            0.22,
+            noise(PINK)
+                .bp(v.near(700.0, 0.15), 0.8)
+                .env(0.12, 0.12, 0.0, 0.0),
+        )
+}
+
+/// A gauntlet closing on a sleeve and the straps under it.
+pub fn grip(v: &mut Vary) -> Fx {
+    let size = v.range(0.9, 1.1);
+    Fx::new(0.34)
+        .layer(0.75, thump(v.near(150.0, 0.08), 80.0, 0.07))
+        .layer(0.60, noise(PINK).bp(v.near(900.0, 0.15), 0.7).decay(0.045))
+        .at(0.012, 0.18, struck(0.3, &v.body(BLADE, 0.55 * size)))
+        .at(
+            0.05,
+            0.40,
+            noise(PINK)
+                .bp(v.near(1_700.0, 0.2), 0.9)
+                .env(0.03, 0.10, 0.0, 0.0),
+        )
+}
+
+/// A whole man leaving her hands: slower and lower air than any blade.
+pub fn hurl(v: &mut Vary) -> Fx {
+    Fx::new(0.70)
+        .layer(1.0, whoosh(170.0, v.near(640.0, 0.10), 0.7, 0.10, 0.36))
+        .layer(
+            0.45,
+            rumble(arch(80.0, 240.0, 0.10, 0.30)).env(0.09, 0.32, 0.0, 0.0),
+        )
+        .at(
+            0.05,
+            0.35,
+            noise(PINK)
+                .bp(v.near(1_900.0, 0.15), 0.8)
+                .env(0.04, 0.16, 0.0, 0.0),
+        )
+}
+
 // --- Silver in trouble, and out of it ---
 
 pub fn hurt(v: &mut Vary) -> Fx {

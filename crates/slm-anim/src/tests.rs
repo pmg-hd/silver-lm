@@ -4,7 +4,7 @@ use std::sync::OnceLock;
 
 use glam::{Quat, Vec3};
 use slm_core::settings::PhysicsRate;
-use slm_core::view::{ActorKind, ActorView, Motion, Side};
+use slm_core::view::{ActorKind, ActorView, LeapStyle, Motion, Side};
 
 use crate::animator::{AnimEnv, Animator};
 use crate::asset::CharacterAsset;
@@ -56,6 +56,7 @@ impl Stage {
             underwater: actor.body.motion == Motion::Dive,
             physics: self.rate,
             ground: &|_| Some((0.0, Vec3::Y)),
+            partner: None,
         };
         self.animator.update(self.asset, library(), actor, &env, dt);
         self.time += dt;
@@ -123,7 +124,9 @@ fn acting(kind: ActorKind, motion: Motion, t: f32) -> ActorView {
             a.body.reach = Some(Vec3::new(0.5, 6.0, -4.0))
         }
         Motion::EnemyAim => a.body.aim = Some(Vec3::new(0.2, 0.1, -1.0).normalize()),
-        Motion::Air | Motion::Juggled => a.body.grounded = false,
+        Motion::Air | Motion::Juggled | Motion::Thrown | Motion::Leap { .. } => {
+            a.body.grounded = false
+        }
         _ => {}
     }
     a
@@ -680,6 +683,7 @@ fn a_dying_body_is_heard_when_it_hits_the_floor() {
             underwater: false,
             physics: PhysicsRate::default(),
             ground: &|_| Some((0.0, Vec3::Y)),
+            partner: None,
         };
         let dt = 1.0 / 60.0;
         let mut thuds = Vec::new();
@@ -696,4 +700,99 @@ fn a_dying_body_is_heard_when_it_hits_the_floor() {
         let (first, last) = (thuds[0].0 as f32 * dt, thuds[1].0 as f32 * dt);
         assert!(first > 0.5 && last < 1.6, "{kind:?}: {thuds:?}");
     }
+}
+
+/// The simulation turns her at once to whoever she strikes; the picture has to take a moment.
+#[test]
+fn a_sudden_turn_is_seen_as_a_turn() {
+    let dt = 1.0 / 60.0;
+    let mut stage = Stage::new();
+    let mut her = actor(ActorKind::Silver);
+    for _ in 0..30 {
+        stage.step(&her, dt);
+    }
+    let nose = |stage: &Stage| {
+        let across = stage.joint("upperarm_r") - stage.joint("upperarm_l");
+        Vec3::Y.cross(across).normalize()
+    };
+    let before = nose(&stage);
+    her.rotation = Quat::from_rotation_y(2.8);
+    stage.step(&her, dt);
+    let first = nose(&stage).angle_between(before);
+    assert!((0.05..1.2).contains(&first), "{first} rad in one frame");
+    for _ in 0..12 {
+        stage.step(&her, dt);
+    }
+    let left = nose(&stage).angle_between(her.rotation * before);
+    assert!(left < 0.15, "{left} rad late after 0.2 s");
+}
+
+/// Hair that kept up with a leap would hang down in the middle of a somersault.
+#[test]
+fn hair_trails_behind_a_leap() {
+    let behind = |grounded: bool| {
+        let dt = 1.0 / 60.0;
+        let mut stage = Stage::new();
+        let mut her = actor(ActorKind::Silver);
+        for _ in 0..60 {
+            stage.step(&her, dt);
+        }
+        her.body.motion = Motion::Leap {
+            style: LeapStyle::Flip,
+        };
+        her.body.grounded = grounded;
+        her.body.velocity = Vec3::NEG_Z * 9.0;
+        for i in 1..=6 {
+            her.body.time = i as f32 * dt;
+            her.body.progress = her.body.time / 0.8;
+            her.position += her.body.velocity * dt;
+            stage.step(&her, dt);
+        }
+        stage.joint("spring_hair_tail_l_0_8").z - stage.joint("Head").z
+    };
+    let (flying, running) = (behind(false), behind(true));
+    assert!(
+        flying > running + 0.05,
+        "{flying} m behind, {running} m on the floor"
+    );
+}
+
+/// Over a landing place well below her there is still a floor for the hair to fall on.
+#[test]
+fn hair_of_somebody_falling_stays_over_the_floor() {
+    let dt = 1.0 / 60.0;
+    let mut stage = Stage::new();
+    let mut her = actor(ActorKind::Silver);
+    her.body.motion = Motion::Air;
+    her.body.grounded = false;
+    her.position.y = 1.4;
+    // Upside down, so that the long tails reach below her feet.
+    her.rotation = Quat::from_rotation_x(3.1);
+    her.position.y += 0.6;
+    for _ in 0..90 {
+        stage.step(&her, dt);
+    }
+    for name in ["spring_hair_tail_l_0_8", "spring_hair_tail_r_1_8"] {
+        let tip = stage.joint(name);
+        assert!(tip.y > -0.03, "{name} at {tip}");
+    }
+}
+
+/// Whoever is thrown must not go on holding a rifle that is no longer there.
+#[test]
+fn a_disarmed_soldier_lets_go_of_the_rifle() {
+    let hands = |disarmed: bool| {
+        let mut stage = Stage::new();
+        let mut him = actor(ActorKind::Trooper);
+        him.loadout.disarmed = disarmed;
+        for _ in 0..60 {
+            stage.step(&him, 1.0 / 60.0);
+        }
+        stage.joint("hand_l").distance(stage.joint("hand_r"))
+    };
+    let (free, holding) = (hands(true), hands(false));
+    assert!(
+        free > holding + 0.1,
+        "{free} m apart, {holding} m on a rifle"
+    );
 }

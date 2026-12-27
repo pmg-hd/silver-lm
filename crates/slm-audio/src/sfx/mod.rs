@@ -201,6 +201,13 @@ effects! {
     UiToggle(2, -30.0, 7, 2, 1.0, 0.0, interface) = interface::toggle;
     UiSlider(3, -36.0, 5, 2, 1.0, 0.0, interface) = interface::slider;
     UiStart(1, -19.0, 10, 1, 1.0, 0.0, interface) = interface::start;
+
+    // --- Fighting several. At the end, because every sound takes its chance from its place here ---
+    LeapWind(4, -25.0, 5, 2, 7.0, 0.22) = combat::leap_wind;
+    /// Felt more than heard, and never mistaken for the glint that follows it.
+    Behind(3, -23.0, 8, 2, 14.0, 0.10) = combat::behind;
+    Grip(3, -25.0, 6, 2, 7.0, 0.12) = combat::grip;
+    Hurl(3, -21.0, 6, 2, 8.0, 0.25) = combat::hurl;
 }
 
 /// Endless beds, mixed by hand instead of through the voice pool.

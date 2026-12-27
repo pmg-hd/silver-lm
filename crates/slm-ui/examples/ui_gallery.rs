@@ -537,6 +537,18 @@ fn hud(stage: &mut Stage, tag: &str) -> Result<()> {
             (player + Vec3::new(-4.0, 0.0, 3.0), 0.9),
             (player + Vec3::new(1.0, 0.0, -5.0), 0.6),
         ],
+        warnings: vec![
+            Warning {
+                pos: player + Vec3::new(1.5, 0.0, 4.0),
+                left: 0.62,
+                unblockable: false,
+            },
+            Warning {
+                pos: player + Vec3::new(5.0, 0.0, 1.0),
+                left: 0.3,
+                unblockable: false,
+            },
+        ],
         subtitle: line(Speaker::Silver, "options.hints.help", 1.0),
         health: 0.82,
         aether: 0.6,

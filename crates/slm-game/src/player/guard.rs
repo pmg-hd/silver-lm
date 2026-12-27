@@ -1,12 +1,14 @@
 //! Parrying, dodging in time, and what happens otherwise.
 
 use glam::Vec3;
+use slm_core::duet::{Mark, duet};
 use slm_core::events::GameEvent;
 use slm_core::input::Buttons;
 use slm_core::math::{approach, damp_vec3, flat};
+use slm_core::view::{ActorId, Quarter};
 use slm_level::metrics;
 
-use super::{Air, Ctx, Player, State};
+use super::{Air, Ctx, Player, State, Threat};
 use crate::combat::shots::Body;
 use crate::combat::{PlayerActs, tuning as t};
 use crate::motor::Stance;
@@ -20,6 +22,8 @@ pub struct Incoming {
     pub unblockable: bool,
     /// Throws her to the floor.
     pub knocks: bool,
+    /// Whose blow it is; `None` for a bullet.
+    pub striker: Option<ActorId>,
 }
 
 /// What became of it.
@@ -32,6 +36,10 @@ pub enum Answer {
     },
     /// Perfect parry.
     Deflected,
+    /// She turned under it. He stood in this quarter of her when she began.
+    Countered {
+        quarter: Quarter,
+    },
     /// Late block.
     Blocked,
     Hurt {
@@ -56,6 +64,7 @@ impl Player {
     }
 
     pub fn receive(&mut self, hit: &Incoming, assist: f32, immortal: bool) -> Answer {
+        self.timing_assist = assist;
         match self.state {
             State::Wake { .. } | State::Fallen | State::Takedown(_) | State::TakeSword => {
                 return Answer::Ignored;
@@ -73,6 +82,20 @@ impl Player {
                 State::Deflect => self.time <= t::DEFLECT_GRACE,
                 _ => false,
             };
+            if let State::Counter(counter) = &mut self.state {
+                let his = hit.striker == Some(counter.against.owner) && !counter.met;
+                if his {
+                    counter.met = true;
+                    self.combo.riposte = 0.0;
+                    return Answer::Countered {
+                        quarter: counter.against.quarter,
+                    };
+                }
+                // The duet turns her, so whatever else arrives meanwhile only glances off.
+                if counter.clock < duet(counter.duet).mark(Mark::Answer) {
+                    return Answer::Deflected;
+                }
+            }
             if raised {
                 self.face_now(-hit.dir);
                 self.combo.riposte = t::RIPOSTE_TIME;
@@ -95,6 +118,7 @@ impl Player {
         }
         self.unhurt = 0.0;
         self.drinking = None;
+        self.flow.end();
         let left = self.health - hit.damage;
         self.health = if immortal {
             left.max(0.05)
@@ -152,8 +176,16 @@ impl Player {
         // Clicks from before the guard were meant for before the guard.
         ctx.controls.forget(Buttons::LIGHT);
         ctx.controls.forget(Buttons::HEAVY);
-        self.enter(State::Guard { fresh, met: false });
+        let against = Threat::soonest(ctx.foes, self.pos, self.yaw);
+        self.enter(State::Guard {
+            fresh,
+            met: false,
+            against,
+        });
         *ctx.acts |= PlayerActs::GUARD;
+        if fresh && against.is_some_and(|threat| self.try_counter(ctx, &threat)) {
+            return true;
+        }
         self.guard_step(ctx);
         true
     }
@@ -233,11 +265,24 @@ impl Player {
 
     /// Turns to the closest enemy that is after her.
     fn face_threat(&mut self, ctx: &Ctx, rate: f32) {
-        let threat = ctx
-            .foes
-            .iter()
-            .filter(|f| f.alert && f.gap(self.pos) < 9.0)
-            .min_by(|a, b| a.gap(self.pos).total_cmp(&b.gap(self.pos)));
+        // The blow she raised the guard against comes first, whoever is closer.
+        let coming = match self.state {
+            State::Guard {
+                met: false,
+                against: Some(threat),
+                ..
+            } => ctx
+                .foes
+                .iter()
+                .find(|f| f.id == threat.owner && f.contact.is_some()),
+            _ => None,
+        };
+        let threat = coming.or_else(|| {
+            ctx.foes
+                .iter()
+                .filter(|f| f.alert && f.gap(self.pos) < 9.0)
+                .min_by(|a, b| a.gap(self.pos).total_cmp(&b.gap(self.pos)))
+        });
         if let Some(foe) = threat {
             self.face(flat(foe.center - self.pos), rate, ctx.dt);
         }

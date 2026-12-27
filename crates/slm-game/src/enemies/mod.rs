@@ -7,28 +7,38 @@
 //! * [`body`] — what all of them share: moving, being hit, thrown, staggered and dying;
 //! * [`senses`] — sight, hearing and the awareness meter;
 //! * [`melee`] — swings with an honest glint, and the guardian;
-//! * [`warden`], [`trooper`], [`drone`] — one brain each;
+//! * [`warden`], [`trooper`], [`drone`], [`brawler`] — one brain each;
+//! * [`crowd`] — turns and places in a group;
+//! * [`waves`] — the groups of the arena;
 //! * [`soren`] — an actor, not an enemy: the story poses him.
 
 pub mod body;
+mod brawler;
+pub mod crowd;
 mod drone;
 mod melee;
 pub mod senses;
 pub mod soren;
 mod trooper;
 mod warden;
+mod waves;
 
 use glam::Vec3;
 use slm_core::events::GameEvent;
 use slm_core::view::{ActorId, ActorKind};
 
-pub use body::{Act, Effect, Enemy, Lift, Source, Wound};
+pub use body::{Act, Effect, Enemy, Lift, Source, Touch, Wound};
 pub use senses::Noise;
 pub use soren::Soren;
 
 use crate::combat::shots::Bullet;
 use crate::combat::tuning as t;
 use crate::physics::Physics;
+use crate::player::ViewDir;
+use crate::scenario::Drill;
+use body::{Brain, Home};
+use crowd::Crowd;
+use waves::Waves;
 
 /// Groups of enemies that fight together.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -41,19 +51,29 @@ pub enum Encounter {
     Camp,
     /// The Dawn Warden in the arena.
     Warden,
+    /// Whoever comes in `Scenario::Arena`. Never part of the prologue.
+    Arena,
 }
 
 impl Encounter {
-    pub const ALL: [Encounter; 4] = [
+    pub const ALL: [Encounter; 5] = [
         Encounter::Guardian,
         Encounter::Drones,
         Encounter::Camp,
         Encounter::Warden,
+        Encounter::Arena,
     ];
 
     /// Actors of an encounter are numbered from here.
     pub fn first_id(self) -> ActorId {
-        10 * (self as ActorId + 1)
+        match self {
+            Self::Guardian => 10,
+            Self::Drones => 20,
+            Self::Camp => 30,
+            Self::Warden => 40,
+            // Soren is 50.
+            Self::Arena => 100,
+        }
     }
 }
 
@@ -80,6 +100,20 @@ pub struct Prey {
     pub low: bool,
     /// Defeated, asleep or being put back: nobody attacks.
     pub out: bool,
+    /// In the middle of something that must not be interrupted: nobody starts a blow that would
+    /// land during it.
+    pub committed: Option<Committed>,
+    /// Links of her chain. A long one makes them hesitate.
+    pub links: u32,
+}
+
+/// Moves of hers that the crowd respects.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Committed {
+    /// In the air, for this many seconds of the world.
+    Leap { lands_in: f32 },
+    /// Somebody is in her hands.
+    Holding,
 }
 
 /// Everything an enemy can see and touch during a step.
@@ -91,6 +125,7 @@ pub struct Scene<'a> {
     /// Where the others are, to keep apart.
     pub peers: &'a [(ActorId, Vec3, f32)],
     pub tokens: &'a mut Tokens,
+    pub crowd: &'a Crowd,
     pub blows: &'a mut Vec<Blow>,
     pub bullets: &'a mut Vec<Bullet>,
     pub events: &'a mut Vec<GameEvent>,
@@ -145,6 +180,12 @@ impl Tokens {
 pub struct Enemies {
     list: Vec<Enemy>,
     tokens: Tokens,
+    crowd: Crowd,
+    waves: Waves,
+    /// Where the player looks from, as of the last step.
+    view: Option<ViewDir>,
+    /// The last of a crowd fell in this step.
+    brawl_won: bool,
     defeated: [bool; Encounter::ALL.len()],
 }
 
@@ -154,6 +195,10 @@ impl Enemies {
         let mut enemies = Self {
             list: Vec::new(),
             tokens: Tokens::default(),
+            crowd: Crowd::default(),
+            waves: Waves::default(),
+            view: None,
+            brawl_won: false,
             defeated: [false; Encounter::ALL.len()],
         };
         for encounter in [Encounter::Guardian, Encounter::Camp, Encounter::Warden] {
@@ -170,7 +215,7 @@ impl Enemies {
         let id = encounter.first_id();
         match encounter {
             Encounter::Guardian => {
-                let home = body::Home::still(layout.guardian, layout.guardian_yaw);
+                let home = Home::still(layout.guardian, layout.guardian_yaw);
                 self.list.push(Enemy::new(
                     id,
                     ActorKind::Guardian,
@@ -182,7 +227,7 @@ impl Enemies {
             Encounter::Drones => {
                 for (i, &(from, hover)) in layout.drones.iter().enumerate() {
                     let yaw = slm_core::math::yaw_of(hover - from);
-                    let home = body::Home::still(from, yaw).then(hover);
+                    let home = Home::still(from, yaw).then(hover);
                     let id = id + i as ActorId;
                     self.list
                         .push(Enemy::new(id, ActorKind::Drone, encounter, home, physics));
@@ -190,17 +235,54 @@ impl Enemies {
             }
             Encounter::Camp => {
                 for (i, patrol) in layout.troopers.iter().enumerate() {
-                    let home = body::Home::patrol(patrol);
+                    let home = Home::patrol(patrol);
                     let id = id + i as ActorId;
                     self.list
                         .push(Enemy::new(id, ActorKind::Trooper, encounter, home, physics));
                 }
             }
             Encounter::Warden => {
-                let home = body::Home::still(layout.warden, std::f32::consts::PI);
+                let home = Home::still(layout.warden, std::f32::consts::PI);
                 self.list
                     .push(Enemy::new(id, ActorKind::Warden, encounter, home, physics));
             }
+            Encounter::Arena => {
+                self.waves = Waves::new(self.waves.drill);
+                self.crowd = Crowd::for_drill(self.waves.drill);
+                self.send_wave(None, physics, 0.0);
+            }
+        }
+    }
+
+    /// Fills the arena from the first group on.
+    pub fn open_arena(&mut self, drill: Drill, physics: &mut Physics) {
+        self.waves = Waves::new(drill);
+        self.spawn(Encounter::Arena, physics);
+    }
+
+    /// The next group of the arena, if it is due.
+    fn send_wave(&mut self, prey: Option<&Prey>, physics: &mut Physics, dt: f32) {
+        let left = self.alive(Encounter::Arena);
+        for home in self.waves.next(left, prey, self.view.as_ref(), dt) {
+            // Bodies of the group before may still be there.
+            let taken = |id| self.list.iter().any(|e| e.id == id);
+            let first = Encounter::Arena.first_id();
+            let id = (first..).find(|id| !taken(*id)).expect("ids do not end");
+            let brain = Brain::Brawler(Default::default());
+            let mut enemy = Enemy::with_brain(
+                id,
+                ActorKind::Trooper,
+                brain,
+                Encounter::Arena,
+                home,
+                physics,
+            );
+            enemy.alert = true;
+            if prey.is_some() {
+                enemy.arrive();
+            }
+            self.list.push(enemy);
+            self.defeated[Encounter::Arena as usize] = false;
         }
     }
 
@@ -276,6 +358,9 @@ impl Enemies {
     pub fn status(&self, encounter: Encounter) -> Status {
         if self.of(encounter).any(|e| e.alive() && e.hostile()) {
             Status::Fighting
+        } else if encounter == Encounter::Arena && self.awaiting_wave() {
+            // The last one is down and the next group is on its way.
+            Status::Fighting
         } else if self.alive(encounter) > 0 {
             Status::Unaware
         } else if self.defeated[encounter as usize] || self.of(encounter).next().is_some() {
@@ -284,6 +369,11 @@ impl Enemies {
         } else {
             Status::Absent
         }
+    }
+
+    /// The arena is in use and somebody has still to come.
+    fn awaiting_wave(&self) -> bool {
+        self.waves.sent > 0 && self.waves.pending()
     }
 
     /// The attack that will connect next: who and in how many seconds.
@@ -298,7 +388,22 @@ impl Enemies {
         &self.tokens
     }
 
+    /// Whether a blow of his comes from where the player does not look.
+    pub fn unseen(&self, id: ActorId) -> bool {
+        self.crowd.unseen(id)
+    }
+
+    /// True once, when the last soldier of a crowd falls.
+    pub fn take_victory(&mut self) -> bool {
+        std::mem::take(&mut self.brawl_won)
+    }
+
     // --- Simulation ---------------------------------------------------------------------------
+
+    /// What the player sees. Nobody out of the picture may surprise her without a warning.
+    pub fn watch(&mut self, view: ViewDir) {
+        self.view = Some(view);
+    }
 
     pub fn step(
         &mut self,
@@ -309,6 +414,10 @@ impl Enemies {
         dt: f32,
     ) {
         self.tokens.rest = (self.tokens.rest - dt).max(0.0);
+        if self.awaiting_wave() && !prey.out {
+            self.send_wave(Some(&prey), physics, dt);
+        }
+        self.crowd.step(&self.list, &prey, self.view.as_ref(), dt);
         let peers: Vec<_> = self
             .list
             .iter()
@@ -327,6 +436,7 @@ impl Enemies {
                 noises,
                 peers: &peers,
                 tokens: &mut self.tokens,
+                crowd: &self.crowd,
                 blows: fire.blows,
                 bullets: fire.bullets,
                 events: fire.events,
@@ -340,8 +450,11 @@ impl Enemies {
                 .iter()
                 .filter(|e| e.encounter == encounter)
                 .peekable();
+            let brawl = group.peek().is_some_and(|e| e.is_brawler());
             if group.peek().is_some() && !group.any(Enemy::alive) {
-                self.defeated[encounter as usize] = true;
+                let known = std::mem::replace(&mut self.defeated[encounter as usize], true);
+                let more = encounter == Encounter::Arena && self.waves.pending();
+                self.brawl_won |= brawl && !known && !more;
             }
         }
         self.list.retain(|e| !e.vanished());

@@ -1,11 +1,43 @@
-//! Orthographic, flat shaded, depth buffered triangles. Just enough to judge a pose.
+//! Flat shaded, depth buffered triangles. Just enough to judge a pose.
 
 use std::path::Path;
 
 use anyhow::Result;
-use glam::{Mat4, Vec2, Vec3};
+use glam::{Mat4, Quat, Vec2, Vec3};
 use slm_core::material::Material;
 use slm_core::mesh::{ModelData, SkinnedModelData};
+
+/// Where a picture is taken from. Characters face -Z.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Angle {
+    /// From where they look to.
+    Front,
+    /// From their right.
+    Side,
+    /// From their left and a little ahead, where most of a body shows.
+    Quarter,
+    /// From above, -Z up.
+    Top,
+    /// Over her shoulder, with the lens of the game.
+    Game,
+}
+
+impl Angle {
+    pub fn parse(name: &str) -> Option<Self> {
+        Some(match name {
+            "front" => Self::Front,
+            "side" => Self::Side,
+            "quarter" => Self::Quarter,
+            "top" => Self::Top,
+            "game" => Self::Game,
+            _ => return None,
+        })
+    }
+}
+
+/// Distance, height over the feet, pitch and shift to the shoulder of the camera of a fight, and its
+/// vertical field of view.
+const GAME: [f32; 5] = [4.4, 1.9, -0.24, 0.35, 0.96];
 
 /// Maps world space onto one cell of the sheet.
 pub struct View {
@@ -15,23 +47,51 @@ pub struct View {
     /// Screen right, screen up and towards the camera.
     axes: [Vec3; 3],
     scale: f32,
+    /// Enlarges the picture of a camera with perspective.
+    lens: f32,
+    /// Vertical field of view of that camera.
+    fov: f32,
+    /// Place of a camera with perspective.
+    eye: Option<Vec3>,
+    /// Where the centre is from the top of the cell.
+    middle: f32,
 }
 
 impl View {
-    /// Characters face -Z: the front view looks from there, the side view from their right.
     pub fn new(
         origin: (usize, usize),
         size: (usize, usize),
         center: Vec3,
-        side: bool,
+        angle: Angle,
         scale: f32,
     ) -> Self {
-        let axes = if side {
-            [Vec3::NEG_Z, Vec3::Y, Vec3::X]
-        } else {
-            [Vec3::NEG_X, Vec3::Y, Vec3::NEG_Z]
+        let axes = match angle {
+            Angle::Front => [Vec3::NEG_X, Vec3::Y, Vec3::NEG_Z],
+            Angle::Side => [Vec3::NEG_Z, Vec3::Y, Vec3::X],
+            Angle::Quarter => {
+                let (turn, tilt) = (Quat::from_rotation_y(2.3), Quat::from_rotation_x(-0.14));
+                [Vec3::X, Vec3::Y, Vec3::Z].map(|axis| turn * tilt * axis)
+            }
+            Angle::Top => [Vec3::X, Vec3::NEG_Z, Vec3::Y],
+            Angle::Game => {
+                let tilt = Quat::from_rotation_x(GAME[2]);
+                [Vec3::X, tilt * Vec3::Y, tilt * Vec3::Z]
+            }
         };
+        let eye = (angle == Angle::Game).then(|| {
+            // The middle of the picture is where the camera looks at, not the feet.
+            let [distance, height, _, shoulder, _] = GAME;
+            center + Vec3::new(shoulder, height - 0.35, 0.0) + axes[2] * distance
+        });
         Self {
+            fov: GAME[4],
+            lens: scale / 95.0 * 230.0 / size.1 as f32,
+            eye,
+            middle: if matches!(angle, Angle::Top) {
+                0.5
+            } else {
+                0.88
+            },
             origin,
             size,
             center,
@@ -40,11 +100,43 @@ impl View {
         }
     }
 
+    /// A whole picture from a free camera.
+    #[allow(dead_code)]
+    pub fn camera(size: (usize, usize), eye: Vec3, rotation: Quat, fov: f32) -> Self {
+        Self {
+            fov,
+            lens: 1.0,
+            eye: Some(eye),
+            middle: 0.5,
+            origin: (0, 0),
+            size,
+            center: eye + rotation * Vec3::NEG_Z * 4.0,
+            axes: [Vec3::X, Vec3::Y, Vec3::Z].map(|axis| rotation * axis),
+            scale: 1.0,
+        }
+    }
+
+    /// In front of the lens. Whoever is half behind it is not drawn.
+    fn shows(&self, p: Vec3) -> bool {
+        self.eye.is_none_or(|eye| (eye - p).dot(self.axes[2]) > 0.12)
+    }
+
     fn project(&self, p: Vec3) -> Vec3 {
+        if let Some(eye) = self.eye {
+            let p = p - eye;
+            let away = (-p.dot(self.axes[2])).max(0.05);
+            let focus = self.lens * self.size.1 as f32 * 0.5 / (self.fov * 0.5).tan() / away;
+            return Vec3::new(
+                self.origin.0 as f32 + self.size.0 as f32 * 0.5 + p.dot(self.axes[0]) * focus,
+                self.origin.1 as f32 + self.size.1 as f32 * 0.5 - p.dot(self.axes[1]) * focus,
+                1.0 / away,
+            );
+        }
         let p = p - self.center;
         Vec3::new(
             self.origin.0 as f32 + self.size.0 as f32 * 0.5 + p.dot(self.axes[0]) * self.scale,
-            self.origin.1 as f32 + self.size.1 as f32 * 0.88 - p.dot(self.axes[1]) * self.scale,
+            self.origin.1 as f32 + self.size.1 as f32 * self.middle
+                - p.dot(self.axes[1]) * self.scale,
             p.dot(self.axes[2]),
         )
     }
@@ -67,11 +159,16 @@ impl Canvas {
         }
     }
 
+    /// The rows of the picture, three bytes a pixel.
+    #[allow(dead_code)]
+    pub fn bytes(&self) -> Vec<u8> {
+        self.color.iter().flatten().copied().collect()
+    }
+
     pub fn save(&self, path: &Path) -> Result<()> {
-        let bytes: Vec<u8> = self.color.iter().flatten().copied().collect();
         image::save_buffer(
             path,
-            &bytes,
+            &self.bytes(),
             self.width as u32,
             self.height as u32,
             image::ColorType::Rgb8,
@@ -81,9 +178,40 @@ impl Canvas {
 
     /// Floor line plus the frame of the cell.
     pub fn ground(&mut self, view: &View) {
-        let y = view.project(Vec3::new(0.0, 0.0, 0.0)).y as usize;
+        if view.eye.is_some() {
+            let around = |v: f32| v.round();
+            let (x, z) = (around(view.center.x), around(view.center.z));
+            // A metre between two lines.
+            for i in -4..=4 {
+                let i = i as f32;
+                for (from, to) in [
+                    (
+                        Vec3::new(x + i, 0.0, z - 6.0),
+                        Vec3::new(x + i, 0.0, z + 2.0),
+                    ),
+                    (
+                        Vec3::new(x - 4.0, 0.0, z + i - 2.0),
+                        Vec3::new(x + 4.0, 0.0, z + i - 2.0),
+                    ),
+                ] {
+                    for k in 0..=300 {
+                        let p = view.project(from.lerp(to, k as f32 / 300.0));
+                        let inside = p.x >= view.origin.0 as f32
+                            && p.x < (view.origin.0 + view.size.0) as f32
+                            && p.y >= view.origin.1 as f32
+                            && p.y < (view.origin.1 + view.size.1) as f32;
+                        if inside {
+                            self.put(p.x as usize, p.y as usize, [62, 67, 80]);
+                        }
+                    }
+                }
+            }
+        }
+        let y = view.project(Vec3::ZERO).y as usize;
         for x in 0..view.size.0 {
-            self.put(view.origin.0 + x, y, [96, 104, 120]);
+            if view.eye.is_none() {
+                self.put(view.origin.0 + x, y, [96, 104, 120]);
+            }
             self.put(view.origin.0 + x, view.origin.1, [58, 62, 74]);
         }
         for y in 0..view.size.1 {
@@ -172,6 +300,9 @@ impl Canvas {
     }
 
     fn triangle(&mut self, view: &View, world: [Vec3; 3], tint: [f32; 3]) {
+        if !world.iter().all(|p| view.shows(*p)) {
+            return;
+        }
         let normal = (world[1] - world[0])
             .cross(world[2] - world[0])
             .normalize_or_zero();

@@ -1,6 +1,7 @@
 //! What Silver carries: sword and pistols, when they are in her hands, and shooting.
 
 use glam::Vec3;
+use slm_core::duet::{Mark, duet};
 use slm_core::events::GameEvent;
 use slm_core::input::Buttons;
 use slm_core::math::{approach, damp, flat, yaw_forward};
@@ -48,6 +49,7 @@ impl Arms {
             blade_charge: self.charge,
             blade_trail: self.trail,
             shield: false,
+            disarmed: false,
         }
     }
 }
@@ -252,6 +254,8 @@ impl Player {
                 | State::Guard { .. }
                 | State::Deflect
                 | State::Takedown(_)
+                | State::Leap(_)
+                | State::Counter(_)
         );
         let hands_busy = matches!(
             self.state,
@@ -262,7 +266,7 @@ impl Player {
                 | State::Swing(_)
                 | State::Zip(_)
                 | State::Pull(_)
-        );
+        ) || matches!(self.state, State::Hold(h) if !h.over());
         let threatened = ctx
             .foes
             .iter()
@@ -295,12 +299,23 @@ impl Player {
                 let k = self.time / t::TAKEDOWN_TIME;
                 (t::TAKEDOWN_CONTACT - 0.12..t::TAKEDOWN_CONTACT + 0.06).contains(&k)
             }
+            State::Leap(leap) => {
+                (leap.contact() - 0.10..leap.contact() + 0.12).contains(&self.time)
+            }
+            State::Counter(c) => {
+                let answer = duet(c.duet).mark(Mark::Answer);
+                (answer - 0.10..answer + 0.10).contains(&c.clock)
+            }
             _ => false,
         };
         self.arms.trail = if cutting { 1.0 } else { 0.0 };
         let strong = matches!(self.state, State::Attack(a)
             if a.bonus > 1.0 || matches!(a.kind, StrikeKind::Launcher | StrikeKind::Light(3)));
-        let glow = if strong || matches!(self.state, State::Plunge { .. } | State::Deflect) {
+        let glow = if strong
+            || matches!(
+                self.state,
+                State::Plunge { .. } | State::Deflect | State::Counter(_)
+            ) {
             1.0
         } else if self.combo.riposte > 0.0 {
             0.7

@@ -152,11 +152,13 @@ fn every_event() -> Vec<GameEvent> {
             pos,
             dir,
             perfect: false,
+            turned: false,
         },
         Parry {
             pos,
             dir,
             perfect: true,
+            turned: false,
         },
         Dodge { pos, perfect: true },
         PlayerHurt { pos, amount: 0.3 },

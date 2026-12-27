@@ -22,6 +22,11 @@ impl Enemy {
 
     /// Runs a melee attack. True in the step in which the recovery ends.
     pub(super) fn swing(&mut self, scene: &mut Scene, swing: &Swing) -> bool {
+        self.swing_with(scene, swing, 5.5)
+    }
+
+    /// The same, turning after her at most `turn` radians per second.
+    pub(super) fn swing_with(&mut self, scene: &mut Scene, swing: &Swing, turn: f32) -> bool {
         let dt = scene.dt;
         let now = self.time;
         let passed = |moment: f32| now >= moment && now - dt < moment;
@@ -37,7 +42,7 @@ impl Enemy {
         let to = flat(scene.prey.feet - self.pos);
         let left = swing.contact - self.time;
         if left > COMMIT {
-            self.face(to, 7.0, dt);
+            self.turn(to, 7.0, turn, dt);
         }
         let lunging = left > 0.02 && left < LUNGE_TIME;
         let target = if lunging {
@@ -62,6 +67,15 @@ impl Enemy {
             });
         }
         self.time >= swing.contact + swing.recovery
+    }
+
+    /// How far from where it stands now its blow will still land, with the rest of the lunge.
+    pub fn blow_range(&self) -> Option<f32> {
+        let Act::Swing(swing) = self.act else {
+            return None;
+        };
+        let run = (swing.contact - self.time).clamp(0.0, LUNGE_TIME);
+        Some(swing.reach + 0.85 * swing.lunge * run / LUNGE_TIME)
     }
 
     /// Keeps its distance and circles while it waits for its turn.

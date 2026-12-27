@@ -7,6 +7,7 @@
 
 mod fight;
 mod route;
+mod showcase;
 mod stealth;
 
 use glam::{Vec2, Vec3};
@@ -16,6 +17,7 @@ use slm_core::math::{Rng, flat, wrap_angle, yaw_forward, yaw_of};
 use slm_core::view::Motion;
 
 pub use route::{escape, garden, lake, prologue, ruins, temple};
+pub use showcase::Showcase;
 
 use crate::Game;
 use crate::enemies::{Encounter, Status};
@@ -112,6 +114,7 @@ impl Step {
             Encounter::Drones => "fight the drones",
             Encounter::Camp => "fight the camp",
             Encounter::Warden => "fight the Warden",
+            Encounter::Arena => "fight in the arena",
         };
         Self {
             task: Task::Fight(encounter),
@@ -235,13 +238,17 @@ impl Bot {
     }
 
     pub fn with_style(seed: u64, style: Style) -> Self {
+        Self::playing(prologue(), seed, style)
+    }
+
+    fn playing(route: Vec<Section>, seed: u64, style: Style) -> Self {
         let mut rng = Rng::new(seed);
         Self {
             style,
             fighter: Fighter::new(style, rng.next_u64()),
             shadow: Shadow::default(),
             rng,
-            ..Self::with_route(prologue())
+            ..Self::with_route(route)
         }
     }
 

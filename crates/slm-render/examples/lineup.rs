@@ -233,6 +233,7 @@ impl<'a> Walker<'a> {
                 underwater: false,
                 physics: PhysicsRate::Full,
                 ground: &|_| Some((0.0, Vec3::Y)),
+                partner: None,
             };
             let asset = &self.person.asset;
             self.animator

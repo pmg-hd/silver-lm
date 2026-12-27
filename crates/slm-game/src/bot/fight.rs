@@ -300,7 +300,7 @@ fn meeting(encounter: Encounter) -> Vec3 {
         Encounter::Guardian => layout.guardian,
         Encounter::Drones => slm_level::terrain::point(0.0, -140.0),
         Encounter::Camp => layout.drill,
-        Encounter::Warden => layout.arena_center,
+        Encounter::Warden | Encounter::Arena => layout.arena_center,
     }
 }
 

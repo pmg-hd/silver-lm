@@ -4,10 +4,12 @@
 //! [`Cut`]s, and looping motions advance with the distance really covered.
 
 use glam::{Quat, Vec3};
+use slm_core::duet::{SoloId, solo};
 use slm_core::math::{damp, flat, smoothstep};
-use slm_core::view::{ActorKind, ActorView, BodyState, Motion, Side};
+use slm_core::view::{ActorKind, ActorView, BodyState, LeapStyle, Motion, Side};
 
 use crate::clips::{ClipId, ClipLibrary, Retarget};
+use crate::duet;
 use crate::feet::{Footing, Placement};
 #[cfg(test)]
 use crate::gait::Contacts;
@@ -207,7 +209,7 @@ impl Shot<'_> {
         &self.actor.body
     }
 
-    fn scale(&self) -> f32 {
+    pub fn scale(&self) -> f32 {
         self.retarget.scale
     }
 
@@ -280,7 +282,7 @@ impl<'a> Take<'a> {
     }
 
     /// A motion that owns the whole body.
-    fn action(rig: Rig<'a>, footing: Footing) -> Self {
+    pub fn action(rig: Rig<'a>, footing: Footing) -> Self {
         Self {
             rig,
             footing,
@@ -305,6 +307,18 @@ pub struct Performer {
     since_slide: f32,
     /// Alternates reactions so repeated hits do not look alike.
     reaction: u32,
+    /// The leap in progress, as the simulation times it.
+    leap: Option<Airtime>,
+    /// Was already flying when it was floored.
+    dropped: bool,
+}
+
+/// How long a leap really takes, found out from its progress.
+#[derive(Clone, Copy, Debug)]
+struct Airtime {
+    /// Second at which she left the floor and what the written leap showed then.
+    from: (f32, f32),
+    contact: f32,
 }
 
 impl Performer {
@@ -316,6 +330,10 @@ impl Performer {
         };
         match motion {
             Motion::Hurt | Motion::Stagger => self.reaction += 1,
+            Motion::Leap { .. } => self.leap = None,
+            Motion::Knockdown => {
+                self.dropped = matches!(previous, Some(Motion::Thrown | Motion::Juggled));
+            }
             // Landing and running on starts with the leg that reached for the ground.
             Motion::Ground if matches!(previous, Some(Motion::Air | Motion::Vault)) => {
                 self.gait.restart(true)
@@ -346,7 +364,7 @@ impl Performer {
         }
         let p = body.progress.clamp(0.0, 1.0);
         let t = body.time.max(0.0);
-        match body.motion {
+        let mut take = match body.motion {
             Motion::Ground => self.ground(shot),
             Motion::Crouch => self.crouch(shot),
             Motion::EnemyAim => self.enemy_aim(shot),
@@ -374,7 +392,7 @@ impl Performer {
             Motion::Dodge { dir } => dodge(shot, dir, p),
             Motion::Takedown => Take::action(shot.rig(shot.cuts(TAKEDOWN, p)), Footing::Clip),
             Motion::Hurt => hurt(shot, t, self.reaction),
-            Motion::Knockdown => knockdown(shot, p),
+            Motion::Knockdown => knockdown(shot, p, self.dropped),
             Motion::Death => death(shot, t),
             Motion::Wake => wake(shot, p),
             Motion::Interact => interact(shot, t),
@@ -385,6 +403,64 @@ impl Performer {
             Motion::Stagger => stagger(shot, t, p),
             Motion::Juggled => juggled(shot, t),
             Motion::Talk => talk(shot, t),
+            Motion::Leap { style } => self.leap(shot, style, t, p),
+            Motion::Duet { id, role } => {
+                duet::act(shot, id, role, duet::clock(body.duet.as_ref(), t))
+            }
+            Motion::Thrown => thrown(shot, t),
+        };
+        flinch(shot, &mut take.rig);
+        take
+    }
+
+    /// Through the air to the next enemy, landing in a cut. The simulation knows how long the way
+    /// is; the written leap is stretched between take-off and landing and never elsewhere.
+    fn leap<'a>(
+        &mut self,
+        shot: &'a Shot<'a>,
+        style: LeapStyle,
+        time: f32,
+        progress: f32,
+    ) -> Take<'a> {
+        let solo = solo(match style {
+            LeapStyle::Spin => SoloId::Spin,
+            LeapStyle::Flip | LeapStyle::Over => SoloId::Flip,
+        });
+        let contact = if (0.01..1.0).contains(&progress) {
+            time / progress - (solo.length - solo.landing)
+        } else {
+            self.leap.map_or(solo.landing, |l| l.contact)
+        };
+        let airborne = !shot.body().grounded;
+        let mut leap = self.leap.unwrap_or(Airtime {
+            from: (solo.takeoff, solo.takeoff),
+            contact,
+        });
+        if airborne && self.leap.is_none() {
+            leap.from = (time.min(solo.takeoff), time.min(solo.takeoff));
+            self.leap = Some(leap);
+        }
+        leap.contact = contact.max(leap.from.0 + 0.05);
+        if let Some(known) = &mut self.leap {
+            known.contact = leap.contact;
+        }
+        let (left, shown) = leap.from;
+        let clock = if time <= left {
+            time
+        } else if time < leap.contact {
+            shown + (time - left) / (leap.contact - left) * (solo.landing - shown)
+        } else {
+            solo.landing + time - leap.contact
+        };
+        let rig = duet::pose(shot, &solo.posture(clock));
+        let footing = if airborne {
+            Footing::Free
+        } else {
+            Footing::Clip
+        };
+        Take {
+            look: if clock > solo.landing { 0.6 } else { 0.0 },
+            ..Take::action(rig, footing)
         }
     }
 
@@ -1829,6 +1905,35 @@ fn dodge<'a>(shot: &'a Shot<'a>, dir: Vec3, p: f32) -> Take<'a> {
     }
 }
 
+/// The body gives way to a blow, wherever it came from and whatever else it is doing. Only men:
+/// stone and armour have their own weight, and Silver her own clips.
+fn flinch(shot: &Shot, rig: &mut Rig) {
+    let (body, h) = (shot.body(), shot.h);
+    let strength = match body.motion {
+        Motion::Hurt => 0.75,
+        Motion::Death => 0.85,
+        Motion::Stagger => 0.45,
+        Motion::Ground | Motion::EnemyAim | Motion::EnemyAttack { .. } => 0.55,
+        _ => return,
+    };
+    let push = shot.place.direction(body.blow);
+    if shot.bearing != Bearing::Soldier || push.length_squared() < 0.01 {
+        return;
+    }
+    let t = body.since_blow.max(0.0);
+    // There at once, gone in half a second.
+    let jolt = strength * smoothstep(0.0, 0.05, t) * (-5.5 * (t - 0.05).max(0.0)).exp();
+    if jolt < 0.01 {
+        return;
+    }
+    let bend = |angle: f32| Quat::from_scaled_axis(Vec3::Y.cross(push) * angle * jolt);
+    // The hips are pushed, the chest folds back over them and the head follows late.
+    rig.shift((push * 0.16 + Vec3::NEG_Y * 0.09) * jolt * shot.scale());
+    layers::bend_spine(rig, h, bend(0.95));
+    let late = smoothstep(0.03, 0.12, t);
+    rig.turn(h.head, bend(0.9 * late - 0.35 * (1.0 - late)));
+}
+
 fn hurt<'a>(shot: &'a Shot<'a>, t: f32, reaction: u32) -> Take<'a> {
     let h = shot.h;
     let clip = if reaction.is_multiple_of(2) {
@@ -1839,34 +1944,66 @@ fn hurt<'a>(shot: &'a Shot<'a>, t: f32, reaction: u32) -> Take<'a> {
     let mut rig = shot.rig(shot.clip(clip, t * 0.9));
     let jolt = (-t * 7.0).exp();
     let turn = if reaction % 4 < 2 { 0.55 } else { -0.55 };
+    // Whoever knows where the blow came from bends that way instead, see `flinch`.
+    let known = shot.bearing == Bearing::Soldier && shot.body().blow != Vec3::ZERO;
+    let back = if known { 0.0 } else { jolt };
     layers::bend_spine(
         &mut rig,
         h,
-        Quat::from_rotation_y(turn * jolt) * Quat::from_rotation_x(0.55 * jolt),
+        Quat::from_rotation_y(turn * jolt) * Quat::from_rotation_x(0.55 * back),
     );
     rig.turn(h.head, Quat::from_rotation_z(-0.6 * turn * jolt));
-    rig.shift(Vec3::new(0.0, -0.13, 0.16) * jolt * shot.scale());
+    rig.shift(Vec3::new(0.0, -0.13, 0.16) * back * shot.scale());
     Take {
         look: 0.2,
         ..Take::action(rig, Footing::Clip)
     }
 }
 
-fn knockdown<'a>(shot: &'a Shot<'a>, p: f32) -> Take<'a> {
+/// Folded over his own hips, limbs trailing.
+fn thrown<'a>(shot: &'a Shot<'a>, t: f32) -> Take<'a> {
+    let rig = duet::pose(shot, &solo(SoloId::Thrown).posture(t));
+    Take {
+        look: 0.0,
+        ..Take::action(rig, Footing::Free)
+    }
+}
+
+/// Seconds of the bounce of a body that hits the floor.
+const HOP: f32 = 0.24;
+
+/// `dropped` bodies come out of the air: they are down already and only have to get up.
+fn knockdown<'a>(shot: &'a Shot<'a>, p: f32, dropped: bool) -> Take<'a> {
     const DOWN: &[Cut] = &[
-        cut(0.40, ClipId::Knockback, 0.02, 0.83),
-        cut(0.52, ClipId::LayToIdle, 0.0, 0.05),
-        cut(1.0, ClipId::LayToIdle, 0.05, 1.53),
+        // The clip drops him like a stone: let him topple first.
+        cut(0.20, ClipId::Knockback, 0.02, 0.30),
+        cut(0.36, ClipId::Knockback, 0.30, 0.83),
+        cut(0.44, ClipId::LayToIdle, 0.0, 0.05),
+        cut(1.0, ClipId::LayToIdle, 0.05, 1.42),
     ];
+    let hop = if dropped {
+        (std::f32::consts::PI * (shot.actor.body.time / HOP).min(1.0)).sin()
+    } else {
+        0.0
+    };
+    // Flat from the start, and up again like everybody else.
+    let p = if dropped { p.max(0.36 + 0.1 * p) } else { p };
     let mut pose = shot.cuts(DOWN, p);
     // The two clips lie down slightly differently.
-    if (0.40..0.52).contains(&p) {
+    if (0.36..0.44).contains(&p) {
         let mut lying = shot.clip(ClipId::Knockback, 0.83);
-        lying.blend(&pose, smoothstep(0.40, 0.52, p));
+        lying.blend(&pose, smoothstep(0.36, 0.44, p));
         pose = lying;
     }
     let mut rig = shot.rig(pose);
+    // The back bounces off the floor; head, arms and legs are dragged after it.
+    layers::bend_spine(&mut rig, shot.h, Quat::from_rotation_x(-0.45 * hop));
+    for side in [LEFT, RIGHT] {
+        let legs = Quat::from_rotation_x(0.35 * hop);
+        rig.turn(shot.h.thigh[side], legs);
+    }
     layers::rest_on_floor(&mut rig, shot.h, shot.scale());
+    rig.shift(Vec3::Y * 0.10 * hop * shot.scale());
     Take {
         look: 0.0,
         ..Take::action(rig, Footing::Free)
@@ -2321,7 +2458,7 @@ fn talk<'a>(shot: &'a Shot<'a>, t: f32) -> Take<'a> {
 #[cfg(test)]
 pub fn planted(footing: Footing) -> Contacts {
     match footing {
-        Footing::Gait(contacts) => contacts,
+        Footing::Gait(contacts) | Footing::Plant(contacts) => contacts,
         Footing::Stand | Footing::Clip => [true; 2],
         Footing::Free => [false; 2],
     }

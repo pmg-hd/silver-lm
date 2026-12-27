@@ -354,6 +354,7 @@ fn script(pos: Vec3) -> Vec<(f32, GameEvent)> {
                 pos,
                 dir,
                 perfect: true,
+                turned: false,
             },
         ),
         (66.0, PlayerHurt { pos, amount: 0.4 }),
@@ -451,6 +452,7 @@ fn script(pos: Vec3) -> Vec<(f32, GameEvent)> {
                 pos,
                 dir,
                 perfect: true,
+                turned: false,
             },
         ));
     }

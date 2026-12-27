@@ -101,6 +101,7 @@ fn measure(
                 underwater: false,
                 physics,
                 ground: &|_| Some((0.0, Vec3::Y)),
+                partner: None,
             };
             let start = Instant::now();
             animator.update(asset, library, &actor, &env, DT);

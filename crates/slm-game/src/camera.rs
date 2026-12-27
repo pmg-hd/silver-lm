@@ -6,7 +6,7 @@
 
 use glam::{EulerRot, Quat, Vec2, Vec3};
 use rapier3d::prelude::Ball;
-use slm_core::events::GameEvent;
+use slm_core::events::{GameEvent, Thing};
 use slm_core::input::InputDevice;
 use slm_core::math::{
     Spring, approach, damp, damp_vec3, flat, look_dir, smoothstep, wrap_angle, yaw_forward, yaw_of,
@@ -52,6 +52,22 @@ pub struct CameraAsk {
     pub assist: Option<Vec3>,
     /// Enemies around: step back a little to see them.
     pub fighting: bool,
+    /// Several of them close by: frame them together with her.
+    pub group: Option<Group>,
+    /// She leaps from one enemy to the next and comes down here: the picture must not hop with her.
+    pub landing: Option<Vec3>,
+}
+
+/// A crowd as the camera sees it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Group {
+    pub center: Vec3,
+    pub radius: f32,
+    pub count: u8,
+    /// Whoever strikes next.
+    pub threat: Option<Vec3>,
+    /// Whoever stands between the camera and her.
+    pub veil: Option<Vec3>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -107,6 +123,8 @@ pub struct Camera {
     fov: Spring,
     roll: Spring,
     lead: Vec3,
+    /// Shift of the orbit point towards a group.
+    aside: Vec3,
     mode: Mode,
     /// Yaw and pitch the player added since the title: both ends of the flight turn with them.
     flight_look: Vec2,
@@ -123,10 +141,31 @@ pub struct Camera {
     locked: bool,
     flick: f32,
     flick_rest: f32,
+    /// 0..1, how much the group decides about the picture.
+    crowd: f32,
+    /// Yaw per second added for the group.
+    crowd_turn: f32,
+    /// Yaw of the last step and how fast it changes, whoever turns it.
+    facing: f32,
+    spin: f32,
 }
 
 /// Far enough to the side that Silver does not hide whoever is in front of her.
 const FIGHT_SHOULDER: f32 = 0.95;
+/// Among several the view is higher and more central: whoever is on either side has to fit.
+const GROUP_HEIGHT: f32 = 1.9;
+const GROUP_SHOULDER: f32 = 0.35;
+const GROUP_PITCH: f32 = -0.24;
+/// Fastest turn towards a group, in radians per second, and how long the hand has to rest before.
+const GROUP_TURN: f32 = 0.6;
+const GROUP_PATIENCE: f32 = 0.8;
+/// How far from the middle of the picture the group and whoever strikes next may be, in radians.
+const GROUP_SLACK: f32 = 0.32;
+const THREAT_SLACK: f32 = 0.5;
+/// Turn that uncovers her when somebody stands in front of her, in radians.
+const UNVEIL: f32 = 0.24;
+/// Whoever is further round than this stays behind her: warnings tell of him, not the camera.
+const THREAT_BEHIND: f32 = 1.9;
 /// Fastest turn of a locked view, in radians per second. Targets that jump over her are not
 /// worth a whip of the camera.
 const LOCK_TURN: f32 = 3.6;
@@ -159,6 +198,7 @@ impl Camera {
             fov: Spring::at(rig.fov),
             roll: Spring::at(0.0),
             lead: Vec3::ZERO,
+            aside: Vec3::ZERO,
             mode: Mode::Title,
             flight_look: Vec2::ZERO,
             idle: 0.0,
@@ -172,6 +212,10 @@ impl Camera {
             locked: false,
             flick: 0.0,
             flick_rest: 0.0,
+            crowd: 0.0,
+            crowd_turn: 0.0,
+            facing,
+            spin: 0.0,
         }
     }
 
@@ -205,6 +249,7 @@ impl Camera {
             self.now.pitch = 0.0;
         }
         self.lead = Vec3::ZERO;
+        self.crowd_turn = 0.0;
         let (roof, _) = headroom(physics, feet, Vec3::ZERO);
         self.now.pivot = feet + Vec3::Y * self.height.value.min(roof);
         self.now.clear = self.now.distance;
@@ -253,6 +298,11 @@ impl Camera {
     pub fn on_event(&mut self, event: &GameEvent) {
         match *event {
             GameEvent::Land { impact, .. } if impact > 0.4 => self.shake((impact - 0.3) * 0.7),
+            // What he weighs is felt when she lets go of him, not when she leaps.
+            GameEvent::Throw { .. } => self.shake(0.16),
+            GameEvent::Impact { hit, .. } if hit.thing == Thing::Trooper && hit.speed > 5.0 => {
+                self.shake((hit.speed * 0.022).min(0.3));
+            }
             GameEvent::Quake { strength, seconds } => {
                 self.rumble = self.rumble.max(strength);
                 self.rumble_time = self.rumble_time.max(seconds);
@@ -271,6 +321,14 @@ impl Camera {
             yaw,
             pitch,
         }
+    }
+
+    /// Where the picture is really taken from: over the shoulder and with the arm swung down.
+    pub fn eye(&self) -> Vec3 {
+        let (yaw, pitch) = self.angles(1.0);
+        let right = yaw_forward(yaw - std::f32::consts::FRAC_PI_2);
+        let arm = look_dir(yaw, pitch + self.now.duck);
+        self.now.pivot + right * self.now.side() - arm * self.now.clear
     }
 
     fn angles(&self, alpha: f32) -> (f32, f32) {
@@ -315,6 +373,14 @@ impl Camera {
         }
 
         let mut frame = framing(cue);
+        let group = ask.group.filter(|_| ask.lock_on.is_none() && !ask.aiming);
+        let (into, pace) = if group.is_some() {
+            (1.0, 0.45)
+        } else {
+            (0.0, 1.2)
+        };
+        self.crowd = approach(self.crowd, into, dt / pace);
+        let crowd = smoothstep(0.0, 1.0, self.crowd);
         if ask.aiming {
             frame = Framing {
                 distance: 1.75,
@@ -333,6 +399,10 @@ impl Camera {
             frame.height += 0.25;
             frame.shoulder = FIGHT_SHOULDER;
         }
+        if let Some(group) = group {
+            // The same for every step she takes among them: a dance needs a steady frame.
+            frame = frame.towards(&group_framing(&group), crowd);
+        }
         let quick = if ask.aiming { 4.0 } else { 1.0 };
         self.now.distance = self.distance.update(frame.distance, 1.1 * quick, 1.0, dt);
         self.now.shoulder = self.shoulder.update(frame.shoulder, 1.0 * quick, 1.0, dt);
@@ -348,13 +418,23 @@ impl Camera {
             3.2,
             dt,
         );
-        let goal = cue.feet + Vec3::Y * height + self.lead;
+        let aside = group.map_or(Vec3::ZERO, |g| {
+            (flat(g.center - cue.feet) * 0.25).clamp_length_max(1.2) * crowd
+        });
+        self.aside = damp_vec3(self.aside, aside, 2.5, dt);
+        let goal = cue.feet + Vec3::Y * height + self.lead + self.aside;
         let lag = goal - self.now.pivot;
         // Tight sideways, lazy upwards while she is close: jumps read as jumps instead of moving
         // the whole world.
-        let loose = matches!(cue.pace, Pace::Air | Pace::Slide) && lag.y.abs() < 1.1;
-        let vertical = if loose { 3.4 } else { 9.0 + 4.0 * lag.y.abs() };
-        let level = damp_vec3(flat(self.now.pivot), flat(goal), 24.0, dt);
+        let aloft = ask.landing.is_some() || matches!(cue.pace, Pace::Air | Pace::Slide);
+        let vertical = if aloft && lag.y.abs() < 1.1 {
+            3.4 - 1.4 * crowd
+        } else {
+            9.0 + 4.0 * lag.y.abs()
+        };
+        // Among several she darts ahead and the picture glides after her.
+        let tight = 24.0 - 12.0 * crowd;
+        let level = damp_vec3(flat(self.now.pivot), flat(goal), tight, dt);
         let (low, soon) = headroom(physics, cue.feet, cue.velocity);
         let roof = cue.feet.y + low.min(soon);
         let y = if roof < self.now.pivot.y {
@@ -376,7 +456,10 @@ impl Camera {
         self.now.pivot = axis + dir * blocked.map_or(reach, |hit| hit.distance);
 
         self.align(cue, ask, device, dt);
-        self.collide(cue, cue.feet.y + soon, physics, dt);
+        let (yaw, _) = self.angles(1.0);
+        let turned = wrap_angle(yaw - std::mem::replace(&mut self.facing, yaw)) / dt;
+        self.spin = damp(self.spin, turned.clamp(-4.0, 4.0), 12.0, dt);
+        self.collide(cue, ask.landing, cue.feet.y + soon, physics, dt);
         self.tremble(dt);
     }
 
@@ -413,6 +496,11 @@ impl Camera {
             }
             return;
         }
+        if let Some(group) = ask.group {
+            self.attend(cue, &group, yaw, pitch, dt);
+            return;
+        }
+        self.crowd_turn = 0.0;
         // A hand on the mouse is more precise than one on a stick: wait longer before helping.
         let patience = if device == InputDevice::KeyboardMouse {
             1.4
@@ -438,10 +526,72 @@ impl Camera {
         self.now.pitch += (rest - pitch) * (1.0 - (-settle * dt).exp());
     }
 
+    /// Brings the group, or whoever strikes next, back into the picture: slowly, only as far as
+    /// needed, and never while the player looks around.
+    fn attend(&mut self, cue: &CameraCue, group: &Group, yaw: f32, pitch: f32, dt: f32) {
+        // Seen from the camera, or somebody between it and her would count as in front.
+        let eye = self.now.pivot - look_dir(yaw, pitch) * self.now.clear;
+        let off = |at: Vec3| wrap_angle(yaw_of(flat(at - eye)) - yaw);
+        let beyond = |delta: f32, slack: f32| delta.signum() * (delta.abs() - slack).max(0.0);
+        let threat = group
+            .threat
+            .map(off)
+            .filter(|delta| delta.abs() < THREAT_BEHIND);
+        let turn = match threat {
+            Some(delta) => beyond(delta, THREAT_SLACK),
+            None => {
+                // In the middle of them they have no direction.
+                let to = flat(group.center - cue.feet);
+                let delta = wrap_angle(yaw_of(to) - yaw);
+                // Right behind, either way would do: keep the one already taken.
+                let delta = if delta.abs() > 2.5 && self.crowd_turn != 0.0 {
+                    delta.abs() * self.crowd_turn.signum()
+                } else {
+                    delta
+                };
+                beyond(delta, GROUP_SLACK) * smoothstep(0.8, 2.4, to.length())
+            }
+        };
+        // Around her the eye goes to the side that is already the shorter one. A blow on its way
+        // at the edge of the picture is worth more.
+        let turn = match group.veil {
+            Some(at) if turn.abs() < UNVEIL => {
+                let right = yaw_forward(yaw - std::f32::consts::FRAC_PI_2);
+                let aside = flat(at - cue.feet).dot(right);
+                let way = if self.crowd_turn.abs() > 0.1 {
+                    self.crowd_turn.signum()
+                } else {
+                    -aside.signum()
+                };
+                way * UNVEIL
+            }
+            _ => turn,
+        };
+        let rested = smoothstep(GROUP_PATIENCE, GROUP_PATIENCE + 0.4, self.idle);
+        let speed = (turn * 2.2).clamp(-GROUP_TURN, GROUP_TURN) * rested;
+        // The hand of the player stops it at once.
+        self.crowd_turn = if rested > 0.0 {
+            damp(self.crowd_turn, speed, 5.0, dt)
+        } else {
+            0.0
+        };
+        self.now.yaw = wrap_angle(self.now.yaw + self.crowd_turn * dt);
+        self.now.pitch += (GROUP_PITCH - pitch) * (1.0 - (-1.6 * rested * dt).exp());
+    }
+
     /// Fits the arm into the space behind her, looking a moment ahead so that ceilings and
     /// corners move the camera instead of cutting to a close-up.
-    fn collide(&mut self, cue: &CameraCue, roof: f32, physics: &Physics, dt: f32) {
+    fn collide(
+        &mut self,
+        cue: &CameraCue,
+        landing: Option<Vec3>,
+        roof: f32,
+        physics: &Physics,
+        dt: f32,
+    ) {
         const ANTICIPATION: f32 = 0.24;
+        /// Where a leap ends is known from its first moment.
+        const FLIGHT: f32 = 0.5;
         let (yaw, pitch) = self.angles(1.0);
         let here = self.now.pivot;
         let wide = shoulder_point(physics, here, yaw, self.now.shoulder).distance(here);
@@ -456,9 +606,20 @@ impl Camera {
         } else {
             here
         };
-        let free_from =
-            |pivot, duck| free_distance(physics, pivot, yaw, pitch + duck, shoulder, distance);
-        let room = |duck: f32| free_from(here, duck).min(free_from(ahead, duck));
+        let free_at =
+            |pivot, yaw, duck| free_distance(physics, pivot, yaw, pitch + duck, shoulder, distance);
+        let free_from = |pivot, duck| free_at(pivot, yaw, duck);
+        // Around a group the view keeps turning: it knows which column comes next.
+        let swept = self.spin * ANTICIPATION;
+        let turning = self.crowd > 0.0 && swept.abs() > 0.01;
+        let room = |duck: f32| {
+            let free = free_from(here, duck).min(free_from(ahead, duck));
+            if !turning {
+                return free;
+            }
+            free.min(free_at(here, yaw + swept * 0.5, duck))
+                .min(free_at(here, yaw + swept, duck))
+        };
         // Under something low the arm swings down until it fits, while the view stays level.
         let mut duck = 0.0;
         let mut best = room(0.0);
@@ -488,9 +649,29 @@ impl Camera {
         let swing = damp(self.now.duck, duck, rate, dt) - self.now.duck;
         self.now.duck += swing.clamp(-most * dt, most * dt);
         let free = best.min(free_from(here, self.now.duck));
+        // Along a leap, or running among several, there is time to come closer without a rush.
+        let way = match landing {
+            Some(at) => Some(flat(at - cue.feet)),
+            None if self.crowd > 0.0 => Some(flat(cue.velocity) * FLIGHT),
+            None => None,
+        };
+        let far = way.map_or(free, |way| {
+            let along = |k: f32| {
+                let there = here + way * k;
+                if physics.clear(here, there, group::OPAQUE) {
+                    let turned = yaw + self.spin * FLIGHT * k;
+                    free_from(there, self.now.duck).min(free_at(there, turned, self.now.duck))
+                } else {
+                    distance
+                }
+            };
+            free.min(along(0.4)).min(along(0.7)).min(along(1.0))
+        });
         self.now.clear = if free < self.now.clear {
             // Steady, and just fast enough to be done when the obstacle arrives.
             approach(self.now.clear, free, distance / ANTICIPATION * dt)
+        } else if far < self.now.clear {
+            approach(self.now.clear, far, distance / FLIGHT * dt)
         } else {
             damp(self.now.clear, free, 3.0, dt).min(distance)
         };
@@ -614,6 +795,31 @@ impl Camera {
                 blur: 1.0,
             }),
         }
+    }
+}
+
+impl Framing {
+    fn towards(&self, other: &Self, k: f32) -> Self {
+        let mix = |a: f32, b: f32| a + (b - a) * k;
+        Self {
+            distance: mix(self.distance, other.distance),
+            height: mix(self.height, other.height),
+            shoulder: mix(self.shoulder, other.shoulder),
+            fov: mix(self.fov, other.fov),
+            roll: mix(self.roll, other.roll),
+        }
+    }
+}
+
+/// The more room they take, the further back.
+fn group_framing(group: &Group) -> Framing {
+    Framing {
+        distance: (4.2 + 0.28 * (group.radius - 2.0)).clamp(4.2, 5.8),
+        // Over the shoulders of whoever stands between her and the camera.
+        height: GROUP_HEIGHT + 0.06 * (group.count as f32 - 3.0).clamp(0.0, 4.0),
+        shoulder: GROUP_SHOULDER,
+        fov: BASE_FOV + 0.05 * smoothstep(3.0, 7.0, group.radius),
+        roll: 0.0,
     }
 }
 
@@ -810,6 +1016,81 @@ mod tests {
             );
             assert!(eye.x > -2.55 && eye.x < 2.55, "{eye}");
         }
+    }
+
+    /// Someone about to strike far to the left of the picture.
+    fn crowd(feet: Vec3) -> CameraAsk {
+        CameraAsk {
+            fighting: true,
+            group: Some(Group {
+                center: feet + Vec3::new(-2.0, 0.0, -1.0),
+                radius: 6.0,
+                count: 4,
+                threat: Some(feet + Vec3::new(-6.0, 1.0, -0.5)),
+                veil: None,
+            }),
+            ..CameraAsk::default()
+        }
+    }
+
+    #[test]
+    fn a_group_turns_the_view_slowly_and_never_against_the_player() {
+        let physics = Physics::new();
+        let feet = slm_level::layout().arena_center;
+        let mut camera = Camera::title(0.0, feet);
+        camera.cut_to_play();
+        camera.snap(&physics, feet, Some(0.0));
+        let step = |camera: &mut Camera| {
+            let before = camera.direction().yaw;
+            let device = InputDevice::default();
+            camera.step(&cue(feet), crowd(feet), device, &physics, crate::STEP);
+            wrap_angle(camera.direction().yaw - before) / crate::STEP
+        };
+        // While she looks around, and for a moment after, it is her camera.
+        for i in 0..240 {
+            if i < 150 {
+                camera.look(0.0, 0.002);
+            }
+            assert_eq!(step(&mut camera), 0.0);
+        }
+        let mut turned = 0.0;
+        for _ in 0..360 {
+            let speed = step(&mut camera);
+            assert!((-1e-3..=GROUP_TURN + 1e-3).contains(&speed), "{speed}");
+            turned += speed * crate::STEP;
+        }
+        assert!(turned > 0.3, "{turned}");
+        // It stops as soon as he is in the picture instead of putting him in the middle.
+        let to = crowd(feet).group.unwrap().threat.unwrap() - camera.direction().eye;
+        let off = wrap_angle(yaw_of(flat(to)) - camera.direction().yaw).abs();
+        assert!((0.3..0.62).contains(&off), "{off}");
+    }
+
+    #[test]
+    fn a_leap_does_not_lift_the_picture() {
+        let physics = Physics::new();
+        let feet = slm_level::layout().arena_center;
+        let mut camera = Camera::title(0.0, feet);
+        camera.cut_to_play();
+        camera.snap(&physics, feet, Some(0.0));
+        let device = InputDevice::default();
+        for _ in 0..240 {
+            camera.step(&cue(feet), crowd(feet), device, &physics, crate::STEP);
+        }
+        let rest = camera.now.pivot.y;
+        let mut most: f32 = 0.0;
+        for i in 0..56 {
+            let t = i as f32 * crate::STEP;
+            let up = Vec3::Y * (5.06 * t - 11.0 * t * t).max(0.0);
+            let landing = Some(feet);
+            let ask = CameraAsk {
+                landing,
+                ..crowd(feet)
+            };
+            camera.step(&cue(feet + up), ask, device, &physics, crate::STEP);
+            most = most.max((camera.now.pivot.y - rest).abs());
+        }
+        assert!(most < 0.25, "{most}");
     }
 
     #[test]

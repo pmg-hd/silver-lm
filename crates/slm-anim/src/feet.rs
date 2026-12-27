@@ -20,6 +20,8 @@ pub enum Footing {
     Stand,
     /// The clip plants and lifts the feet; only the terrain is corrected.
     Clip,
+    /// The same, but these feet carry a turn: their balls stay where they are.
+    Plant(Contacts),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -214,7 +216,7 @@ impl Feet {
         scale: f32,
         dt: f32,
     ) {
-        let rolling = matches!(footing, Footing::Gait(_));
+        let rolling = matches!(footing, Footing::Gait(_) | Footing::Plant(_));
         let position = if rolling {
             rig.position(h.ball[side])
         } else {
@@ -278,7 +280,13 @@ impl Feet {
                     });
                 }
             }
-            Footing::Clip => {
+            Footing::Plant(planted) if planted[side] => {
+                foot.step = None;
+                foot.yaw = damp(foot.yaw, 0.0, 16.0, dt);
+                let pin = *foot.pin.get_or_insert(posed + foot.offset);
+                foot.offset = flat(pin - posed).clamp_length_max(0.35 * scale);
+            }
+            Footing::Clip | Footing::Plant(_) => {
                 (foot.pin, foot.step) = (None, None);
                 foot.offset = damp_vec3(foot.offset, Vec3::ZERO, 16.0, dt);
                 foot.yaw = damp(foot.yaw, 0.0, 16.0, dt);

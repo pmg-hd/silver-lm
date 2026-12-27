@@ -101,6 +101,19 @@ pub struct LevelState {
     pub checkpoint: CheckpointId,
 }
 
+/// Half the side of a crate of the arena.
+const ARENA_CRATE: f32 = 0.55;
+/// Where they stand: angle around the middle, from the entry, and distance to it. Away from the
+/// middle, so that leaps are free, and in front of the columns, so that throws find them.
+const ARENA_CRATES: [(f32, f32); 6] = [
+    (1.02, 9.4),
+    (2.02, 9.0),
+    (2.62, 9.8),
+    (3.62, 9.2),
+    (4.30, 9.6),
+    (5.22, 9.0),
+];
+
 impl LevelState {
     pub fn new(physics: &mut Physics) -> Self {
         let layout = slm_level::layout();
@@ -206,32 +219,39 @@ impl LevelState {
             let slm_level::Shape::Box(half) = solid.shape else {
                 continue;
             };
-            let pose = Pose::from_parts(solid.position, solid.rotation);
-            let info = ColliderInfo {
-                kind: ColliderKind::Entity,
-                surface: solid.surface,
-                runnable: false,
-            };
-            let shape = ColliderBuilder::cuboid(half.x, half.y, half.z).position(pose);
-            let collider = physics.add(shape, group::MOVING, info);
-            let yaw = slm_core::math::yaw_of(solid.rotation * Vec3::NEG_Z);
-            let place = Place {
-                position: solid.position,
-                yaw,
-            };
-            world.spawn((
-                place,
-                Prop {
-                    kind: PropKind::Crate,
-                    state: 1.0,
-                },
-                Crate {
-                    collider,
-                    turn: solid.rotation,
-                    half,
-                    life: CRATE_LIFE,
-                },
-            ));
+            spawn_crate(
+                world,
+                physics,
+                solid.position,
+                solid.rotation,
+                half,
+                solid.surface,
+            );
+        }
+        physics.step();
+    }
+
+    /// Whole crates in the hall, whatever was left of the ones before.
+    pub fn stock_arena(&self, world: &mut hecs::World, physics: &mut Physics) {
+        let center = self.layout.arena_center;
+        let old: Vec<_> = world
+            .query::<(hecs::Entity, &Place, &Crate)>()
+            .iter()
+            .filter(|(_, place, _)| {
+                place.position.distance(center) < self.layout.arena_radius + 1.0
+            })
+            .map(|(entity, _, crate_)| (entity, crate_.collider))
+            .collect();
+        for (entity, collider) in old {
+            world.despawn(entity).expect("the entity was just found");
+            physics.remove(collider);
+        }
+        let half = Vec3::splat(ARENA_CRATE);
+        for (turn, out) in ARENA_CRATES {
+            let around = Quat::from_rotation_y(turn);
+            let position = center + around * Vec3::Z * out + Vec3::Y * half.y;
+            let rotation = Quat::from_rotation_y(turn * 2.3);
+            spawn_crate(world, physics, position, rotation, half, SurfaceKind::Metal);
         }
         physics.step();
     }
@@ -563,6 +583,38 @@ pub struct Crate {
 
 /// Two cuts, one heavy blow or a handful of bullets.
 const CRATE_LIFE: f32 = 1.0;
+
+fn spawn_crate(
+    world: &mut hecs::World,
+    physics: &mut Physics,
+    position: Vec3,
+    turn: Quat,
+    half: Vec3,
+    surface: SurfaceKind,
+) {
+    let pose = Pose::from_parts(position, turn);
+    let info = ColliderInfo {
+        kind: ColliderKind::Entity,
+        surface,
+        runnable: false,
+    };
+    let shape = ColliderBuilder::cuboid(half.x, half.y, half.z).position(pose);
+    let collider = physics.add(shape, group::MOVING, info);
+    let yaw = slm_core::math::yaw_of(turn * Vec3::NEG_Z);
+    world.spawn((
+        Place { position, yaw },
+        Prop {
+            kind: PropKind::Crate,
+            state: 1.0,
+        },
+        Crate {
+            collider,
+            turn,
+            half,
+            life: CRATE_LIFE,
+        },
+    ));
+}
 
 impl Slab {
     fn step(&mut self, physics: &mut Physics, events: &mut Vec<GameEvent>, dt: f32) {

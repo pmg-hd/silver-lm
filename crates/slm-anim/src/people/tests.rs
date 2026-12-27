@@ -544,6 +544,7 @@ fn many_residents_grow_dress_and_walk() {
                 underwater: false,
                 physics: PhysicsRate::Full,
                 ground: &|_| Some((0.0, Vec3::Y)),
+                partner: None,
             };
             animator.update(&asset, library(), &view, &env, 1.0 / 60.0);
         }
@@ -579,6 +580,7 @@ fn hair_and_skirt_swing_and_come_to_rest() {
                 underwater: false,
                 physics: PhysicsRate::Full,
                 ground: &|_| Some((0.0, Vec3::Y)),
+                partner: None,
             };
             animator.update(&asset, library(), &view, &env, 1.0 / 60.0);
         }
@@ -662,6 +664,7 @@ fn the_shipped_kit_dresses_everybody() {
                 underwater: false,
                 physics: PhysicsRate::Full,
                 ground: &|_| Some((0.0, Vec3::Y)),
+                partner: None,
             };
             animator.update(&asset, library(), &view, &env, 1.0 / 60.0);
         }

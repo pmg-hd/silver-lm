@@ -36,6 +36,8 @@ pub(super) const ZIP_RELEASE: f32 = 0.84;
 
 const GATE_PULL_TIME: f32 = 1.25;
 const YANK_TIME: f32 = 0.45;
+/// The same for somebody light.
+const YANK_LIGHT: f32 = 0.30;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Swing {
@@ -102,6 +104,14 @@ impl Player {
             return;
         }
         let pressed = ctx.controls.peek(Buttons::GRAPPLE, 0.25);
+        self.points = if pressed {
+            ctx.controls.meant(Buttons::GRAPPLE)
+        } else {
+            ctx.controls.wish
+        };
+        if (pressed || self.grapple.pending) && self.try_hold(ctx) {
+            return;
+        }
         self.grapple.pending =
             pressed || (self.grapple.pending && ctx.controls.held(Buttons::GRAPPLE));
         if self.grapple.pending
@@ -144,7 +154,13 @@ impl Player {
                 if !self.grounded() {
                     return;
                 }
-                let duration = if hook.kind == HookKind::Foe(HookAction::Yank) {
+                let light = ctx
+                    .foes
+                    .iter()
+                    .any(|f| f.light && hook.target == Target::Foe(f.id));
+                let duration = if light {
+                    YANK_LIGHT
+                } else if hook.kind == HookKind::Foe(HookAction::Yank) {
                     YANK_TIME
                 } else {
                     GATE_PULL_TIME
@@ -475,6 +491,13 @@ impl Player {
         }
         self.grapple.release(ctx.events);
         self.enter(State::Ground);
+        if let Target::Foe(id) = hook.target
+            && ctx.controls.held(Buttons::GRAPPLE)
+            && self.grounded()
+            && let Some(foe) = ctx.foes.iter().find(|f| f.id == id && f.light).copied()
+        {
+            self.await_hold(ctx, &foe);
+        }
     }
 }
 

@@ -203,7 +203,16 @@ impl Physics {
     }
 
     pub fn info(&self, handle: ColliderHandle) -> ColliderInfo {
-        self.info[self.world.colliders[handle].user_data as usize]
+        let known = self.world.colliders.get(handle);
+        // A crate can break under her feet: what was hit in the last step may be gone.
+        known.map_or(
+            ColliderInfo {
+                kind: ColliderKind::Entity,
+                surface: SurfaceKind::Stone,
+                runnable: false,
+            },
+            |c| self.info[c.user_data as usize],
+        )
     }
 
     /// Material under a character standing at `point`; the terrain mixes grass and dirt.

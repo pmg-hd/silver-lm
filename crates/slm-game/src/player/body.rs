@@ -1,9 +1,12 @@
 //! Translates the simulation of Silver into what animation, camera and HUD consume.
 
 use glam::{Quat, Vec3};
+use slm_core::duet::{DuetId, DuetRole, duet};
 use slm_core::events::{Rub, Slider, SurfaceKind};
 use slm_core::math::{flat, yaw_forward};
-use slm_core::view::{ActorKind, ActorView, BeamView, BodyState, Expression, Fx, Motion, Side};
+use slm_core::view::{
+    ActorKind, ActorView, BeamView, BodyState, DuetView, Expression, Fx, Motion, Side,
+};
 use slm_level::metrics;
 
 use super::beam::{RAISED_HAND, ZIP_RELEASE, beam_progress};
@@ -39,6 +42,13 @@ pub enum Pace {
     Zip,
     Swim,
     Dive,
+}
+
+fn lead(id: DuetId) -> Motion {
+    Motion::Duet {
+        id,
+        role: DuetRole::Lead,
+    }
 }
 
 impl Player {
@@ -81,7 +91,11 @@ impl Player {
                 StrikeKind::Air(step) => Motion::AirLight { step },
                 StrikeKind::Launcher => Motion::Launcher,
                 StrikeKind::Light(step) => Motion::Light { step },
-                StrikeKind::Plunge | StrikeKind::Takedown(_) => Motion::Plunge,
+                // These have states of their own.
+                StrikeKind::Plunge
+                | StrikeKind::Takedown(_)
+                | StrikeKind::Leap
+                | StrikeKind::Counter(_) => Motion::Plunge,
             },
             State::Plunge { .. } => Motion::Plunge,
             State::Guard { .. } => Motion::ParryStance,
@@ -91,7 +105,27 @@ impl Player {
             State::Takedown(_) => Motion::Takedown,
             State::Fallen => Motion::Death,
             State::TakeSword => Motion::TakeSword,
+            State::Leap(leap) => Motion::Leap { style: leap.style },
+            State::Counter(c) => lead(c.duet),
+            State::Hold(hold) => lead(hold.duet),
         }
+    }
+
+    /// Her half of a move for two.
+    fn duet(&self) -> Option<DuetView> {
+        let (id, partner, anchor, yaw, clock) = match self.state {
+            State::Counter(c) => (c.duet, c.against.owner, c.anchor, c.yaw, c.clock),
+            State::Hold(h) => (h.duet, h.foe, h.anchor, h.yaw, h.clock),
+            _ => return None,
+        };
+        Some(DuetView {
+            id,
+            role: DuetRole::Lead,
+            partner,
+            anchor,
+            yaw,
+            clock,
+        })
     }
 
     fn progress(&self) -> f32 {
@@ -118,6 +152,9 @@ impl Player {
             State::Floored => (self.time / tuning::FLOORED_TIME).min(1.0),
             State::Takedown(_) => (self.time / tuning::TAKEDOWN_TIME).min(1.0),
             State::TakeSword => (self.time / TAKE_SWORD_TIME).min(1.0),
+            State::Leap(leap) => leap.progress(self.time),
+            State::Counter(c) => (c.clock / duet(c.duet).length).min(1.0),
+            State::Hold(h) => (h.clock / duet(h.duet).length).clamp(0.0, 1.0),
             _ => 0.0,
         }
     }
@@ -190,6 +227,8 @@ impl Player {
             turn_rate: self.turn_rate,
             exertion: self.exertion,
             face: self.expression(),
+            duet: self.duet(),
+            ..BodyState::default()
         };
         ActorView {
             id: 0,
@@ -229,6 +268,23 @@ impl Player {
             return None;
         }
         let ahead = self.facing();
+        // In a move of two her eyes are on him: the head is the first thing to come back.
+        let him = match self.state {
+            State::Leap(leap) => Some(leap.eyes_on()),
+            State::Counter(c) => Some(self.pos + c.against.toward * 1.2),
+            State::Hold(h) if h.over() => Some(self.pos + ahead * 6.0),
+            State::Hold(_) => return None,
+            _ => None,
+        };
+        if let Some(feet) = him {
+            let point = feet.with_y(self.pos.y + 1.5);
+            let toward = (point - head).normalize_or(ahead);
+            return (toward.dot(ahead) > 0.1).then_some(point);
+        }
+        if let Some(point) = self.watched {
+            let toward = (point - head).normalize_or(ahead);
+            return (toward.dot(ahead) > -0.2).then_some(point);
+        }
         // Something she can hook catches her eye, then whatever the player looks at.
         let hook = self.grapple.marker.map(|m| m.hook.position);
         let point = hook.unwrap_or(head + camera_forward * 12.0);
@@ -317,6 +373,8 @@ impl Player {
             // The fight never turns the camera by itself.
             State::Attack(_) if !self.grounded() => (Pace::Air, None),
             State::Plunge { landed: false } => (Pace::Air, None),
+            // The way through the air is short: the view stays where it is.
+            State::Leap(_) | State::Counter(_) | State::Hold(_) => (Pace::Calm, None),
             State::Attack(_)
             | State::Plunge { .. }
             | State::Guard { .. }

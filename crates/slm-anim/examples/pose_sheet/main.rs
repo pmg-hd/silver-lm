@@ -3,9 +3,12 @@
 //! ```text
 //! cargo run -p slm-anim --example pose_sheet -- --out DIR [--model MODEL.glb] [--clips CLIPS.glb]
 //!     [--only NAME,NAME] [--columns N] [--rows N] [--size FACTOR] [--zoom FACTOR] [--raw] [--bones]
+//!     [--views front,side,quarter,top,game] [--from SECONDS] [--to SECONDS]
+//!     [--wide FACTOR] [--alone]
 //! ```
 //!
-//! Every motion takes two rows, front and side view, and every column is one moment in time. The
+//! Every motion takes one row per view, and every column is one moment in time. A scene with two
+//! bodies poses the held one first, as the game does. The
 //! animator runs at 60 Hz in between, exactly as in the game. `--raw` plays library clips
 //! untouched instead, `--bones` draws the simulated hair and cloth chains. `--size` enlarges the
 //! cells, `--zoom` the characters inside them. Weapons come from `assets/models` when present.
@@ -21,7 +24,7 @@ use slm_core::view::{ActorKind, ActorView, Motion};
 
 mod raster;
 mod scenes;
-use raster::{Canvas, View};
+use raster::{Angle, Canvas, View};
 use scenes::Scene;
 
 struct Options {
@@ -35,6 +38,13 @@ struct Options {
     zoom: f32,
     raw: bool,
     bones: bool,
+    views: Vec<Angle>,
+    from: f32,
+    to: Option<f32>,
+    /// Width of a cell; moves with two bodies need more.
+    wide: f32,
+    /// Leaves out the other body, who may hide her.
+    alone: bool,
 }
 
 impl Options {
@@ -50,6 +60,11 @@ impl Options {
             zoom: 1.0,
             raw: false,
             bones: false,
+            views: vec![Angle::Front, Angle::Side],
+            from: 0.0,
+            to: None,
+            wide: 1.0,
+            alone: false,
         };
         let mut args = std::env::args().skip(1);
         while let Some(flag) = args.next() {
@@ -64,6 +79,16 @@ impl Options {
                 "--size" => options.size = value()?.parse()?,
                 "--zoom" => options.zoom = value()?.parse()?,
                 "--raw" => options.raw = true,
+                "--alone" => options.alone = true,
+                "--wide" => options.wide = value()?.parse()?,
+                "--from" => options.from = value()?.parse()?,
+                "--to" => options.to = Some(value()?.parse()?),
+                "--views" => {
+                    options.views = value()?
+                        .split(',')
+                        .map(|name| Angle::parse(name).with_context(|| format!("no view {name}")))
+                        .collect::<Result<_>>()?
+                }
                 "--bones" => options.bones = true,
                 other => bail!("unknown option {other}"),
             }
@@ -98,7 +123,7 @@ impl Layout {
             .w_axis
             .y;
         let cell = (
-            (CELL.0 * options.size) as usize,
+            (CELL.0 * options.size * options.wide) as usize,
             (CELL.1 * options.size) as usize,
         );
         Self {
@@ -107,12 +132,12 @@ impl Layout {
         }
     }
 
-    fn view(&self, column: usize, row: usize, center: Vec3, side: bool) -> View {
+    fn view(&self, column: usize, row: usize, center: Vec3, angle: Angle) -> View {
         View::new(
             (column * self.cell.0, row * self.cell.1),
             self.cell,
             center,
-            side,
+            angle,
             self.scale,
         )
     }
@@ -159,50 +184,110 @@ fn main() -> Result<()> {
 
 const STEP: f32 = 1.0 / 60.0;
 
+/// One body of a scene.
+struct Performer<'a> {
+    asset: &'a CharacterAsset,
+    animator: Animator,
+}
+
+impl Performer<'_> {
+    fn step(
+        &mut self,
+        library: &ClipLibrary,
+        actor: &ActorView,
+        scene: &Scene,
+        t: f32,
+        partner: Option<&Performer>,
+    ) {
+        let find = |name: &str| {
+            let other = partner?;
+            other.animator.joint_transform(other.asset, name)
+        };
+        let env = AnimEnv {
+            wind: Vec3::new(0.8, 0.0, 0.4),
+            time: t + 10.0,
+            underwater: actor.body.motion == Motion::Dive,
+            physics: PhysicsRate::Full,
+            ground: &|p| scene.ground(p),
+            partner: Some(&find),
+        };
+        self.animator.update(self.asset, library, actor, &env, STEP);
+    }
+}
+
 fn motion_sheets(options: &Options, asset: &CharacterAsset, library: &ClipLibrary) -> Result<()> {
     let (layout, armoury) = (Layout::new(options, asset), Armoury::open());
     let cell = layout.cell;
+    let views = options.views.len();
     let scenes: Vec<Scene> = scenes::all()
         .into_iter()
         .filter(|s| options.wants(s.name))
         .collect();
+    let soldier = if scenes.iter().any(|s| s.other.is_some()) {
+        Some(CharacterAsset::load("models/trooper.glb")?)
+    } else {
+        None
+    };
     for (page, scenes) in scenes.chunks(options.rows).enumerate() {
-        let mut canvas = Canvas::new(cell.0 * options.columns, cell.1 * 2 * scenes.len());
+        let mut canvas = Canvas::new(cell.0 * options.columns, cell.1 * views * scenes.len());
         for (row, scene) in scenes.iter().enumerate() {
-            let mut animator = Animator::new(asset, library);
+            let perform = |asset| Performer {
+                asset,
+                animator: Animator::new(asset, library),
+            };
+            let mut one = perform(asset);
+            let mut other = soldier
+                .as_ref()
+                .filter(|_| scene.other.is_some())
+                .map(perform);
             let mut t = -scene.lead;
-            let interval = scene.seconds / (options.columns - 1).max(1) as f32;
+            let until = options.to.unwrap_or(scene.seconds);
+            let interval = (until - options.from) / (options.columns - 1).max(1) as f32;
             for column in 0..options.columns {
-                let until = interval * column as f32;
-                let mut actor = scene.actor(t);
-                while t <= until {
-                    actor = scene.actor(t);
-                    let env = AnimEnv {
-                        wind: Vec3::new(0.8, 0.0, 0.4),
-                        time: t + 10.0,
-                        underwater: actor.body.motion == Motion::Dive,
-                        physics: PhysicsRate::Full,
-                        ground: &|p| scene.ground(p),
-                    };
-                    animator.update(asset, library, &actor, &env, STEP);
+                let until = options.from + interval * column as f32;
+                let (mut actor, mut second) = (scene.actor(t), scene.second(t));
+                while t <= until + 1e-4 {
+                    (actor, second) = (scene.actor(t), scene.second(t));
+                    if let (Some(other), Some(actor)) = (&mut other, &second) {
+                        other.step(library, actor, scene, t, None);
+                    }
+                    one.step(library, &actor, scene, t, other.as_ref());
                     t += STEP;
                 }
-                for (i, side) in [false, true].into_iter().enumerate() {
-                    let origin = (column * cell.0, (row * 2 + i) * cell.1);
-                    let center = actor
-                        .position
-                        .with_y((actor.position.y - 0.25).max(0.0) + actor.position.y.min(0.0));
-                    let view = layout.view(column, row * 2 + i, center, side);
+                for (i, &angle) in options.views.iter().enumerate() {
+                    let line = row * views + i;
+                    let origin = (column * cell.0, line * cell.1);
+                    let center = match angle {
+                        Angle::Game | Angle::Top => scene.camera(t),
+                        _ if scene.other.is_some() => scene.camera(t),
+                        _ => actor
+                            .position
+                            .with_y((actor.position.y - 0.25).max(0.0) + actor.position.y.min(0.0)),
+                    };
+                    let view = layout.view(column, line, center, angle);
                     canvas.ground(&view);
                     for (center, half) in &scene.blocks {
                         canvas.block(&view, Mat4::IDENTITY, *center, *half, [0.16, 0.16, 0.2]);
                     }
                     canvas.flatten();
-                    canvas.skinned(&view, &asset.model, animator.palette());
-                    if options.bones {
-                        draw_chains(&mut canvas, &view, asset, &animator);
+                    let one_id = actor.id;
+                    let bodies = [
+                        (Some(&one), Some(&actor)),
+                        (other.as_ref(), second.as_ref()),
+                    ];
+                    for (who, actor) in bodies {
+                        let (Some(who), Some(actor)) = (who, actor) else {
+                            continue;
+                        };
+                        if options.alone && actor.id != one_id {
+                            continue;
+                        }
+                        canvas.skinned(&view, &who.asset.model, who.animator.palette());
+                        if options.bones {
+                            draw_chains(&mut canvas, &view, who.asset, &who.animator);
+                        }
+                        draw_weapons(&mut canvas, &view, actor, who.animator.sockets(), &armoury);
                     }
-                    draw_weapons(&mut canvas, &view, &actor, animator.sockets(), &armoury);
                     if let Some(target) = actor.body.reach {
                         canvas.block(
                             &view,
@@ -212,7 +297,7 @@ fn motion_sheets(options: &Options, asset: &CharacterAsset, library: &ClipLibrar
                             [0.1, 1.0, 1.0],
                         );
                     }
-                    if !side {
+                    if i == 0 {
                         canvas.text(origin.0 + 4, origin.1 + cell.1 - 12, &format!("{until:.2}"));
                         if column == 0 {
                             canvas.text(origin.0 + 4, origin.1 + 4, scene.name);
@@ -299,6 +384,7 @@ fn draw_weapons(
                 }
             }
         }
+        ActorKind::Trooper if load.disarmed => {}
         ActorKind::Trooper => {
             let m = s.hand_right;
             if armoury.draw(canvas, view, "rifle", m) {
@@ -358,9 +444,9 @@ fn raw_sheets(options: &Options, asset: &CharacterAsset, library: &ClipLibrary) 
             for column in 0..options.columns {
                 let time = clip.duration * column as f32 / (options.columns - 1).max(1) as f32;
                 let palette = asset.clip_palette(library, clip, time);
-                for (i, side) in [false, true].into_iter().enumerate() {
+                for (i, angle) in [Angle::Front, Angle::Side].into_iter().enumerate() {
                     let origin = (column * cell.0, (row * 2 + i) * cell.1);
-                    let view = layout.view(column, row * 2 + i, Vec3::ZERO, side);
+                    let view = layout.view(column, row * 2 + i, Vec3::ZERO, angle);
                     canvas.ground(&view);
                     canvas.skinned(&view, &asset.model, &palette);
                     let hand = asset.humanoid.hand[1];
@@ -379,10 +465,10 @@ fn raw_sheets(options: &Options, asset: &CharacterAsset, library: &ClipLibrary) 
                         Vec3::new(0.012, 0.012, 0.1),
                         [0.9, 0.2, 0.1],
                     );
-                    if column == 0 && !side {
+                    if column == 0 && i == 0 {
                         canvas.text(origin.0 + 4, origin.1 + 4, &clip.name);
                     }
-                    if !side {
+                    if i == 0 {
                         canvas.text(origin.0 + 4, origin.1 + cell.1 - 12, &format!("{time:.2}"));
                     }
                 }

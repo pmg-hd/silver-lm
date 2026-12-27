@@ -38,6 +38,10 @@ The full design is in [docs/PROLOGUE.md](docs/PROLOGUE.md).
 
 Vaulting, wall running, ledge grabbing and landing rolls are contextual and need no button.
 
+Among several enemies the stick or WASD says who and the button says what: a light attack leaps to the enemy in that
+direction, a parry at the last moment turns a blow from behind against its owner, and the grapple close to a soldier
+seizes him and throws him where you point. `silver --arena` opens a hall to practise.
+
 ## Download
 
 Every push to `main` is tested and published as the

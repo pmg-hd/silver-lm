@@ -1,10 +1,10 @@
-//! Markers of a fight: enemies, reticle, lock-on, grapple, boss and pain.
+//! Markers of a fight: enemies, reticle, lock-on, grapple, boss, pain and blows from out of sight.
 
 use std::collections::HashMap;
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
 
 use glam::{Vec2, Vec3};
-use slm_core::ui_model::EnemyBar;
+use slm_core::ui_model::{EnemyBar, Warning};
 
 use super::HudCx;
 use crate::anim::{Feel, Spring, lerp, smooth};
@@ -61,12 +61,23 @@ pub struct Combat {
     grapple: Fade<slm_core::ui_model::GrappleMarker>,
     ready: Spring,
     lock: Fade<Vec3>,
+    alarms: Vec<Alarm>,
     pain: f32,
+}
+
+/// A blow from out of sight, kept while it fades.
+struct Alarm {
+    warning: Warning,
+    shown: Spring,
+    present: bool,
 }
 
 /// Enemy health is warm, everything that belongs to Silver is cold.
 const ENEMY: Color = Color::hex(0xFF9C85);
 const ENEMY_DEEP: Color = Color::hex(0xEE5B4E);
+
+/// Seconds in which the arcs of a blow from out of sight close.
+const ALARM_TIME: f32 = 0.8;
 
 impl Combat {
     pub fn low_health(&mut self, cx: &mut HudCx<'_>) {
@@ -94,6 +105,37 @@ impl Combat {
         self.draw_lock(cx);
         self.draw_reticle(cx);
         draw_threats(cx);
+        self.draw_alarms(cx);
+    }
+
+    fn draw_alarms(&mut self, cx: &mut HudCx<'_>) {
+        for alarm in &mut self.alarms {
+            alarm.present = false;
+        }
+        for warning in &cx.model.warnings {
+            // They have no name; whoever strikes moves little from one picture to the next.
+            let near = |a: &&mut Alarm| !a.present && a.warning.pos.distance(warning.pos) < 1.2;
+            match self.alarms.iter_mut().find(near) {
+                Some(alarm) => {
+                    alarm.warning = *warning;
+                    alarm.present = true;
+                }
+                None => self.alarms.push(Alarm {
+                    warning: *warning,
+                    shown: Spring::default(),
+                    present: true,
+                }),
+            }
+        }
+        for alarm in &mut self.alarms {
+            if !alarm.present {
+                alarm.warning.left -= cx.dt;
+            }
+            let on = f32::from(u8::from(alarm.present));
+            let shown = alarm.shown.step(on, Feel::SNAP, cx.dt);
+            draw_alarm(cx, &alarm.warning, shown.clamp(0.0, 1.0));
+        }
+        self.alarms.retain(|a| a.present || a.shown.value > 0.02);
     }
 
     fn draw_enemies(&mut self, cx: &mut HudCx<'_>) {
@@ -458,4 +500,48 @@ fn draw_threats(cx: &mut HudCx<'_>) {
         cx.canvas
             .add(tip(Vec2::new(7.0, 10.0)).fill(ENEMY_DEEP.fade(0.95 * alpha)));
     }
+}
+
+/// Two arcs that close on the direction of a blow and meet when it lands: where from, and when.
+fn draw_alarm(cx: &mut HudCx<'_>, warning: &Warning, shown: f32) {
+    let mut direction = warning.pos - cx.model.player_anchor;
+    direction.y = 0.0;
+    if shown < 0.02 || direction.length_squared() < 1e-4 {
+        return;
+    }
+    let center = cx.canvas.size * 0.5;
+    let bearing = cx.view.bearing(direction);
+    let left = (warning.left / ALARM_TIME).clamp(0.0, 1.0);
+    // From the glint on it is brighter: now is the time to answer.
+    let now = smooth(0.46, 0.38, warning.left);
+    let color = if warning.unblockable {
+        ENEMY_DEEP
+    } else {
+        GOLD.mix(PEARL, now)
+    };
+    // Outside the arcs of pain, above the subtitles.
+    let radius = 300.0;
+    let thick = lerp(6.0, 9.0, now);
+    let open = 0.03 + 0.46 * left;
+    let length = lerp(0.26, 0.32, now);
+    for side in [-1.0, 1.0] {
+        let near = bearing + side * open;
+        let start = near.min(near + side * length).rem_euclid(TAU);
+        cx.canvas.add(
+            Shape::arc(center, radius + 2.0, thick + 8.0, start, length)
+                .soft(7.0)
+                .fill(BLACK.fade(0.4 * shown)),
+        );
+        cx.canvas
+            .add(Shape::arc(center, radius, thick, start, length).fill(color.fade(0.95 * shown)));
+    }
+    let out = Vec2::new(bearing.sin(), -bearing.cos());
+    let tip = |half| Shape::triangle(center + out * (radius + 20.0), half).rotate(bearing);
+    let size = Vec2::new(11.0, 16.0) * lerp(0.85, 1.25, now) * lerp(1.5, 1.0, shown);
+    cx.canvas.add(
+        tip(size + Vec2::splat(4.0))
+            .soft(6.0)
+            .fill(BLACK.fade(0.4 * shown)),
+    );
+    cx.canvas.add(tip(size).fill(color.fade(0.95 * shown)));
 }

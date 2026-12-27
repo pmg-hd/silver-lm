@@ -16,6 +16,7 @@ use slm_core::scene::SceneFrame;
 use slm_core::settings::Settings;
 use slm_core::ui_model::HudModel;
 use slm_game::Game;
+use slm_game::scenario::Scenario;
 use slm_render::Renderer;
 use slm_ui::{Screen, Ui, UiCommand, UiPaint, UiUpdate};
 
@@ -71,7 +72,7 @@ fn pause_if_playing(ui: &mut Ui) {
     }
 }
 
-pub fn run(mut settings: Settings) -> Result<()> {
+pub fn run(mut settings: Settings, scenario: Scenario) -> Result<()> {
     let assets = slm_core::assets::root();
     ensure!(assets.join("locales").is_dir(), anyhow::anyhow!("no assets in {}", assets.display()).context(Failure::Files));
     let sdl = sdl3::init()?;
@@ -109,7 +110,8 @@ pub fn run(mut settings: Settings) -> Result<()> {
     let mut ui =
         Ui::new(renderer.device(), renderer.queue(), renderer.output_format(), text).context(Failure::Files)?;
     ui.set_key_names(input::key_names());
-    let mut progress = preferences::load_progress();
+    // The arena neither continues a journey nor leaves a trace of itself.
+    let mut progress = if scenario.is_arena() { None } else { preferences::load_progress() };
     ui.offer_continue(progress.is_some());
     ui.show(Screen::Loading);
 
@@ -173,8 +175,8 @@ pub fn run(mut settings: Settings) -> Result<()> {
                         // The game is fully playable without a sound card.
                         Err(e) => log::warn!("running without sound: {e:#}"),
                     }
-                    session = Some(Session { stage, game: Game::new(settings.gameplay, settings.controls), audio: control });
-                    ui.show(Screen::Title);
+                    session = Some(Session { stage, game: Game::with_scenario(settings.gameplay, settings.controls, scenario), audio: control });
+                    ui.show(if scenario.is_arena() { Screen::Playing } else { Screen::Title });
                     // Uploading took a while: do not let the title animation jump.
                     last = Instant::now();
                 }
@@ -321,10 +323,11 @@ pub fn run(mut settings: Settings) -> Result<()> {
                 }
                 UiCommand::BackToTitle => {
                     if let Some(s) = &mut session {
-                        s.game = Game::new(settings.gameplay, settings.controls);
+                        s.game = Game::with_scenario(settings.gameplay, settings.controls, scenario);
                         s.stage.reset();
                     }
-                    ui.show(Screen::Title);
+                    // The arena has no title: leaving it starts it again.
+                    ui.show(if scenario.is_arena() { Screen::Playing } else { Screen::Title });
                 }
             }
         }

@@ -3,6 +3,8 @@
 use glam::{Quat, Vec3};
 use slm_core::view::{ActorKind, ActorView, BodyState, Fx, Loadout, Motion, Side};
 
+mod pairs;
+
 /// Writes the state of an actor at a moment.
 pub type Script = Box<dyn Fn(f32, &mut ActorView)>;
 
@@ -19,9 +21,32 @@ pub struct Scene {
     /// Position and state at `t` seconds; negative during the lead-in.
     pub script: Script,
     pub blocks: Vec<Block>,
+    /// A soldier who takes part.
+    pub other: Option<Script>,
+    /// Where the camera of a scene for two looks at, by second.
+    pub camera: Box<dyn Fn(f32) -> Vec3>,
 }
 
 impl Scene {
+    pub fn camera(&self, t: f32) -> Vec3 {
+        (self.camera)(t)
+    }
+
+    pub fn second(&self, t: f32) -> Option<ActorView> {
+        let script = self.other.as_ref()?;
+        let mut actor = ActorView {
+            id: 201,
+            kind: ActorKind::Trooper,
+            position: Vec3::ZERO,
+            rotation: Quat::IDENTITY,
+            body: BodyState::default(),
+            loadout: Loadout::default(),
+            fx: Fx::default(),
+        };
+        script(t, &mut actor);
+        Some(actor)
+    }
+
     pub fn actor(&self, t: f32) -> ActorView {
         let mut actor = ActorView {
             id: 4,
@@ -62,6 +87,7 @@ const BARE: Loadout = Loadout {
     blade_charge: 0.0,
     blade_trail: 0.0,
     shield: false,
+    disarmed: false,
 };
 const SWORD: Loadout = Loadout {
     sword_out: 1.0,
@@ -86,6 +112,8 @@ fn scene(
         lead: 0.5,
         script: Box::new(script),
         blocks: Vec::new(),
+        other: None,
+        camera: Box::new(|_| Vec3::ZERO),
     }
 }
 
@@ -114,6 +142,7 @@ pub fn all() -> Vec<Scene> {
     scenes.extend(combat());
     scenes.extend(story());
     scenes.extend(enemies());
+    scenes.extend(pairs::all());
     scenes
 }
 
@@ -398,6 +427,13 @@ fn combat() -> Vec<Scene> {
         acting("light 1", SWORD, Motion::Light { step: 1 }, 0.55),
         acting("light 2", SWORD, Motion::Light { step: 2 }, 0.65),
         acting("light 3", SWORD, Motion::Light { step: 3 }, 0.85),
+        // The simulation turns her at once to somebody behind her.
+        scene("light behind", SWORD, 0.8, |t, a| {
+            act(a, Motion::Light { step: 0 }, 0.55, t);
+            if t < 0.0 {
+                a.rotation = Quat::from_rotation_y(2.8);
+            }
+        }),
         acting("launcher", SWORD, Motion::Launcher, 0.6),
         aloft("air light 0", Motion::AirLight { step: 0 }, 0.4),
         aloft("air light 1", Motion::AirLight { step: 1 }, 0.4),

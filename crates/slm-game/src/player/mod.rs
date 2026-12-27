@@ -9,6 +9,10 @@
 //! * [`water`] — swimming and diving;
 //! * [`strike`] — the sword: combos, launcher, plunge, takedowns, the altar;
 //! * [`guard`] — parries, hits, falls and vials;
+//! * [`leap`] — from one enemy to the next;
+//! * [`counter`] — blows from where she is not looking;
+//! * [`hold`] — grabs and throws, and what the grapple button means;
+//! * [`flow`] — the chain of a fight;
 //! * [`arms`] — weapons in her hands and the pistols, which work on top of other moves;
 //! * [`body`] — what the animation system and the camera get to know.
 //!
@@ -21,8 +25,12 @@ mod air;
 mod arms;
 mod beam;
 mod body;
+mod counter;
+mod flow;
 mod ground;
 mod guard;
+mod hold;
+mod leap;
 mod strike;
 mod traverse;
 mod wall;
@@ -30,23 +38,28 @@ mod water;
 
 use bitflags::bitflags;
 use glam::{Quat, Vec3};
+use slm_core::duet::{Mark, duet};
 use slm_core::events::GameEvent;
 use slm_core::input::Buttons;
 use slm_core::math::{approach, damp, damp_vec3, flat, wrap_angle, yaw_forward, yaw_of};
-use slm_core::view::{ActorId, Motion};
+use slm_core::view::Motion;
 
 pub use air::Air;
 pub use arms::{Arms, Guns};
 pub use beam::{Pull, Swing, Zip};
 pub use body::{CameraCue, Pace};
+pub use counter::{Counter, Threat};
+pub use flow::Flow;
 pub use ground::{Dodge, Slide};
 pub use guard::{Answer, Incoming};
+pub use hold::{FAct, Grip, Hold, f_act};
+pub use leap::Leap;
 pub use strike::{Attack, Combo, Takedown};
 pub use traverse::{Climb, Hang, Vault};
 pub use wall::WallRun;
 pub use water::depth_at;
 
-use crate::combat::aim::Foe;
+use crate::combat::aim::{self, Foe};
 use crate::combat::shots::Bullet;
 use crate::combat::{PlayerActs, Strike, tuning};
 use crate::grapple::{Candidate, Grapple};
@@ -104,6 +117,8 @@ pub enum State {
         fresh: bool,
         /// It has already stopped a blow, so there is nothing left to wait for.
         met: bool,
+        /// The light melee blow it was raised against, if there was one.
+        against: Option<Threat>,
     },
     /// A perfect parry just happened.
     Deflect,
@@ -113,6 +128,12 @@ pub enum State {
     /// Defeated.
     Fallen,
     TakeSword,
+    /// On her way to the next enemy.
+    Leap(Leap),
+    /// Turning under a blow and answering it.
+    Counter(Counter),
+    /// Seizing and throwing somebody.
+    Hold(Hold),
 }
 
 bitflags! {
@@ -192,8 +213,21 @@ pub struct Player {
     pub strike: Option<Strike>,
     /// Bullets fired since the combat system last took them.
     pub shots: Vec<Bullet>,
-    /// Enemy held by a takedown that just started, and where it looks.
-    pub grabbed: Option<(ActorId, Vec3)>,
+    /// What she wants of the enemy in her hands during this step.
+    pub grabbed: Option<Grip>,
+    pub flow: Flow,
+    /// Enough enemies around her for the moves of a crowd.
+    pub crowded: bool,
+    /// Whoever is close but behind a corner: her hand does not reach him.
+    walled: Vec<slm_core::view::ActorId>,
+    /// In a crowd her head stays on the threat: who strikes next, or whoever is close.
+    watched: Option<Vec3>,
+    /// Where the stick points for the grapple button: at the press, or now if there was none.
+    pub points: Vec3,
+    /// Where she was at the last press of the light attack: directions of the stick start there.
+    lit_from: Vec3,
+    /// How much wider the windows of defence are, see `GameplaySettings::timing_assist`.
+    pub timing_assist: f32,
     guard_rest: f32,
     /// Seconds since something hurt her.
     unhurt: f32,
@@ -253,6 +287,13 @@ impl Player {
             strike: None,
             shots: Vec::new(),
             grabbed: None,
+            flow: Flow::default(),
+            crowded: false,
+            walled: Vec::new(),
+            watched: None,
+            points: Vec3::ZERO,
+            lit_from: pod,
+            timing_assist: 1.0,
             guard_rest: 0.0,
             unhurt: 0.0,
             dodge_from: Vec3::ZERO,
@@ -303,6 +344,7 @@ impl Player {
         self.strike = None;
         self.shots.clear();
         self.grabbed = None;
+        self.flow.end();
         self.visual_offset = Vec3::ZERO;
         self.tilt = Quat::IDENTITY;
         self.turn_rate = 0.0;
@@ -343,20 +385,23 @@ impl Player {
 
     /// True while nothing can hurt her.
     pub fn is_invulnerable(&self) -> bool {
-        let untouchable = matches!(
-            self.state,
+        let untouchable = match &self.state {
             State::Wake { .. }
-                | State::Zip(_)
-                | State::Takedown(_)
-                | State::TakeSword
-                | State::Fallen
-        );
+            | State::Zip(_)
+            | State::Takedown(_)
+            | State::TakeSword
+            | State::Fallen => true,
+            State::Leap(leap) => leap.airborne(self.time),
+            State::Hold(hold) => hold.holding(),
+            _ => false,
+        };
         self.invulnerable > 0.0 || untouchable
     }
 
     /// Cancel windows of the current move.
     pub fn cancels(&self) -> Cancel {
         let after = |t: f32, set: Cancel| if self.time >= t { set } else { Cancel::empty() };
+        let opens = |free: bool| if free { Cancel::all() } else { Cancel::empty() };
         match self.state {
             State::Wake { .. } => Cancel::empty(),
             State::Ground | State::Crouch | State::Land { hard: false } => Cancel::all(),
@@ -424,6 +469,33 @@ impl Player {
             State::Takedown(_) => after(tuning::TAKEDOWN_TIME * 0.72, Cancel::all()),
             State::TakeSword => after(1.35, Cancel::all()),
             State::Fallen => Cancel::empty(),
+            State::Leap(leap) if self.time < leap.drive => Cancel::DODGE | Cancel::GUARD,
+            // The cut has landed in its first step: defence need not wait for the knees.
+            State::Leap(leap) => {
+                after(leap.contact() + 0.02, Cancel::DODGE | Cancel::GUARD)
+                    | after(leap.contact() + tuning::LEAP_FREE, Cancel::all())
+            }
+            State::Counter(c) => {
+                let duet = duet(c.duet);
+                let answered = c.clock > duet.mark(Mark::Answer) + 0.02;
+                let defence = if answered {
+                    Cancel::DODGE | Cancel::GUARD
+                } else {
+                    Cancel::empty()
+                };
+                defence | opens(c.clock >= duet.mark(Mark::Free))
+            }
+            State::Hold(hold) => {
+                let duet = duet(hold.duet);
+                if hold.clock < duet.mark(Mark::Grip) {
+                    Cancel::DODGE | Cancel::GUARD
+                } else if hold.over() && hold.clock < duet.mark(Mark::Free) {
+                    // Nothing protects her any more from the moment she lets go.
+                    Cancel::DODGE | Cancel::GUARD
+                } else {
+                    opens(hold.clock >= duet.mark(Mark::Free))
+                }
+            }
         }
     }
 
@@ -443,6 +515,13 @@ impl Player {
         }
         if self.dodge_rest == 0.0 {
             self.dodge_chain = 0;
+        }
+
+        self.crowded = aim::crowded(ctx.foes, self.pos);
+        self.look_for_walls(ctx);
+        self.watched = self.crowded.then(|| self.threat(ctx)).flatten();
+        if ctx.controls.pressed(Buttons::LIGHT) {
+            self.lit_from = self.pos;
         }
 
         // Under something low without having crouched (put there, or it came down): duck first, or
@@ -494,11 +573,18 @@ impl Player {
             State::Takedown(takedown) => self.takedown_step(ctx, takedown),
             State::Fallen => self.fallen_step(ctx),
             State::TakeSword => self.take_sword_step(ctx),
+            State::Leap(leap) => self.leap_step(ctx, leap),
+            State::Counter(counter) => self.counter_step(ctx, counter),
+            State::Hold(hold) => self.hold_step(ctx, hold),
         }
         self.water_step(ctx);
         self.drink_step(ctx);
         self.arms_step(ctx);
-        let attacking = matches!(self.state, State::Attack(_) | State::Plunge { .. });
+        self.flow_step(ctx);
+        let attacking = matches!(
+            self.state,
+            State::Attack(_) | State::Plunge { .. } | State::Leap(_)
+        );
         self.combo.step(attacking, self.grounded(), dt);
         self.settle_visuals(dt);
         let turn = wrap_angle(self.yaw - yaw) / dt;
@@ -507,12 +593,33 @@ impl Player {
         self.exertion_step(ctx);
     }
 
+    /// The head of whoever deserves her attention. A blow on its way comes before all the rest.
+    fn threat(&self, ctx: &Ctx) -> Option<Vec3> {
+        let worth = |f: &aim::Foe| {
+            let to = flat(f.feet - self.pos);
+            let blow = f.contact.map_or(0.0, |left| 4.0 - 2.0 * left.min(1.0));
+            to.length() + 1.2 * to.angle_between(self.facing()) - blow
+        };
+        ctx.foes
+            .iter()
+            .filter(|f| f.alert && !f.floored)
+            .min_by(|a, b| worth(a).total_cmp(&worth(b)))
+            .map(|f| f.feet + Vec3::Y * 1.5)
+    }
+
     /// True while a move follows a precomputed path.
     fn on_rails(&self) -> bool {
-        matches!(
-            self.state,
-            State::Wake { .. } | State::Vault(_) | State::Hang(_) | State::Climb(_) | State::Zip(_)
-        )
+        match &self.state {
+            State::Wake { .. }
+            | State::Vault(_)
+            | State::Hang(_)
+            | State::Climb(_)
+            | State::Zip(_)
+            | State::Counter(_)
+            | State::Hold(_) => true,
+            State::Leap(leap) => leap.airborne(self.time),
+            _ => false,
+        }
     }
 
     fn wake_step(&mut self, ctx: &mut Ctx, awake: bool) {
@@ -577,6 +684,7 @@ impl Player {
             State::Hang(_) | State::Dive { .. } | State::Swing(_) => 0.7,
             State::Slide(_) | State::Vault(_) | State::Dodge(_) => 0.8,
             State::Attack(_) | State::Plunge { .. } | State::Takedown(_) => 0.8,
+            State::Leap(_) | State::Counter(_) | State::Hold(_) => 0.8,
             State::Hurt | State::Floored => 1.0,
             _ => 0.1,
         };

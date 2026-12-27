@@ -23,6 +23,7 @@
 //! [`Arms::all`]: crate::player::Arms::all
 
 pub mod aim;
+mod bodies;
 mod hud;
 mod resolve;
 mod shield;
@@ -34,16 +35,16 @@ use bitflags::bitflags;
 use glam::Vec3;
 use slm_core::events::{GameEvent, Rub};
 use slm_core::input::Buttons;
-use slm_core::math::damp;
-use slm_core::view::{ActorId, PropView};
+use slm_core::math::{damp, damp_vec3, flat};
+use slm_core::view::{ActorId, ActorKind, PropView};
 
 pub use hud::fill as fill_hud;
 use shield::TornShield;
 use shots::Bullet;
 use tempo::Tempo;
 
-use crate::camera::CameraAsk;
-use crate::enemies::{Blow, Encounter, Fire, Noise, Prey, Status};
+use crate::camera::{CameraAsk, Group};
+use crate::enemies::{Blow, Committed, Encounter, Fire, Noise, Prey, Status};
 use crate::physics::Physics;
 use crate::player::{Player, State};
 use crate::sim::Sim;
@@ -51,7 +52,7 @@ use crate::sim::Sim;
 bitflags! {
     /// What the player performed during the current step.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-    pub struct PlayerActs: u32 {
+    pub struct PlayerActs: u64 {
         /// Took sword and pistols from the altar.
         const TAKE_WEAPONS  = 1 << 0;
         /// A light cut started; `COMBO` when it was the last of the four.
@@ -90,6 +91,17 @@ bitflags! {
         const GUARD_FAILED  = 1 << 25;
         /// Her blade bounced off a shield.
         const BOUNCED       = 1 << 26;
+        /// A blow, a counter or a throw added a link to the chain.
+        const CHAIN         = 1 << 27;
+        /// Turned under a blow and answered it; `COUNTER_DOUBLE` when there were two.
+        const COUNTER        = 1 << 28;
+        const COUNTER_DOUBLE = 1 << 29;
+        const GRAB          = 1 << 30;
+        const THROW         = 1 << 31;
+        /// Whoever she threw hit somebody.
+        const THROW_HIT     = 1 << 32;
+        const VAULT_OVER    = 1 << 33;
+        const FINISHER      = 1 << 34;
     }
 }
 
@@ -113,7 +125,16 @@ pub enum StrikeKind {
     Air(u8),
     Plunge,
     Takedown(ActorId),
+    /// End of a leap between enemies.
+    Leap,
+    /// Answer to a blow; it is only meant for whoever struck.
+    Counter(ActorId),
 }
+
+/// Links of her chain with which the blade glows in full.
+const FLOW_FULL: f32 = 12.0;
+/// A group is framed for this long after it is none, in seconds.
+const GROUP_TAIL: f32 = 1.2;
 
 #[derive(Default)]
 pub struct Combat {
@@ -136,6 +157,10 @@ pub struct Combat {
     /// Where pain came from, with its remaining life 0..1.
     pains: Vec<(Vec3, f32)>,
     calm: f32,
+    /// How much of her chain the blade shows, 0..1.
+    pub glow: f32,
+    /// The enemies around her, and how much longer they stay a group once they are not.
+    group: Option<(Group, f32)>,
     /// Vials emptied in the current fight. A defeat gives them back.
     drunk: u8,
     shield: Option<TornShield>,
@@ -156,6 +181,8 @@ impl Combat {
         self.fighting = false;
         self.calm = 0.0;
         self.threat = 0.0;
+        self.glow = 0.0;
+        self.group = None;
     }
 
     pub fn props(&self, out: &mut Vec<PropView>) {
@@ -183,7 +210,7 @@ pub fn step(sim: &mut Sim, first_event: usize, dt: f32) {
     resolve::strike(sim);
     sim.combat.bullets.append(&mut sim.player.shots);
 
-    let prey = prey(&sim.player, &sim.rescue);
+    let prey = prey(&sim.player, &sim.rescue, sim.combat.tempo.haste());
     let mut blows = std::mem::take(&mut sim.combat.blows);
     sim.enemies.step(
         prey,
@@ -196,6 +223,7 @@ pub fn step(sim: &mut Sim, first_event: usize, dt: f32) {
         },
         dt,
     );
+    bodies::step(sim);
     for blow in blows.drain(..) {
         resolve::blow(sim, &blow);
     }
@@ -209,13 +237,23 @@ pub fn step(sim: &mut Sim, first_event: usize, dt: f32) {
     }
     mood(sim, dt);
     lock_on(sim);
+    gather(sim, dt);
     sim.camera_ask = camera(sim);
     sim.combat.tempo.step(dt);
     sim.atmosphere.time_scale = sim.combat.tempo.scale();
     sim.atmosphere.focus_time = sim.combat.tempo.focus();
 }
 
-fn prey(player: &Player, rescue: &crate::rescue::Rescue) -> Prey {
+/// `haste` is how much faster than her enemies she lives: what she does in her time takes less of
+/// theirs.
+fn prey(player: &Player, rescue: &crate::rescue::Rescue, haste: f32) -> Prey {
+    let committed = match &player.state {
+        State::Leap(leap) if leap.airborne(player.time) => Some(Committed::Leap {
+            lands_in: (leap.contact() - player.time) / haste,
+        }),
+        State::Hold(hold) if hold.holding() => Some(Committed::Holding),
+        _ => None,
+    };
     let out = matches!(player.state, State::Fallen | State::Wake { .. }) || rescue.active();
     Prey {
         feet: player.pos,
@@ -226,6 +264,8 @@ fn prey(player: &Player, rescue: &crate::rescue::Rescue) -> Prey {
         cover: if player.submerged { 1.0 } else { player.cover },
         low: matches!(player.state, State::Crouch | State::Slide(_)),
         out,
+        committed,
+        links: player.flow.links(),
     }
 }
 
@@ -250,6 +290,7 @@ fn mood(sim: &mut Sim, dt: f32) {
         if combat.fighting && combat.calm > tuning::COMBAT_TAIL {
             combat.fighting = false;
             combat.drunk = 0;
+            sim.player.flow.end();
             sim.events.push(GameEvent::CombatEnd);
         }
     }
@@ -283,6 +324,9 @@ fn mood(sim: &mut Sim, dt: f32) {
     if combat.fighting && combat.acts.contains(PlayerActs::HEAL) {
         combat.drunk += 1;
     }
+    let links = sim.player.flow.links() as f32;
+    let glow = (links / FLOW_FULL).min(1.0);
+    combat.glow = damp(combat.glow, glow, 3.5, dt);
     let safe = !combat.fighting;
     sim.player.mend(safe, dt);
 }
@@ -319,6 +363,67 @@ fn lock_on(sim: &mut Sim) {
     }
 }
 
+/// Finds out whether several enemies are around her, for the camera. Drones are watched by looking
+/// up, not by stepping back.
+fn gather(sim: &mut Sim, dt: f32) {
+    let feet = sim.player.pos;
+    let known = &mut sim.combat.group;
+    // Whoever is at the limit does not come and go.
+    let range = if known.is_some() { 10.5 } else { 9.0 };
+    let around: Vec<_> = sim
+        .enemies
+        .iter()
+        .filter(|e| e.hostile() && e.kind != ActorKind::Drone)
+        .filter(|e| flat(e.pos - feet).length() < range && (e.pos.y - feet.y).abs() < 4.0)
+        .collect();
+    if around.len() < 2 {
+        *known = known
+            .map(|(group, left)| (group, left - dt))
+            .filter(|(_, left)| *left > 0.0);
+        if let Some((group, _)) = known {
+            (group.threat, group.veil) = (None, None);
+        }
+        return;
+    }
+    let count = around.len();
+    let center = around.iter().map(|e| e.pos).sum::<Vec3>() / count as f32;
+    let radius = around
+        .iter()
+        .map(|e| flat(e.pos - feet).length())
+        .fold(0.0, f32::max);
+    let threat = around
+        .iter()
+        .filter_map(|e| Some((e.center(), e.contact_in().filter(|left| *left < 1.0)?)))
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(at, _)| at);
+    let eye = sim.camera.direction().eye;
+    let sight = flat(feet - eye);
+    let veil = around.iter().map(|e| e.center()).find(|at| {
+        let to = flat(*at - eye);
+        let part = to.dot(sight) / sight.length_squared().max(0.1);
+        (0.15..0.85).contains(&part) && (to - sight * part).length() < 0.5
+    });
+    // Deaths and arrivals move the middle at once; the picture follows slowly.
+    let before = known.map_or(
+        Group {
+            center,
+            radius,
+            count: 0,
+            threat,
+            veil,
+        },
+        |(group, _)| group,
+    );
+    let group = Group {
+        center: damp_vec3(before.center, center, 3.0, dt),
+        radius: damp(before.radius, radius, 2.0, dt),
+        count: count as u8,
+        threat,
+        veil,
+    };
+    *known = Some((group, GROUP_TAIL));
+}
+
 fn camera(sim: &Sim) -> CameraAsk {
     let locked = sim.combat.lock.and_then(|id| sim.enemies.get(id));
     CameraAsk {
@@ -326,6 +431,11 @@ fn camera(sim: &Sim) -> CameraAsk {
         aiming: sim.player.guns.aiming,
         assist: sim.player.guns.target.map(|(_, point)| point),
         fighting: sim.combat.fighting,
+        group: sim.combat.group.map(|(group, _)| group),
+        landing: match &sim.player.state {
+            State::Leap(leap) => Some(leap.to),
+            _ => None,
+        },
     }
 }
 

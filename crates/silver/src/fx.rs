@@ -3,12 +3,15 @@
 use glam::Vec3;
 use slm_core::events::{self, Footfall, GameEvent, PropSound, Rub, Slider, SurfaceKind, Thing};
 use slm_core::scene::{FxBurst, FxKind, PointLight};
+use slm_core::view::ActorKind;
 
 const AETHER: Vec3 = Vec3::new(0.35, 1.5, 3.2);
 const UNSTABLE: Vec3 = Vec3::new(3.4, 0.5, 0.25);
 const FIRE: Vec3 = Vec3::new(6.0, 2.6, 0.8);
 /// Seconds between two puffs of whatever slides.
 const RUB_EVERY: f32 = 0.045;
+/// Parries closer together than this belong to one exchange, in seconds.
+const PARRY_CHAIN: f32 = 1.8;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rumble {
@@ -30,11 +33,14 @@ pub struct EffectQueue {
     flashes: Vec<FlashLight>,
     /// Until sliding things raise something again.
     wait: f32,
+    /// Seconds since the last parry.
+    since_parry: f32,
 }
 
 impl EffectQueue {
     pub fn begin_frame(&mut self, dt: f32) {
         self.bursts.clear();
+        self.since_parry += dt;
         for f in &mut self.flashes {
             f.age += dt;
         }
@@ -158,6 +164,11 @@ impl EffectQueue {
                 self.burst(FxKind::FootDust, pos, Vec3::Y, 0.9);
                 None
             }
+            // A soft landing stirs the dust, it does not raise it.
+            Land { pos, surface, impact } if impact <= 0.06 && surface != SurfaceKind::Water => {
+                self.burst(FxKind::FootDust, pos, Vec3::Y, 0.6);
+                None
+            }
             Land { pos, surface, impact } => {
                 match surface {
                     SurfaceKind::Water => self.burst(FxKind::WaterSplash, pos, Vec3::Y, 0.6 + impact),
@@ -217,7 +228,7 @@ impl EffectQueue {
                 let scale = if heavy { 1.6 } else { 1.0 };
                 self.impact(pos, dir, surface, scale);
                 self.burst(FxKind::AetherBurst, pos, dir, 0.7 * scale);
-                self.flash(pos, AETHER, 4.5 * scale, 0.16);
+                self.flash(pos, AETHER * 0.6, 4.5 * scale, 0.16);
                 rumble(0.35 * scale, 0.5, 0.1)
             }
             PistolShot { muzzle, dir, .. } => {
@@ -238,9 +249,15 @@ impl EffectQueue {
                 self.burst(FxKind::TelegraphGlint, pos, Vec3::ZERO, if unblockable { -1.0 } else { 1.0 });
                 None
             }
-            Parry { pos, dir, perfect } => {
+            Parry { pos, dir, perfect, turned } => {
                 self.burst(FxKind::MetalSparks, pos, dir, if perfect { 1.6 } else { 0.8 });
-                if perfect {
+                let again = std::mem::replace(&mut self.since_parry, 0.0) < PARRY_CHAIN;
+                if perfect && (again || turned) {
+                    // Among several, one answer follows another: her move is the picture, not the flash.
+                    self.burst(FxKind::GrappleSpark, pos, dir, 0.9);
+                    self.flash(pos, Vec3::new(1.5, 2.5, 4.0), 6.0, 0.16);
+                    rumble(0.6, 0.9, 0.14)
+                } else if perfect {
                     self.burst(FxKind::ParryFlash, pos, dir, 1.0);
                     self.flash(pos, Vec3::new(3.0, 5.0, 8.0), 9.0, 0.22);
                     rumble(0.7, 1.0, 0.18)
@@ -262,6 +279,13 @@ impl EffectQueue {
                 self.burst(FxKind::HealMotes, pos + Vec3::Y, Vec3::Y, 1.0);
                 self.flash(pos + Vec3::Y, Vec3::new(0.5, 2.2, 1.6), 4.0, 0.5);
                 None
+            }
+            // A man does not explode, and smoke would hide the others.
+            EnemyDeath { pos, kind: ActorKind::Trooper } => {
+                self.burst(FxKind::AetherBurst, pos + Vec3::Y, Vec3::Y, 1.1);
+                self.burst(FxKind::MetalSparks, pos + Vec3::Y, Vec3::Y, 0.8);
+                self.flash(pos + Vec3::Y, AETHER * 0.5, 5.0, 0.2);
+                rumble(0.3, 0.2, 0.14)
             }
             EnemyDeath { pos, .. } => {
                 self.burst(FxKind::Explosion, pos + Vec3::Y, Vec3::Y, 0.5);
@@ -339,7 +363,20 @@ impl EffectQueue {
             }
             SlideEnd { .. } | Climb { .. } | GrappleFire { .. } | SwordSwing { .. } | EnemyAlert { .. }
             | Line { .. }
-            | Footstep { .. } => None,
+            | Footstep { .. }
+            | BlowComing { .. } => None,
+            Leap { pos, dir } => {
+                // Light on the floor, and a few threads of light along her way.
+                self.burst(FxKind::FootDust, pos, -dir, 0.6);
+                self.burst(FxKind::DodgeAfterimage, pos + Vec3::Y, dir, 0.6);
+                rumble(0.0, 0.18, 0.08)
+            }
+            Seize { .. } => rumble(0.25, 0.3, 0.08),
+            Throw { pos, velocity } => {
+                let way = velocity.normalize_or_zero();
+                self.burst(FxKind::DodgeAfterimage, pos, way, 0.8);
+                rumble(0.5, 0.3, 0.14)
+            }
         }
     }
 }

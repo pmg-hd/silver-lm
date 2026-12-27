@@ -26,6 +26,8 @@ const CHAIN_SECS: f32 = 3.5;
 const CHIME_SECS: f32 = 12.0;
 /// Pause between examples of the effects volume.
 const SAMPLE_SECS: f32 = 0.35;
+/// Landings up to this are part of a move and make no more noise than a careful step.
+const SOFT_LANDING: f32 = 0.06;
 /// Head of the theme, in semitones above the ring of the first parry.
 const CHAIN: [f32; 6] = [0.0, 2.0, 7.0, 9.0, 12.0, 14.0];
 
@@ -217,6 +219,13 @@ impl AudioControl {
                 let impact = impact.clamp(0.0, 1.0);
                 // Both feet, never quite together.
                 let second = self.range(0.012, 0.030);
+                if impact <= SOFT_LANDING {
+                    // On the balls of her feet: soles and cloth, no heel.
+                    self.play(at(sole_on(surface), pos).gain(0.9));
+                    self.play(at(sole_on(surface), pos).gain(0.6).after(second + 0.03));
+                    self.play(at(Sfx::Cloth, pos).gain(1.4).after(0.04));
+                    return;
+                }
                 self.play(at(heel_on(surface), pos).gain(1.0 + impact));
                 self.play(at(sole_on(surface), pos).gain(1.2 + impact).after(second));
                 if impact > 0.6 {
@@ -414,6 +423,23 @@ impl AudioControl {
             GameEvent::Impact { hit, .. } => self.impact(&hit),
             GameEvent::CrateBreak { pos } => self.shatter(pos),
             GameEvent::Takedown { pos } => self.play(at(Sfx::Takedown, pos)),
+            GameEvent::BlowComing { pos } => {
+                // From where it comes, but never so far away that it is missed.
+                self.play(at(Sfx::Behind, pos).exact());
+            }
+            GameEvent::Leap { pos, .. } => {
+                self.play(at(Sfx::LeapWind, pos + Vec3::Y));
+                self.play(at(Sfx::Cloth, pos).gain(1.8).after(0.05));
+            }
+            GameEvent::Seize { pos } => {
+                self.play(at(Sfx::Grip, pos));
+                self.play(at(Sfx::Cloth, pos).gain(1.8).after(0.10));
+            }
+            GameEvent::Throw { pos, velocity } => {
+                let force = (velocity.length() / 11.0).clamp(0.6, 1.3);
+                self.play(at(Sfx::Hurl, pos).gain(force));
+                self.play(at(Sfx::Cloth, pos).gain(2.0).after(0.04));
+            }
             GameEvent::CombatStart => self.send(Command::Cue(Cue::FightStart)),
             GameEvent::CombatEnd => self.send(Command::Cue(Cue::FightEnd)),
 

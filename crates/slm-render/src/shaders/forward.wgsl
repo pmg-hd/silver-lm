@@ -578,7 +578,8 @@ fn finish(in: ForwardOut, c_in: vec3f, px: Pixel) -> vec3f {
         c = mix(c, AETHER * 1.6, edge * 0.8) + vec3f(0.9, 1.8, 2.6) * ember;
     }
     let fresnel = 1.0 - px.ndv;
-    c += instance.flash.rgb * (0.45 + 0.75 * fresnel);
+    // Around the outline, not all over: whoever is hit lights up, he does not turn into a ghost.
+    c += instance.flash.rgb * (0.10 + 1.6 * fresnel * fresnel);
     c = underwater_light(c, in.world, px.geometric_normal);
     return apply_haze(c, in.world);
 }

@@ -74,6 +74,17 @@ impl Inertia {
         self.pelvis.omega = omega;
     }
 
+    /// The actor turned by `turn` around its axis at once, which no body does. What was shown stays
+    /// where it is, and the turn is caught up with in `duration`. `root` carries all other joints.
+    pub fn rebase(&mut self, root: usize, turn: f32, duration: f32) {
+        let Some(shown) = &mut self.shown else { return };
+        shown.rotations[root] = Quat::from_rotation_y(-turn) * shown.rotations[root];
+        self.joints.resize(shown.rotations.len(), Offset::default());
+        let offset = &mut self.joints[root];
+        offset.value.y -= turn;
+        offset.omega = 5.0 / duration.max(0.02);
+    }
+
     /// Adds what is left of the transition to `pose` and remembers the result.
     pub fn apply(&mut self, pose: &mut Pose, dt: f32) {
         for (offset, rotation) in self.joints.iter_mut().zip(&mut pose.rotations) {

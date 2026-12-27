@@ -1,4 +1,4 @@
-//! Plays the prologue without a window: the bot drives, frames go to PNG files or to ffmpeg.
+//! Plays the prologue, or a drill of the arena, without a window: the bot drives, frames go to PNG files or to ffmpeg.
 //!
 //! Used to verify the whole game on machines without a GPU and to record captures.
 
@@ -11,7 +11,8 @@ use slm_core::i18n::Localizer;
 use slm_core::input::{InputDevice, InputFrame, Pointer};
 use slm_core::settings::Settings;
 use slm_game::Game;
-use slm_game::bot::Bot;
+use slm_game::bot::{Bot, Showcase};
+use slm_game::scenario::Scenario;
 use slm_render::Renderer;
 use slm_ui::{Screen, Ui, UiPaint, UiUpdate};
 
@@ -22,9 +23,11 @@ use crate::stage::{self, Content, Stage};
 pub struct Options {
     pub size: (u32, u32),
     pub fps: u32,
-    /// Seconds simulated (not rendered) before capturing.
+    /// Seconds of the game in one second of the film: 0.5 is slow motion.
+    pub speed: f32,
+    /// Seconds of the game simulated (not rendered) before capturing.
     pub skip: f32,
-    /// Seconds captured.
+    /// Seconds of the game captured.
     pub seconds: f32,
     /// Write one PNG every `every` frames; 0 writes none.
     pub every: u32,
@@ -42,6 +45,7 @@ impl Default for Options {
         Self {
             size: (1280, 720),
             fps: 30,
+            speed: 1.0,
             skip: 0.0,
             seconds: 10.0,
             every: 30,
@@ -54,7 +58,30 @@ impl Default for Options {
     }
 }
 
-pub fn run(mut settings: Settings, options: &Options) -> Result<()> {
+/// Whoever holds the pad.
+enum Driver {
+    Bot(Box<Bot>),
+    Showcase(Box<Showcase>),
+}
+
+impl Driver {
+    fn input(&mut self, game: &Game, dt: f32) -> InputFrame {
+        match self {
+            Self::Bot(bot) => bot.input(game, dt),
+            Self::Showcase(showcase) => showcase.input(game, dt),
+        }
+    }
+
+    /// Only a drill ends by itself; the prologue says so on its own.
+    fn done(&self) -> bool {
+        matches!(self, Self::Showcase(showcase) if showcase.done())
+    }
+}
+
+pub fn run(mut settings: Settings, scenario: Scenario, options: &Options) -> Result<()> {
+    if scenario.is_arena() && (options.title || options.checkpoint.is_some()) {
+        bail!("the arena has no title screen and no checkpoints");
+    }
     std::fs::create_dir_all(&options.out)?;
     let mut renderer = Renderer::headless(options.size, &settings.graphics)?;
     log::info!("rendering on {}", renderer.adapter_name());
@@ -66,8 +93,11 @@ pub fn run(mut settings: Settings, options: &Options) -> Result<()> {
     )?;
     let content = Content::load()?;
     let mut stage = Stage::new(content, &mut renderer)?;
-    let mut game = Game::new(settings.gameplay, settings.controls);
-    let mut bot = Bot::new(options.seed);
+    let mut game = Game::with_scenario(settings.gameplay, settings.controls, scenario);
+    let mut driver = match scenario {
+        Scenario::Prologue => Driver::Bot(Box::new(Bot::new(options.seed))),
+        Scenario::Arena(drill) => Driver::Showcase(Box::new(Showcase::new(drill, options.seed))),
+    };
     let mut sound = options.video.is_some().then(|| slm_audio::create(audio::SAMPLE_RATE, &settings.audio));
     let mut samples = Vec::new();
 
@@ -83,16 +113,23 @@ pub fn run(mut settings: Settings, options: &Options) -> Result<()> {
         game.debug_teleport(checkpoint);
     }
 
-    let dt = 1.0 / options.fps as f32;
+    let frame = 1.0 / options.fps as f32;
+    let dt = frame * options.speed;
     let aspect = options.size.0 as f32 / options.size.1 as f32;
-    let skip = (options.skip * options.fps as f32) as u32;
-    let frames = (options.seconds * options.fps as f32) as u32;
+    let skip = (options.skip / dt).round() as u32;
+    let frames = (options.seconds / dt).round() as u32;
     // Temporal effects need a few frames of history before the first capture.
     let warm_up = 8.min(skip);
     let mut encoder = options.video.as_ref().map(|path| encoder(options, path)).transpose()?;
 
+    // The bot decides as often as at full speed, so that slow motion shows the same fight.
+    let slices = (1.0 / options.speed).round().max(1.0) as u32;
+    let mut input = InputFrame::default();
     for i in 0..skip + frames {
-        let input = if options.title { InputFrame::default() } else { bot.input(&game, dt) };
+        if i % slices == 0 && !options.title {
+            input = driver.input(&game, dt * slices as f32);
+            input.look /= slices as f32;
+        }
         game.update(&input, dt);
         let time = i as f32 * dt;
         let view = game.view();
@@ -108,7 +145,7 @@ pub fn run(mut settings: Settings, options: &Options) -> Result<()> {
                 control.impact(hit);
             }
             control.rub(stage.rubs());
-            control.update(&view.audio, dt);
+            control.update(&view.audio, frame);
             let mut block = vec![0.0; (audio::SAMPLE_RATE / options.fps * 2) as usize];
             playback.fill(&mut block);
             if i >= skip {
@@ -168,6 +205,10 @@ pub fn run(mut settings: Settings, options: &Options) -> Result<()> {
         }
         if game.finished() {
             println!("prologue finished at t={time:.1}s");
+            break;
+        }
+        if driver.done() {
+            println!("drill finished at t={time:.1}s");
             break;
         }
     }

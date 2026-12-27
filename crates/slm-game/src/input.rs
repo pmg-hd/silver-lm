@@ -8,6 +8,9 @@ use slm_core::settings::ControlSettings;
 /// How long a press is remembered while the current move cannot be cancelled yet.
 pub const BUFFER: f32 = 0.15;
 const TRACKED: usize = 16;
+/// A stick that was at rest at the press still says where to if it tilts this soon after it: thumb
+/// and finger never move at the very same moment.
+pub const LATE_STICK: f32 = 0.06;
 
 /// Input as seen by one simulation step.
 #[derive(Clone, Debug)]
@@ -23,6 +26,12 @@ pub struct Controls {
     released: Buttons,
     /// Seconds since each button was last pressed, until something consumes it.
     age: [f32; TRACKED],
+    /// Seconds since each button was last pressed, whether something consumed it or not.
+    since: [f32; TRACKED],
+    /// Stick at the last press of each button: where the player meant it to go. The world
+    /// direction is fixed in the step of the press, so a turning camera does not bend it.
+    press_stick: [Vec2; TRACKED],
+    meant: [Vec3; TRACKED],
     /// Toggle modes and "keep running": stays on until the stick rests.
     sprint_latch: bool,
     crouch_latch: bool,
@@ -45,6 +54,9 @@ impl Controls {
             pressed: Buttons::empty(),
             released: Buttons::empty(),
             age: [f32::INFINITY; TRACKED],
+            since: [f32::INFINITY; TRACKED],
+            press_stick: [Vec2::ZERO; TRACKED],
+            meant: [Vec3::ZERO; TRACKED],
             sprint_latch: false,
             crouch_latch: false,
             stick_rest: 0.0,
@@ -80,6 +92,11 @@ impl Controls {
         self.waiting_released |= input.released | (self.held - input.held);
         self.held = input.held;
         self.stick = input.move_axis.clamp_length_max(1.0);
+        for (i, stick) in self.press_stick.iter_mut().enumerate() {
+            if pressed.bits() >> i & 1 == 1 {
+                *stick = self.stick;
+            }
+        }
         self.device = input.device;
     }
 
@@ -87,20 +104,33 @@ impl Controls {
     pub fn step(&mut self, camera_yaw: f32, dt: f32) {
         self.pressed = std::mem::take(&mut self.waiting_pressed);
         self.released = std::mem::take(&mut self.waiting_released);
-        for (i, age) in self.age.iter_mut().enumerate() {
-            *age = if self.pressed.bits() >> i & 1 == 1 {
-                0.0
+        let world = |stick: Vec2| {
+            if stick.length() < 0.12 {
+                Vec3::ZERO
             } else {
-                *age + dt
-            };
-        }
+                yaw_forward(camera_yaw) * stick.y
+                    + yaw_forward(camera_yaw - std::f32::consts::FRAC_PI_2) * stick.x
+            }
+        };
         let stick = if self.stick.length() < 0.12 {
             Vec2::ZERO
         } else {
             self.stick
         };
-        self.wish = yaw_forward(camera_yaw) * stick.y
-            + yaw_forward(camera_yaw - std::f32::consts::FRAC_PI_2) * stick.x;
+        self.wish = world(self.stick);
+        for i in 0..TRACKED {
+            if self.pressed.bits() >> i & 1 == 1 {
+                self.age[i] = 0.0;
+                self.since[i] = 0.0;
+                self.meant[i] = world(self.press_stick[i]);
+            } else {
+                self.age[i] += dt;
+                self.since[i] += dt;
+            }
+            if self.meant[i] == Vec3::ZERO && self.since[i] <= LATE_STICK {
+                self.meant[i] = self.wish;
+            }
+        }
 
         self.stick_rest = if stick == Vec2::ZERO {
             self.stick_rest + dt
@@ -170,6 +200,44 @@ impl Controls {
 
     pub fn peek(&self, button: Buttons, window: f32) -> bool {
         self.age[index(button)] <= window
+    }
+
+    /// Where the stick pointed when `button` was last pressed, in the world. Zero at rest.
+    pub fn meant(&self, button: Buttons) -> Vec3 {
+        self.meant[index(button)]
+    }
+
+    /// Seconds since `button` was last pressed, whether something consumed it or not.
+    pub fn since(&self, button: Buttons) -> f32 {
+        self.since[index(button)]
+    }
+
+    /// A move that cannot be cut keeps what was pressed in its last `since` seconds, however long
+    /// it takes. Of two answers to a blow, or two cuts, the later press is the one that counts.
+    pub fn keep(&mut self, since: f32) {
+        for (one, other) in [
+            (Buttons::DODGE, Buttons::PARRY),
+            (Buttons::LIGHT, Buttons::HEAVY),
+        ] {
+            match (self.pressed(one), self.pressed(other)) {
+                (true, false) => self.forget(other),
+                (false, true) => self.forget(one),
+                _ => {}
+            }
+        }
+        for button in [
+            Buttons::DODGE,
+            Buttons::PARRY,
+            Buttons::JUMP,
+            Buttons::LIGHT,
+            Buttons::HEAVY,
+            Buttons::GRAPPLE,
+        ] {
+            let age = &mut self.age[index(button)];
+            if *age <= since {
+                *age = 0.0;
+            }
+        }
     }
 
     /// Forgets a buffered press.
@@ -247,6 +315,65 @@ mod tests {
         c.step(std::f32::consts::FRAC_PI_2, DT);
         // Looking at -X, right is -Z.
         assert!(c.wish.distance(Vec3::NEG_Z) < 1e-5, "{}", c.wish);
+    }
+
+    #[test]
+    fn a_press_remembers_where_the_stick_pointed() {
+        let mut c = Controls::new(ControlSettings::default());
+        let light = |x: f32| InputFrame {
+            held: Buttons::LIGHT,
+            move_axis: Vec2::new(x, 0.0),
+            ..Default::default()
+        };
+        // Two pictures within one step: the stick of the press counts, not the last one.
+        c.frame(&light(1.0));
+        c.frame(&InputFrame::default());
+        c.step(0.0, DT);
+        for _ in 0..20 {
+            c.step(1.0, DT);
+        }
+        assert!(c.meant(Buttons::LIGHT).distance(Vec3::X) < 1e-5);
+        // The thumb comes a moment after the finger, but not half a second after it.
+        for (wait, meant) in [(4, Vec3::X), (60, Vec3::ZERO)] {
+            c.frame(&InputFrame::default());
+            c.step(0.0, DT);
+            c.frame(&light(0.0));
+            for _ in 0..wait {
+                c.step(0.0, DT);
+            }
+            c.frame(&light(1.0));
+            c.step(0.0, DT);
+            assert!(c.meant(Buttons::LIGHT).distance(meant) < 1e-5);
+        }
+    }
+
+    #[test]
+    fn a_kept_press_waits_and_the_later_answer_wins() {
+        let mut c = Controls::new(ControlSettings::default());
+        let press = |c: &mut Controls, held: Buttons| {
+            c.frame(&InputFrame {
+                held,
+                ..Default::default()
+            });
+            c.step(0.0, DT);
+        };
+        let mut time = 0.0;
+        press(&mut c, Buttons::LIGHT);
+        press(&mut c, Buttons::empty());
+        for i in 0..80 {
+            time += DT;
+            press(
+                &mut c,
+                match i {
+                    5 => Buttons::PARRY,
+                    20 => Buttons::DODGE,
+                    _ => Buttons::empty(),
+                },
+            );
+            c.keep(time);
+        }
+        assert!(!c.peek(Buttons::LIGHT, 0.24), "from before the move");
+        assert!(c.take(Buttons::DODGE) && !c.take(Buttons::PARRY));
     }
 
     #[test]

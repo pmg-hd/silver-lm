@@ -99,6 +99,76 @@ pub const AIR_LIGHT: [Cut; 3] = [
 pub const PLUNGE: Cut =
     Cut { duration: 0.42, contact: 0.0, chain: 0.16, free: 0.24, damage: 22.0, stagger: 0.35, reach: 2.4, half_arc: PI, hitstop: 0.09, push: 5.0 };
 
+// The numbers from here to the pistols, and those of the brawler, are first guesses: they are to be
+// tuned by eye.
+
+/// The cut at the end of a leap. `contact` counts from the landing.
+#[rustfmt::skip]
+pub const LEAP: Cut =
+    Cut { duration: 0.22, contact: 0.0, chain: 0.12, free: 0.12, damage: 18.0, stagger: 0.30, reach: 1.9, half_arc: 1.0, hitstop: 0.04, push: 2.4 };
+/// The answer to a countered blow. When it lands is written in the duet.
+#[rustfmt::skip]
+pub const COUNTER: Cut =
+    Cut { duration: 0.55, contact: 0.16, chain: 0.28, free: 0.28, damage: 24.0, stagger: 0.60, reach: 2.2, half_arc: PI, hitstop: 0.0, push: 5.0 };
+/// Seconds after the landing of a leap in which she settles, and when any move may cut it.
+pub const LEAP_SETTLE: f32 = 0.22;
+pub const LEAP_FREE: f32 = 0.12;
+/// Gaps between bodies at which a leap begins, at which it becomes a somersault, and the farthest
+/// one: at first and with a chain of [`LEAP_LINKS`].
+pub const LEAP_FROM: f32 = 2.4;
+pub const LEAP_FLIP: f32 = 3.8;
+pub const LEAP_RANGE: [f32; 2] = [7.0, 9.0];
+pub const LEAP_LINKS: u32 = 5;
+/// This many hostile foes this close make a crowd. With fewer a fight is a duel.
+pub const CROWD: usize = 2;
+pub const CROWD_RANGE: f32 = 12.0;
+
+/// A raised guard remembers light blows that land within this time.
+pub const COUNTER_SIGHT: f32 = 0.45;
+/// The stop when a countered blow lands, instead of the one of a parry.
+pub const COUNTER_HITSTOP: f32 = 0.05;
+
+/// Seconds somebody light flies along the beam, and how far from her he arrives.
+pub const HAUL_TIME: f32 = 0.28;
+pub const HAULED_TO: f32 = 1.45;
+/// Gap at which she can seize somebody.
+pub const GRAB_RANGE: f32 = 2.4;
+pub const RELEASE_HITSTOP: f32 = 0.04;
+pub const THROWN_GRAVITY: f32 = 18.0;
+/// Seconds an enemy stays down after a throw. [`FLOORED_TIME`] is hers, and theirs after a juggle.
+pub const ENEMY_FLOORED: f32 = 1.5;
+/// A soldier who dies of a blow that pushes this hard flies back instead of folding up.
+pub const SWEEPS: f32 = 5.0;
+/// Share of a blow that a body on the floor feels.
+pub const FLOORED_HURT: f32 = 0.7;
+/// What a flying body and whatever it meets cost each other.
+pub const BODY_ON_BODY: f32 = 14.0;
+pub const BODY_ON_HEAVY: f32 = 18.0;
+pub const BODY_ON_CRATE: f32 = 10.0;
+pub const BODY_ON_WALL: f32 = 22.0;
+pub const BODY_ON_FLOOR: f32 = 8.0;
+/// Share of his speed left after a body and after a crate.
+pub const BODY_SLOWED: f32 = 0.45;
+pub const CRATE_SLOWED: f32 = 0.6;
+/// Slower than this against a wall nothing happens, metres per second.
+pub const WALL_SPEED: f32 = 5.0;
+/// Whoever she throws can knock over somebody, he the next, and he the last.
+pub const DOMINO: u8 = 3;
+/// Fastest somebody slides over the floor after a flight.
+pub const THROWN_SKID: f32 = 3.6;
+/// A body against something heavy: share of its guard, and how long it reels.
+pub const RAMMED_STAGGER: f32 = 0.4;
+pub const RAMMED_TIME: f32 = 0.5;
+pub const BODY_HITSTOP: f32 = 0.05;
+pub const WALL_HITSTOP: f32 = 0.07;
+/// In a crowd time stops for no more than this in any [`STOP_WINDOW`]: she keeps dancing.
+pub const STOP_BUDGET: f32 = 0.18;
+pub const STOP_WINDOW: f32 = 1.5;
+/// The last of a crowd falls slowly: speed of time, for how long, and how often at most.
+pub const FINALE_SCALE: f32 = 0.35;
+pub const FINALE_TIME: f32 = 0.55;
+pub const FINALE_REST: f32 = 6.0;
+
 /// Seconds she hangs in the air before a plunge falls, and how fast it does.
 pub const PLUNGE_HANG: f32 = 0.12;
 pub const PLUNGE_SPEED: f32 = 27.0;
@@ -291,6 +361,50 @@ pub const TROOPER_SPREAD: f32 = 0.022;
 #[rustfmt::skip]
 pub const TROOPER_BATON: Swing =
     Swing { variant: 4, contact: 0.72, recovery: 0.75, damage: 0.1, reach: 1.9, half_arc: 0.9, lunge: 1.4, ..SWING };
+
+pub const BRAWLER_HEALTH: f32 = 48.0;
+pub const BRAWLER_RUN: f32 = 5.2;
+/// Seconds between his attacks, `[min, max]`.
+pub const BRAWLER_PATIENCE: [f32; 2] = [0.8, 1.7];
+/// Radians per second. She needs a quarter of a second to be behind him, he three times that to
+/// have her in front again.
+pub const BRAWLER_TURN: f32 = 4.5;
+/// He starts a blow from no farther than this.
+pub const BRAWLER_REACH: f32 = 3.4;
+/// Around her: those who may strike, and those who wait for a place among them.
+/// A leap needs a gap of [`LEAP_FROM`]: closer than this the crowd would leave her no room to dance.
+pub const INNER_RING: f32 = 3.0;
+pub const INNER_PLACES: usize = 4;
+pub const OUTER_RING: [f32; 2] = [4.2, 5.5];
+pub const OUTER_PLACES: usize = 8;
+/// Two blows of a group never land closer together than this.
+pub const CONTACT_SPACING: f32 = 0.45;
+/// A blow from out of the picture is announced this long before it lands.
+pub const BREATH_LEAD: f32 = 0.77;
+/// She passed him, and for this long he does not know where she is.
+pub const LOST_TIME: f32 = 0.45;
+/// From this many links on they respect her: they step back and wait longer, for a while after
+/// each new one.
+pub const WARY_LINKS: u32 = 8;
+pub const WARY_STEP: f32 = 0.8;
+pub const WARY_REST: f32 = 0.4;
+pub const WARY_TIME: f32 = 2.5;
+/// Breath between one group of the arena and the next.
+pub const WAVE_REST: f32 = 1.3;
+/// This long before it lands, a plain cut no longer stops a soldier's blow.
+pub const COMMITTED: f32 = 0.62;
+/// Their patience runs out this many times faster while she is cutting somebody else.
+pub const EAGER: f32 = 2.5;
+#[rustfmt::skip]
+pub const BRAWLER_SWINGS: [Swing; 3] = [
+    Swing { variant: 4, contact: 0.85, recovery: 0.8, damage: 0.13, reach: 1.9, half_arc: 0.9, lunge: 1.8, ..SWING },
+    Swing { variant: 4, contact: 0.95, recovery: 0.85, damage: 0.15, reach: 1.9, half_arc: 0.9, lunge: 2.0, ..SWING },
+    Swing { variant: 4, contact: 1.05, recovery: 0.95, damage: 0.17, reach: 2.0, half_arc: 0.9, lunge: 2.4, ..SWING },
+];
+/// Without his rifle.
+#[rustfmt::skip]
+pub const BRAWLER_FIST: Swing =
+    Swing { variant: 4, contact: 0.85, recovery: 0.85, damage: 0.10, reach: 1.7, half_arc: 0.8, lunge: 2.0, ..SWING };
 
 pub const DRONE_HEALTH: f32 = 90.0;
 pub const DRONE_SPEED: f32 = 4.6;

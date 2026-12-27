@@ -148,7 +148,16 @@ pub enum GameEvent {
     BulletImpact { pos: Vec3, normal: Vec3, surface: SurfaceKind },
     /// Bright glint shown exactly one parry lead time before an attack connects.
     EnemyTelegraph { pos: Vec3, unblockable: bool },
-    Parry { pos: Vec3, dir: Vec3, perfect: bool },
+    /// Somebody out of her sight begins a blow: a low breath, well before the glint.
+    BlowComing { pos: Vec3 },
+    /// `turned`: under a blow from behind, and on into an answer.
+    Parry { pos: Vec3, dir: Vec3, perfect: bool, turned: bool },
+    /// Silver takes off towards the next enemy.
+    Leap { pos: Vec3, dir: Vec3 },
+    /// Her hand closes around somebody.
+    Seize { pos: Vec3 },
+    /// She lets him go at this speed.
+    Throw { pos: Vec3, velocity: Vec3 },
     Dodge { pos: Vec3, perfect: bool },
     PlayerHurt { pos: Vec3, amount: f32 },
     PlayerDown { pos: Vec3 },

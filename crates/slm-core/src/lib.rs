@@ -12,6 +12,7 @@
 
 pub mod assets;
 pub mod audio;
+pub mod duet;
 pub mod events;
 pub mod i18n;
 pub mod input;

@@ -13,6 +13,7 @@ use slm_core::scene::{
     Displacer, ModelId, PointLight, Ribbon, RibbonKind, RigidInstance, SceneFrame, SkinnedInstance, StaticScene,
 };
 use slm_core::settings::PhysicsRate;
+use slm_core::duet::{DuetRole, duet};
 use slm_core::view::{ActorId, ActorKind, ActorView, BeamView, Fx, GameView, Motion, Piece, PropKind, PropView};
 use slm_game::Game;
 use slm_render::Renderer;
@@ -215,7 +216,10 @@ impl Stage {
         self.crashes.clear();
         self.rubs.clone_from(&view.rubs);
         let mut bracer = Vec3::ZERO;
-        for actor in &view.actors {
+        // Whoever is held has to be posed before the hands that hold him.
+        let held = |a: &&ActorView| a.body.duet.is_some_and(|d| d.role == DuetRole::Partner);
+        let others = view.actors.iter().filter(|a| !held(a));
+        for actor in view.actors.iter().filter(held).chain(others) {
             if actor.kind == ActorKind::Drone {
                 self.push_drone(actor, time);
             } else if let Some(sockets) = self.push_humanoid(game, view, actor, time, sim_dt, physics)
@@ -276,6 +280,23 @@ impl Stage {
         }
     }
 
+    /// Where the joints are that `actor` holds on the other body of a duet.
+    fn held_joints(&self, view: &GameView, actor: &ActorView) -> Vec<(&'static str, Mat4)> {
+        let Some(half) = actor.body.duet else {
+            return Vec::new();
+        };
+        let Some(other) = view.actors.iter().find(|a| a.id == half.partner) else {
+            return Vec::new();
+        };
+        let (Some(puppet), Some((asset, _))) = (self.puppets.get(&other.id), self.characters.get(&other.kind)) else {
+            return Vec::new();
+        };
+        duet(half.id)
+            .contacts(half.role, half.clock)
+            .filter_map(|c| Some((c.on.1.as_str(), puppet.animator.joint_transform(asset, &c.on.1)?)))
+            .collect()
+    }
+
     fn push_humanoid(
         &mut self,
         game: &Game,
@@ -287,6 +308,8 @@ impl Stage {
     ) -> Option<Sockets> {
         let asset_kind = if actor.kind == ActorKind::Echo { ActorKind::Silver } else { actor.kind };
         let (asset, model) = self.characters.get(&asset_kind)?;
+        let joints = self.held_joints(view, actor);
+        let partner = |name: &str| joints.iter().find(|(n, _)| *n == name).map(|(_, m)| *m);
         let puppet = self.puppets.entry(actor.id).or_insert_with(|| Puppet {
             animator: Animator::new(asset, &self.clips),
             trail: VecDeque::new(),
@@ -301,6 +324,7 @@ impl Stage {
             underwater: actor.body.motion == Motion::Dive,
             physics,
             ground: &|p| game.ground_probe(p),
+            partner: (!joints.is_empty()).then_some(&partner),
         };
         puppet.animator.update(asset, &self.clips, actor, &env, dt);
         let sockets = *puppet.animator.sockets();
@@ -379,6 +403,7 @@ impl Stage {
                     }
                 }
             }
+            ActorKind::Trooper if load.disarmed => {}
             ActorKind::Trooper => attach("rifle", sockets.hand_right, actor.fx),
             ActorKind::Soren => attach("rifle_lance", sockets.hand_right, actor.fx),
             ActorKind::Guardian => attach("guardian_blade", sockets.hand_right, actor.fx),
@@ -412,9 +437,16 @@ impl Stage {
         if puppet.trail.len() > 2 {
             let hostile = matches!(actor.kind, ActorKind::Guardian | ActorKind::Warden);
             let color = if hostile { Vec3::new(1.6, 1.5, 1.2) } else { Vec3::new(0.7, 2.2, 4.2) };
+            let mut points = smooth_trail(&puppet.trail);
+            if actor.kind == ActorKind::Silver {
+                // Drawn with a brush: it thins out towards the edge, and she is seen through her own dance.
+                for (hilt, tip, age) in &mut points {
+                    *hilt = hilt.lerp(*tip, 0.35 + 0.6 * *age);
+                }
+            }
             self.frame.ribbons.push(Ribbon {
                 kind: RibbonKind::SwordTrail,
-                points: smooth_trail(&puppet.trail),
+                points,
                 color: color * (1.0 + load.blade_charge),
             });
         }
