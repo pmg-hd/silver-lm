@@ -29,6 +29,7 @@ impl Noise {
             GameEvent::Impact { hit, noise } => (hit.pos, noise),
             GameEvent::SlideStart { pos } => (pos, 6.0),
             GameEvent::SwordHit { pos, .. } => (pos, 12.0),
+            GameEvent::MeleeHit { pos, .. } => (pos, 9.0),
             GameEvent::CrateBreak { pos } => (pos, 16.0),
             GameEvent::PistolShot { muzzle, .. } => (muzzle, 34.0),
             GameEvent::GrappleAttach { pos } => (pos, 7.0),

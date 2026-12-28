@@ -231,6 +231,12 @@ impl EffectQueue {
                 self.flash(pos, AETHER * 0.6, 4.5 * scale, 0.16);
                 rumble(0.35 * scale, 0.5, 0.1)
             }
+            MeleeHit { pos, dir, heavy } => {
+                let scale = if heavy { 1.4 } else { 0.8 };
+                self.burst(FxKind::MetalSparks, pos, dir, scale);
+                self.flash(pos, Vec3::new(1.0, 0.7, 0.4), 3.2 * scale, 0.08);
+                rumble(0.45 * scale, 0.25, 0.08)
+            }
             PistolShot { muzzle, dir, .. } => {
                 self.burst(FxKind::MuzzleFlashBlue, muzzle, dir, 1.0);
                 self.flash(muzzle, AETHER, 5.0, 0.08);

@@ -380,7 +380,7 @@ mod tests {
         let physics = Physics::new();
         let ball = Ball::new(0.3);
         // Inside the east wall of the corridor by 20 cm.
-        let start = Vec3::new(2.5, 1.5, -12.0);
+        let start = Vec3::new(2.5, 1.5, 88.0);
         let out = start + physics.depenetrate(&ball, start, group::STATIC);
         assert!(
             out.x < 2.31 && !physics.overlaps(&Ball::new(0.29), out, group::STATIC),

@@ -19,6 +19,39 @@ use crate::organic::{circle, root, rune, stroke};
 use crate::ornament::{crystal, feather, hoop};
 use crate::temple::chain;
 
+/// Open-sided silver-and-gold carrier, in pistol socket space. The grip and
+/// the luminous inset remain visible when the barrel is clipped into place.
+pub fn pistol_holster() -> ModelData {
+    let mut c = Canvas::default();
+    let mut plate = |mat, center, half, color| {
+        Poly::cuboid(half).emit(c.on(mat), at(center), &Skin::tinted(color, 0.003));
+    };
+    let blue = Vec3::new(0.15, 0.19, 0.31);
+    let axis = 0.078;
+    for side in [-1.0, 1.0] {
+        let rail = Vec3::new(0., axis + side * 0.044, -0.186);
+        plate(Mat::Silver, rail, Vec3::new(0.029, 0.008, 0.101), blue);
+    }
+    for (z, width) in [(-0.114, 0.025), (-0.255, 0.018)] {
+        plate(Mat::Silver, Vec3::new(0., axis, z), Vec3::new(0.035, 0.054, width), blue);
+        for edge in [-1.0, 1.0] {
+            let trim = Vec3::new(0., axis, z + edge * width);
+            plate(Mat::Gold, trim, Vec3::new(0.036, 0.055, 0.004), Vec3::ONE);
+        }
+    }
+    // A pointed clasp on each face keeps the two carriers interchangeable.
+    let clasp = |w, h| [Vec2::X * w, Vec2::Y * h, -Vec2::X * w, -Vec2::Y * h];
+    let mount = at(Vec3::new(0., axis, -0.114)) * Mat4::from_rotation_z(FRAC_PI_2);
+    for side in [-1.0, 1.0] {
+        let x = 0.036 * side;
+        Poly::prism(&clasp(0.025, 0.043), x - 0.004, x + 0.004)
+            .emit(c.on(Mat::Gold), mount, &Skin::tinted(Vec3::ONE, 0.002));
+        Poly::prism(&clasp(0.014, 0.027), x - 0.006, x + 0.006)
+            .emit(c.on(Mat::Aether), mount, &Skin::tinted(Vec3::ONE, 0.002));
+    }
+    c.into_model("pistol_holster")
+}
+
 pub fn build(kind: PropKind) -> ModelData {
     let (name, canvas) = match kind {
         PropKind::PodWing(side) => ("prop_pod_wing", pod_wing(side_sign(side))),

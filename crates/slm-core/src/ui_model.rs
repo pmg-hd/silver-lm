@@ -46,8 +46,7 @@ pub struct Prompt {
     pub label: Option<&'static str>,
     /// 0..1 fade requested by the simulation.
     pub alpha: f32,
-    /// Ring around the glyph for hold / timing prompts, 0..1. For parry prompts it closes in and
-    /// reaches 1 exactly when the button should be pressed.
+    /// Progress of a held action, 0..1. Defence cues are immediate taps.
     pub ring: Option<f32>,
 }
 
@@ -79,6 +78,8 @@ pub struct EnemyBar {
     /// 0..1, a full bar means the next hit breaks the guard.
     pub stagger: f32,
     pub targeted: bool,
+    /// A visible attacker in a crowd. Hidden blows use the directional warning instead.
+    pub attack: Option<Warning>,
     /// 0..1 awareness meter while the enemy is only suspicious; `None` once in combat.
     pub awareness: Option<f32>,
 }
@@ -106,7 +107,7 @@ pub struct GrappleMarker {
     pub ready: f32,
 }
 
-/// A blow on its way, shown at the edge of the screen while its owner is out of sight.
+/// A blow on its way, shown above the attacker or at the edge of the screen.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Warning {
     /// World position of whoever strikes.
@@ -127,6 +128,9 @@ pub struct Card {
 
 #[derive(Clone, Debug, Default)]
 pub struct HudModel {
+    /// Available after collecting the weapons in the shrine.
+    pub style: Option<crate::view::CombatStyle>,
+    pub styles_unlocked: u8,
     pub health: f32,
     /// Aether energy for the grapple and heavy attacks, 0..1.
     pub aether: f32,

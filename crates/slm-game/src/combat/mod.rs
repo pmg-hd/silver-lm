@@ -39,6 +39,7 @@ use slm_core::math::{damp, damp_vec3, flat};
 use slm_core::view::{ActorId, ActorKind, PropView};
 
 pub use hud::fill as fill_hud;
+pub(crate) use hud::incoming;
 use shield::TornShield;
 use shots::Bullet;
 use tempo::Tempo;
@@ -89,8 +90,6 @@ bitflags! {
         const HURT          = 1 << 24;
         /// A blow that cannot be parried went through her guard.
         const GUARD_FAILED  = 1 << 25;
-        /// Her blade bounced off a shield.
-        const BOUNCED       = 1 << 26;
         /// A blow, a counter or a throw added a link to the chain.
         const CHAIN         = 1 << 27;
         /// Turned under a blow and answered it; `COUNTER_DOUBLE` when there were two.
@@ -230,6 +229,19 @@ pub fn step(sim: &mut Sim, first_event: usize, dt: f32) {
     sim.combat.blows = blows;
     resolve::bullets(sim, dt);
 
+    // A pull, a cut or a bullet can all bring down the same shield.
+    for event in &sim.events[first_event..] {
+        if let GameEvent::ShieldTorn { pos } = *event {
+            let hand = if sim.combat.acts.contains(PlayerActs::SHIELD_TEAR) {
+                sim.player.pos
+            } else {
+                pos
+            };
+            sim.combat.shield = Some(TornShield::torn(pos, hand, sim.player.yaw));
+            sim.combat.tempo.hit(0.12);
+            sim.camera.shake(0.5);
+        }
+    }
     if let Some(shield) = &mut sim.combat.shield
         && let Some(hit) = shield.step(&sim.physics, dt)
     {
@@ -333,8 +345,11 @@ fn mood(sim: &mut Sim, dt: f32) {
 
 fn lock_on(sim: &mut Sim) {
     let foes = aim::lockable(&sim.enemies, sim.combat.lock);
-    let view = sim.camera.direction();
     let flick = sim.camera.take_flick();
+    let mut view = sim.camera.direction();
+    if flick != 0.0 {
+        view.eye = sim.camera.eye();
+    }
     let combat = &mut sim.combat;
     if sim.controls.take(Buttons::LOCK_ON) {
         combat.lock = match combat.lock {
@@ -396,7 +411,7 @@ fn gather(sim: &mut Sim, dt: f32) {
         .filter_map(|e| Some((e.center(), e.contact_in().filter(|left| *left < 1.0)?)))
         .min_by(|a, b| a.1.total_cmp(&b.1))
         .map(|(at, _)| at);
-    let eye = sim.camera.direction().eye;
+    let eye = sim.camera.eye();
     let sight = flat(feet - eye);
     let veil = around.iter().map(|e| e.center()).find(|at| {
         let to = flat(*at - eye);
@@ -460,8 +475,11 @@ pub fn restart(sim: &mut Sim) {
     for encounter in Encounter::ALL {
         match sim.enemies.status(encounter) {
             Status::Defeated | Status::Absent => {}
-            // The story lets them fly in again.
-            _ if encounter == Encounter::Drones => sim.enemies.remove(encounter, &mut sim.physics),
+            // The story calls them in again when she reaches the right place.
+            _ if matches!(encounter, Encounter::Relief) => {
+                sim.enemies.post_relief(&mut sim.physics);
+            }
+            _ if encounter == Encounter::Drones => sim.enemies.airfield(&mut sim.physics),
             _ => sim.enemies.spawn(encounter, &mut sim.physics),
         }
     }

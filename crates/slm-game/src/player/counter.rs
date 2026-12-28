@@ -1,4 +1,4 @@
-//! Answers to blows from where she is not looking.
+//! Answers to melee blows.
 //!
 //! The press only starts the turn; whether it was in time is still judged when the blow lands, in
 //! [`Player::receive`]. So a counter asks for exactly the timing of a parry.
@@ -9,11 +9,12 @@ use slm_core::events::GameEvent;
 use slm_core::math::{smoothstep, wrap_angle, yaw_of};
 use slm_core::view::{ActorId, Quarter};
 
-use super::{Cancel, Ctx, Grip, Player, State};
+use super::{Attack, Cancel, Ctx, Grip, Player, State};
 use crate::combat::aim::{self, Foe};
 use crate::combat::tuning as t;
 use crate::combat::{Strike, StrikeKind};
 use crate::motor::Stance;
+use crate::physics::group;
 
 /// Her half before the blow may run this much faster than it is written, no more.
 const HURRY: f32 = 2.0;
@@ -74,10 +75,33 @@ pub struct Counter {
 }
 
 impl Player {
+    /// A successful hand parry spends the riposte on this attacker. The next
+    /// button and its direction still belong to the player.
+    pub(crate) fn answer_brawler(&mut self, owner: ActorId) {
+        self.combo.serial += 1;
+        self.combo.next = 1;
+        self.combo.launched = false;
+        self.combo.riposte = 0.0;
+        self.vel = Vec3::ZERO;
+        self.enter(State::Attack(Attack::riposte(owner, self.facing())));
+    }
+
+    /// A front or side counter, unlike the duet, has no grip on the attacker.
+    /// A body or wall moving between the two can spoil the return.
+    pub(super) fn riposte_reaches(&self, ctx: &Ctx, attack: Attack, foe: Option<Foe>) -> bool {
+        foe.is_some_and(|f| {
+            f.gap(self.pos) <= attack.cut.reach
+                && f.level_with(self.pos)
+                && !f.flying
+                && !f.floored
+                && ctx.physics.clear(self.center(), f.center, group::OPAQUE)
+        })
+    }
+
     /// Starts the counter that suits `against` if raising the guard now is perfect timing.
     pub(super) fn try_counter(&mut self, ctx: &mut Ctx, against: &Threat) -> bool {
         let in_time = against.contact <= t::PARRY_WINDOW * self.timing_assist;
-        // The other sides have no duet yet: they meet the plain guard.
+        // Only the back needs a duet. Other angles can be answered after contact.
         if !in_time || against.quarter != Quarter::Back || !self.grounded() || self.depth > 0.5 {
             return false;
         }

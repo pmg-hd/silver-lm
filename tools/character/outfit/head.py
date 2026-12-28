@@ -2,8 +2,6 @@
 separate eyes, lashes and brows, ears, neck and the facial morph targets."""
 
 import numpy as np
-from mathutils import Vector
-from mathutils.geometry import delaunay_2d_cdt
 
 from kit.geo import Part, catmull, curve, grid_tris, lerp, lin, place, resample, smoothstep, sweep, tube_profile, unit
 from kit.ornament import diamond_mount
@@ -26,13 +24,28 @@ _zc = curve([1.440, 1.470, 1.495, 1.530, 1.60], [0.052, 0.040, 0.022, 0.012, 0.0
 _pf = curve([1.440, 1.475, 1.500, 1.540, 1.580, 1.640], [2.60, 2.55, 2.40, 2.35, 2.35, 2.10])
 
 
+# The angular ridge guides the ray cast and provides a sharp landmark for the nose.
+# The final silhouette is rounded after meshing without moving the UVs or seams.
+_nose_profile = curve([1.5060, 1.5100, 1.5168, 1.5219, 1.5233, 1.5264, 1.5345, 1.5440, 1.554, 1.566],
+                      [0, 0.0014, 0.0072, 0.0117, 0.0127, 0.0108, 0.0052, 0.0012, -0.0006, 0])
+
+
+def _nose(x, y, rounded=False):
+    if rounded:
+        height = _nose_profile(y)
+        width = 0.0032 + 0.0026 * smoothstep(1.542, 1.516, y)
+    else:
+        height = 0.018 * np.where(y > 1.5235, np.clip(1 - (y - 1.5235) / 0.030, 0, 1) ** 1.5,
+                                  np.clip(1 - (1.5235 - y) / 0.0150, 0, 1) ** 0.9)
+        width = 0.0040 + 0.0035 * smoothstep(1.545, 1.520, y)
+    return height * np.exp(-0.5 * (np.abs(x) / width) ** 1.6)
+
+
 def _bumps(x, y, detail):
     """Forward displacement of the facial features."""
     ax = np.abs(x)
     g = lambda u, s: np.exp(-0.5 * (u / s) ** 2)
-    nose_v = np.where(y > 1.5235, np.clip(1 - (y - 1.5235) / 0.030, 0, 1) ** 1.5, np.clip(1 - (1.5235 - y) / 0.0150, 0, 1) ** 0.9)
-    nose_w = 0.0040 + 0.0035 * smoothstep(1.545, 1.520, y)
-    b = 0.0180 * nose_v * np.exp(-((ax / nose_w) ** 1.6) * 0.5) * (0.30 + 0.70 * detail)
+    b = _nose(x, y) * (0.30 + 0.70 * detail)
     b = b + detail * (0.0016 * g(y - 1.4990, 0.0024) * g(x, 0.0085) - 0.0008 * g(y - 1.4945, 0.0020) * g(x, 0.012)
                       + 0.0014 * g(y - 1.4900, 0.0032) * g(x, 0.0085) - 0.0012 * g(y - 1.4825, 0.0035) * g(x, 0.010))
     b = b + 0.0020 * g(y - 1.470, 0.008) * g(x, 0.012)
@@ -114,7 +127,7 @@ def from_angles(a):
 # --- facial landmarks, her left side (x > 0) ---------------------------------------------------
 EYE_UP = np.array([(0.0235, 1.5572), (0.0270, 1.5614), (0.0330, 1.5660), (0.0415, 1.5700), (0.0510, 1.5714), (0.0600, 1.5698), (0.0665, 1.5655), (0.0695, 1.5600)])
 EYE_LO = np.array([(0.0235, 1.5572), (0.0268, 1.5500), (0.0338, 1.5447), (0.0435, 1.5424), (0.0535, 1.5430), (0.0625, 1.5482), (0.0678, 1.5545), (0.0695, 1.5600)])
-IRIS = (0.0465, 1.5575, 0.0137, 0.0158)
+IRIS = (0.0457, 1.5574, 0.0141, 0.0160)
 MOUTH_HALF = 0.0180
 
 
@@ -220,8 +233,76 @@ def add_morphs(part, lower=None):
 # ---------------------------------------------------------------------------------------------------
 
 
+def _globe(x, y):
+    """Depth of the eye under the lids, including a small corneal bulge."""
+    cx, cy, rx, ry = IRIS
+    sag = 1 - np.sqrt(np.maximum(0.05, 1 - ((x - 0.040) / 0.034) ** 2))
+    r2 = ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2
+    return 0.078 - 0.036 * sag - 0.0022 * ((y - cy) / ry) ** 2 + 0.0014 * np.maximum(0, 1 - r2) ** 2
+
+
+def _sculpt(v):
+    """Shape the face in landmark space. Keep the UVs, lid seams and hair fit intact."""
+    x, y, z = v.T
+    ax = np.abs(x)
+    front = smoothstep(0.010, 0.039, z)
+    g = lambda u, s: np.exp(-0.5 * (u / s) ** 2)
+    # Set the eyes closer to the bridge and lift the outer corners. The orbital plane
+    # turns forward under the wing so the iris foreshortens when seen from the side.
+    orbit = front * smoothstep(1.516, 1.539, y) * smoothstep(1.619, 1.588, y)
+    eye = orbit * smoothstep(0.001, 0.022, ax) * smoothstep(0.082, 0.067, ax)
+    dx = -np.sign(x) * 0.0058 * eye
+    dy = (0.065 * (ax - 0.045) - 0.035 * (y - 1.557) - 0.0014) * eye
+    dz = (0.007 * smoothstep(0.022, 0.070, ax) - 0.0026 * g(y - 1.555, 0.014)) * orbit
+    # The lids wrap around the globe and slide over it during a blink. Displace
+    # adjacent skin and lashes together, preserving their height above the lid.
+    socket = smoothstep(0.004, 0.025, ax) * smoothstep(0.077, 0.068, ax)
+    socket *= smoothstep(1.506, 1.541, y) * smoothstep(1.596, 1.571, y)
+    q = _pf(y)
+    shape = np.maximum(0, 1 - (ax / _width(y)) ** q) ** (1 / q)
+    skin = _zc(y) + (_front(y) - _zc(y)) * shape + _bumps(x, y, 1.0)
+    lid_room = 0.0028 + 0.0015 * smoothstep(1.558, 1.569, y)
+    dz = lerp(dz, _globe(ax, y) + lid_room - skin, socket * front)
+    # Taper the lower face in depth as well as width. At low viewing angles
+    # the far cheek must turn away behind the bridge before it reaches the lip.
+    jaw = smoothstep(-0.005, 0.040, z) * g(y - 1.486, 0.026)
+    dx -= x * 0.112 * jaw
+    dy += 0.005 * jaw * smoothstep(0.012, 0.056, ax)
+    dy -= 0.0009 * g(y - 1.497, 0.006) * g(ax - 0.018, 0.007) * front
+    retreat = 0.0095 * smoothstep(1.522, 1.467, y)
+    cheek = 0.0050 * g(y - 1.511, 0.015) * smoothstep(0.006, 0.034, ax)
+    dz -= (retreat + cheek) * front
+    dz += 0.0014 * g(y - 1.468, 0.007) * g(x, 0.014) * front
+    dz -= 0.0010 * g(y - 1.481, 0.004) * g(x, 0.013) * front
+    dz += 0.0012 * g(y - 1.496, 0.006) * g(x, 0.014) * front
+    # Soften the tip and give the bridge a slight inward curve.
+    dz += (_nose(x, y, rounded=True) - _nose(x, y)) * front
+    return v + np.column_stack([dx, dy, dz])
+
+
+def _shape(part):
+    """Carry each expression through the sculpt, keeping the soft cel shading normals."""
+    if part.mat == "face_eye":
+        return part
+    if part.mat == "face_skin":
+        # Keep the ink on the nose silhouette, never on the cheek/socket crease.
+        x, y, z = part.v.T
+        cheek = (np.abs(x) > 0.0013) & (np.abs(x) < 0.065) & (z > 0.041)
+        part.outline[cheek & (y > 1.505) & (y < 1.545)] = 0
+    base = _sculpt(part.v)
+    part.morphs = {name: _sculpt(part.v + delta) - base for name, delta in part.morphs.items()}
+    # Follow the blink for the upper lid and lashes when wincing. Letting the brow
+    # tug those vertices sideways folds the skin as pain blends with focus.
+    blink = part.morphs["blink"]
+    upper_lid = blink[:, 1] < -0.002
+    part.morphs["pain"][upper_lid] = 0.52 * blink[upper_lid]
+    part.v = base
+    return part
+
+
 def build(ctx):
-    for p in _face() + [_face_front(q) for q in _eyes() + _lines() + _mouth_inside()] + _ears(ctx) + _neck():
+    face = _face() + [_face_front(q) for q in _eyes() + _lines() + _mouth_inside()]
+    for p in [_shape(q) for q in face] + _ears(ctx) + _neck():
         if not p.w:
             p.rigid("Head")
             p.v = p.v + FRAME
@@ -294,6 +375,9 @@ def _jaw_crest():
 
 
 def _face():
+    from mathutils import Vector
+    from mathutils.geometry import delaunay_2d_cdt
+
     eye = _eye_loop()
     loops = [eye, (eye * [-1, 1])[::-1], _mouth_loop()]
     n_mouth_up = 17
@@ -415,25 +499,42 @@ EYE_WIN = (0.0185, 1.5375, 0.0540, 0.0375)  # x, y, width, height of the painted
 
 
 def _eyes():
+    """Convex eye caps set into the socket, with a raised cornea over each iris.
+
+    A radial mesh puts a ring precisely on the limbus. A side view sees the iris
+    nearly edge-on, with the near half occluding the one by the nose.
+    """
     out = []
-    nx, ny = 13, 9
+    cx, cy, rx, ry = IRIS
+    x0, y0, w, h = EYE_WIN
+    steps = 48
+    a = np.arange(steps) * (2 * np.pi / steps)
+    dx, dy = rx * np.cos(a), ry * np.sin(a)
+    edge = 1 / np.maximum.reduce([dx / (x0 + w - cx), -dx / (cx - x0),
+                                 dy / (y0 + h - cy), -dy / (cy - y0)])
+    # The outer rings reach under the lids, including both corners.
+    rings = np.column_stack([np.tile(np.linspace(0.125, 1.0, 8), (steps, 1)),
+                             lerp(1.0, edge[:, None], np.linspace(0.2, 1.0, 5))])
+    x = np.r_[cx, cx + (rings * dx[:, None]).ravel()]
+    y = np.r_[cy, cy + (rings * dy[:, None]).ravel()]
+
+    def surface(x, y):
+        z = _globe(x, y)
+        p = _sculpt(np.column_stack([x, y, z]))
+        p[:, 2] = z
+        return p
+    p = surface(x, y)
+    d = 0.0001
+    n = unit(np.cross(surface(x + d, y) - surface(x - d, y), surface(x, y + d) - surface(x, y - d)))
+    inner = 1 + np.arange(steps) * rings.shape[1]
+    fan = np.column_stack([np.zeros(steps, int), inner, np.roll(inner, -1)])
+    tri = np.vstack([fan, 1 + grid_tris(steps, rings.shape[1], flip=True, closed_u=True)])
     for side, u0 in ((1, 0.5), (-1, 0.0)):
-        x = np.linspace(EYE_WIN[0], EYE_WIN[0] + EYE_WIN[2], nx)
-        y = np.linspace(EYE_WIN[1], EYE_WIN[1] + EYE_WIN[3], ny)
-        X, Y = np.meshgrid(x, y, indexing="ij")
-        # The eyeball never reaches past the edge of the face.
-        p = face_point(np.minimum(X, 0.985 * _width(Y)), Y, 0.0)
-        # Shallow bowl: deepest at the iris.
-        e = np.clip(1 - ((X - IRIS[0]) / 0.032) ** 2 - ((Y - IRIS[1]) / 0.024) ** 2, 0, 1)
-        p[..., 2] -= 0.0048 + 0.0014 * e
-        n = normal(p, 0.0, 0.006)
-        p[..., 0] *= side
-        n[..., 0] *= side
-        u = (X - EYE_WIN[0]) / EYE_WIN[2]
+        u = (x - x0) / w
         u = u if side > 0 else 1 - u
-        uv = np.stack([u0 + 0.5 * u, 1 - (Y - EYE_WIN[1]) / EYE_WIN[3]], -1)
-        q = Part(p.reshape(-1, 3), grid_tris(nx, ny, side < 0), uv.reshape(-1, 2), mat="face_eye", outline=0.0)
-        q.n = n.reshape(-1, 3)
+        uv = np.column_stack([u0 + 0.5 * u, 1 - (y - y0) / h])
+        q = Part(p * [side, 1, 1], tri, uv, mat="face_eye", outline=0.0)
+        q.n = n * [side, 1, 1]
         out.append(q)
     return out
 
@@ -458,39 +559,56 @@ def _strip(low, high, lift_low, lift_high, color, anchors=None):
 
 def _lines():
     out = []
-    lash, lash_low, brow = lin("#1F1724"), lin("#4A3440"), lin("#514C63")
+    lash, lash_low, brow = lin("#251935"), lin("#67394B"), lin("#564468")
     up = catmull(EYE_UP, 25)
     # Upper lash: its lower edge is the lid, its upper edge the traced contour, heavy at the outside.
-    low = up
+    low = resample(up[2:], len(up))
     s = np.linspace(0, 1, len(low))
-    tip = (0.0815, 1.5665)
-    high = catmull([(0.0228, 1.5578), (0.0268, 1.5640), (0.0335, 1.5706), (0.0403, 1.5742), (0.0470, 1.5762), (0.0540, 1.5777), (0.0605, 1.5770),
-                    (0.0672, 1.5742), (0.0740, 1.5692), tip], 25)
-    low_in = low - [0, 0.0010] * np.clip(np.sin(np.pi * s), 0, 1)[:, None]
-    # The outer corner: a wedge from the tip of the wing down to the lower lid.
+    tip = (0.0719, 1.5713)
+    high = catmull([(0.0261, 1.5613), (0.0290, 1.5652), (0.0345, 1.5696), (0.0425, 1.5733), (0.0510, 1.5751), (0.0590, 1.5745),
+                    (0.0657, 1.5710), (0.0707, 1.5686), tip], 25)
+    low_in = low - [0, 0.0008] * np.clip(np.sin(np.pi * s), 0, 1)[:, None]
+    # An upswept wing and a pair of fine upper lashes at each corner.
     wedge_in = catmull([(0.0695, 1.5600), (0.0684, 1.5570), (0.0672, 1.5540)], 7)
-    wedge_out = catmull([tip, (0.0765, 1.5615), (0.0725, 1.5572), (0.0676, 1.5534)], 7)
+    wedge_out = catmull([tip, (0.0712, 1.5636), (0.0697, 1.5573), (0.0676, 1.5534)], 7)
+    wisps = [
+        ((0.0578, 1.5725), (0.0624, 1.5732), (0.0668, 1.5784)),
+        ((0.0632, 1.5703), (0.0676, 1.5714), (0.0714, 1.5758)),
+    ]
     # Lower lash: a thin line that leaves the wedge and fades before the iris.
     k = catmull([(0.0676, 1.5540), (0.0640, 1.5490), (0.0595, 1.5452), (0.0555, 1.5428)], 9)
     sk = np.linspace(0, 1, len(k))
     tl = unit(np.gradient(k, axis=0))
     nl = np.column_stack([-tl[:, 1], tl[:, 0]])
-    low2 = k + nl * (0.0013 * (1 - sk) ** 0.6)[:, None]
-    # Confident brows that dive towards the nose.
-    b = catmull([(0.0120, 1.5762), (0.0200, 1.5822), (0.0300, 1.5872), (0.0420, 1.5908), (0.0550, 1.5932), (0.0660, 1.5936), (0.0750, 1.5905)], 17)
+    low2 = k + nl * (0.0015 * (1 - sk) ** 0.6)[:, None]
+    # A low, soft arc in repose. The inner brow has room to drop in the focus pose.
+    b = catmull([(0.0190, 1.5860), (0.0255, 1.5878), (0.0350, 1.5898), (0.0455, 1.5912), (0.0560, 1.5911), (0.0640, 1.5898), (0.0705, 1.5865)], 17)
     sb = np.linspace(0, 1, 17)
     tb = unit(np.gradient(b, axis=0))
     nb = np.column_stack([-tb[:, 1], tb[:, 0]])
-    wb = curve([0, 0.06, 0.3, 0.7, 1], [0.0005, 0.0010, 0.0010, 0.0007, 0.0])(sb)[:, None]
+    wb = curve([0, 0.06, 0.3, 0.7, 1], [0.0002, 0.0012, 0.0013, 0.0008, 0.0])(sb)[:, None]
     for side in (1, -1):
         m = np.array([side, 1.0])
         # The outer corner warms up, as in the colour illustration.
-        warm = lerp(lash, lin("#33192B"), smoothstep(0.70, 1.0, s)[:, None])
-        out.append(_strip(low_in * m, high * m, 0.0006, 0.0020, np.repeat(warm, 2, 0), low * m))
+        warm = lerp(lash, lin("#472336"), smoothstep(0.70, 1.0, s)[:, None])
+        upper = _strip(low_in * m, high * m, 0.0006, 0.0009, np.repeat(warm, 2, 0), low * m)
+        upper.v[1::2, 2] += 0.0030 * smoothstep(0.24, 0.52, s) * smoothstep(0.93, 0.62, s)
+        out.append(upper)
         corner = np.broadcast_to(low[-1] * m, wedge_in.shape)
-        out.append(_strip(wedge_in * m, wedge_out * m, 0.0006, 0.0020, lin("#33192B"), corner))
+        out.append(_strip(wedge_in * m, wedge_out * m, 0.0006, 0.0009, lin("#472336"), corner))
+        for root, bend, end in wisps:
+            outer = catmull([root, bend, end], 8)
+            inner = catmull([np.add(root, [0.0045, -0.002]), np.add(bend, [0.0026, -0.0012]), np.add(end, [0, -0.0002])], 8)
+            x = np.full(8, root[0])
+            anchor = np.column_stack([x, lid(x, True)])
+            out.append(_strip(inner * m, outer * m, 0.0012, 0.0012, lash, anchor * m))
         out.append(_strip(low2 * m, k * m, 0.0008, 0.0008, lash_low))
-        out.append(_strip((b - nb * wb) * m, (b + nb * wb) * m, 0.0010, 0.0012, brow))
+        arch = _strip((b - nb * wb) * m, (b + nb * wb) * m, 0.0016, 0.0018, brow, b * m)
+        # Give both edges a shared vertical stroke. At run time each shape may have
+        # only one joint direction per vertex, so sliding sideways can kink the arc.
+        for name, inner, outer in (("focus", -0.0055, -0.0005), ("pain", 0.0030, -0.0050)):
+            arch.morphs[name] = np.repeat(lerp(inner, outer, sb), 2)[:, None] * [0.0, 1.0, 0.0]
+        out.append(arch)
     return out
 
 
@@ -593,31 +711,33 @@ def _paint_face(n):
     ax = np.abs(X)
     # Warm tint where the fringe shades the forehead.
     img = _over(img, "#EFC2B4", 0.75 * smoothstep(1.602, 1.634, Y))
-    img = _over(img, "#F6A79C", 0.32 * np.exp(-0.5 * (((ax - 0.0480) / 0.0125) ** 2 + ((Y - 1.5300) / 0.0062) ** 2)))
-    img = _over(img, "#F2B3A4", 0.22 * np.exp(-0.5 * ((X / 0.006) ** 2 + ((Y - 1.5165) / 0.0035) ** 2)))
+    img = _over(img, "#FF908D", 0.30 * np.exp(-0.5 * (((ax - 0.0490) / 0.0130) ** 2 + ((Y - 1.5290) / 0.0070) ** 2)))
+    img = _over(img, "#FF9C90", 0.23 * np.exp(-0.5 * ((X / 0.007) ** 2 + ((Y - 1.5210) / 0.0055) ** 2)))
     for s in (1, -1):
-        for i in range(5):
-            x0 = 0.0390 + 0.0044 * i
-            c.stroke(to([(s * x0 - 0.0012, 1.5272), (s * x0 + 0.0014, 1.5330)]), 0.0006, "blush", 0, (0.4, 0.4))
+        for i in range(4):
+            x0 = 0.0420 + 0.0040 * i
+            c.stroke(to([(s * x0 - 0.0016, 1.5280), (s * x0 + 0.0016, 1.5325)]), 0.00065, "blush", 0, (0.4, 0.4))
         # Upper lid crease and a soft shadow below it.
         cr = catmull([(0.0232, 1.5650), (0.0270, 1.5710), (0.0335, 1.5762), (0.0405, 1.5792), (0.0480, 1.5806)], 24)
         c.stroke(to(cr * [s, 1]), 0.0009, "crease", 0, (0.35, 0.6))
         c.stroke(to(cr * [s, 1] - [0, 0.0022]), 0.0050, "lid", 0, (0.3, 0.3))
     img = _over(img, "#EE8F86", 0.42 * c.layers["blush"])
-    img = _over(img, "#E8B1A8", 0.55 * blur(c.layers["lid"], 5))
-    img = _over(img, "#A9675F", 0.85 * c.layers["crease"])
+    img = _over(img, "#DF8F94", 0.45 * blur(c.layers["lid"], 5))
+    img = _over(img, "#AF6166", 0.77 * c.layers["crease"])
     # Nose: a small shadow under the tip and a highlight above it.
-    c.stroke(to([(0.0004, 1.5226), (0.0014, 1.5172)]), 0.0012, "nose", 0, (0.4, 0.4))
-    img = _over(img, "#7A4A45", 0.85 * c.layers["nose"])
-    c.stroke(to([(-0.0016, 1.5232), (-0.0008, 1.5262)]), 0.0016, "gleam", 0, (0.4, 0.4))
+    c.stroke(to([(0.0004, 1.5218), (0.0014, 1.5178), (0.0001, 1.5170)]), 0.0012, "nose", 0, (0.4, 0.4))
+    img = _over(img, "#9C5053", 0.82 * c.layers["nose"])
+    c.stroke(to([(-0.0018, 1.5227), (-0.0008, 1.5262)]), 0.0018, "gleam", 0, (0.4, 0.4))
     img = _over(img, "#FFFAF6", 0.8 * blur(c.layers["gleam"], 1.2))
     # Lips.
     xs = np.linspace(-MOUTH_HALF, MOUTH_HALF, 40)
-    c.stroke(to(np.column_stack([xs * 0.66, mouth_line(xs * 0.30) - 0.0034])), 0.0032, "lip", 0, (0.5, 0.5))
-    c.stroke(to(np.column_stack([xs * 0.70, mouth_line(xs * 0.70) + 0.0011])), 0.0020, "lip", 0, (0.5, 0.5))
-    img = _over(img, "#F09E97", 0.40 * blur(c.layers["lip"], 6))
-    c.stroke(to(np.column_stack([xs, mouth_line(xs)])), [0.0007, 0.0013, 0.0009, 0.0003, 0.0009, 0.0013, 0.0007], "mouth", 0, (0.12, 0.12))
-    img = _over(img, "#5E3035", 0.92 * c.layers["mouth"])
+    c.stroke(to(np.column_stack([xs * 0.76, mouth_line(xs * 0.76) - 0.0024])), [0.0004, 0.0044, 0.0055, 0.0044, 0.0004], "lip", 0)
+    c.stroke(to(np.column_stack([xs * 0.85, mouth_line(xs * 0.85) + 0.0009])), [0.0006, 0.0022, 0.0037, 0.0022, 0.0037, 0.0022, 0.0006], "lip", 0)
+    img = _over(img, "#F07880", 0.36 * blur(c.layers["lip"], 5))
+    c.stroke(to(np.column_stack([xs, mouth_line(xs)])), [0.0006, 0.0012, 0.0010, 0.0006, 0.0010, 0.0012, 0.0006], "mouth", 0, (0.12, 0.12))
+    img = _over(img, "#72303C", 0.96 * c.layers["mouth"])
+    c.stroke(to([(-0.0050, 1.4904), (-0.0012, 1.4903)]), 0.0012, "shine", 0, (0.3, 0.3))
+    img = _over(img, "#FFF7EC", 0.92 * blur(c.layers["shine"], 1.0))
     c.stroke(to([(-0.0050, 1.4838), (0.0050, 1.4838)]), 0.0012, "chin", 0, (0.5, 0.5))
     img = _over(img, "#E2A394", 0.45 * blur(c.layers["chin"], 2))
     # Swatch used by neck, ears and lid rims.
@@ -637,31 +757,40 @@ def _paint_eyes(n, h):
         cx, cy, rx, ry = IRIS[0] * side, *IRIS[1:]
         img = np.zeros((h, n, 3), np.float32) + hexrgb("#FCFAFE")
         up = lid(ax, True)
-        img = _over(img, "#B9A9CF", 0.80 * smoothstep(0.0085, 0.0010, up - Y))
-        img = _over(img, "#E7DDF0", 0.7 * smoothstep(0.013, 0.021, np.abs(X - cx)))
+        img = _over(img, "#AF98C8", 0.74 * smoothstep(0.0085, 0.0010, up - Y))
+        img = _over(img, "#F3D6E1", 0.65 * smoothstep(0.013, 0.021, np.abs(X - cx)))
         dx, dy = (X - cx) / rx, (Y - cy) / ry
         e = np.hypot(dx, dy)
-        px = rx / c.ppm * 0 + 1.6 / (rx * c.ppm)
+        px = 1.6 / (rx * c.ppm)
         disk = lambda r: np.clip((r - e) / px + 0.5, 0, 1)
-        iris = np.zeros_like(img) + hexrgb("#4E1F98")
-        iris = _over(iris, "#7A35C4", smoothstep(0.60, -0.10, dy))
-        iris = _over(iris, "#AE62E6", smoothstep(0.18, -0.55, dy))
-        iris = _over(iris, "#EBC4FF", smoothstep(-0.30, -0.95, dy) * 0.95)
+        iris = np.zeros_like(img) + hexrgb("#352052")
+        iris = _over(iris, "#7043CC", smoothstep(0.56, 0.00, dy))
+        iris = _over(iris, "#BA63EF", smoothstep(0.08, -0.44, dy))
+        iris = _over(iris, "#FFBFFF", smoothstep(-0.30, -0.82, dy))
         ang = np.arctan2(dy, dx)
-        rays = 0.5 + 0.5 * np.cos(ang * 23 + 2.0 * np.sin(ang * 5))
-        iris = _over(iris, "#F3CFFF", 0.14 * rays * smoothstep(0.46, 0.60, e) * smoothstep(0.86, 0.72, e) * smoothstep(0.35, -0.5, dy))
-        iris = _over(iris, "#3B127C", 0.25 * rays * smoothstep(0.40, 0.55, e) * smoothstep(0.95, 0.7, e) * smoothstep(-0.3, 0.5, dy))
+        rays = 0.5 + 0.5 * np.cos(ang * 17 + 1.3 * np.sin(ang * 5))
+        iris = _over(iris, "#F4DBFF", 0.47 * rays * smoothstep(0.4, 0.60, e) * smoothstep(0.88, 0.70, e) * smoothstep(0.35, -0.5, dy))
+        iris = _over(iris, "#341365", 0.32 * rays * smoothstep(0.40, 0.55, e) * smoothstep(0.95, 0.7, e) * smoothstep(-0.3, 0.5, dy))
+        # Cool reflected light on the sides and an inner crescent of pink light.
+        iris = _over(iris, "#86D3FF", 0.68 * smoothstep(0.52, 0.76, np.abs(dx)) * np.exp(-((dy + 0.19) / 0.28) ** 2))
+        iris = _over(iris, "#F6CBFF", 0.76 * np.exp(-((e - 0.47) / 0.055) ** 2) * smoothstep(0.18, -0.45, dy))
         # Limbal ring, pupil and the shadow cast by the lashes.
-        iris = _over(iris, "#2F0F63", smoothstep(0.80, 0.95, e) * lerp(0.95, 0.55, smoothstep(0.2, -0.8, dy)))
-        pe = np.hypot(dx * 1.25, (dy - 0.02) * 0.92)
-        iris = _over(iris, "#250A4A", np.clip((0.40 - pe) / px + 0.5, 0, 1))
-        iris = _over(iris, "#8B47D8", 0.6 * np.clip((0.40 - pe) / px, 0, 1) * smoothstep(-0.05, -0.36, dy))
-        iris = _over(iris, "#260B52", 0.72 * smoothstep(0.0092, 0.0025, up - Y))
+        iris = _over(iris, "#351558", smoothstep(0.78, 0.94, e) * lerp(1.0, 0.78, smoothstep(0.2, -0.8, dy)))
+        pe = np.hypot(dx * 1.19, (dy - 0.055) * 0.91)
+        pupil = np.clip((0.41 - pe) / px + 0.5, 0, 1)
+        iris = _over(iris, "#210E40", pupil)
+        iris = _over(iris, "#964ADD", 0.46 * pupil * smoothstep(-0.05, -0.36, dy))
+        iris = _over(iris, "#27133F", 0.84 * smoothstep(0.0092, 0.0025, up - Y))
         img = img + (iris - img) * disk(1.0)[..., None]
-        for hx, hy, a, b, s_ in ((-0.0052, 0.0066, 0.0032, 0.0034, 1.0), (0.0060, 0.0010, 0.0017, 0.0010, 0.80)):
+        # Reflections share one light direction across both eyes.
+        for hx, hy, a, b, s_ in ((-0.0058, 0.0060, 0.0033, 0.0033, 1.0),
+                                 (-0.0014, 0.0081, 0.00095, 0.00095, 0.95),
+                                 (0.0084, -0.0058, 0.00145, 0.00145, 0.96)):
             q = np.hypot((X - cx - hx) / a, (Y - cy - hy) / b)
             img = _over(img, "#FFFFFF", s_ * np.clip((1 - q) * a * c.ppm + 0.5, 0, 1))
-        glow = np.exp(-0.5 * (((X - cx) / 0.0072) ** 2 + ((Y - cy + 0.0112) / 0.0030) ** 2))
-        img = _over(img, "#F8DCFF", 0.55 * glow * disk(0.97))
+        glint = np.abs(dx - 0.55) / 0.21 + np.abs(dy - 0.22) / 0.13
+        img = _over(img, "#D2E7FF", 0.90 * smoothstep(1.1, 0.88, glint))
+        glow = np.exp(-0.5 * (((X - cx) / 0.0065) ** 2 + ((Y - cy + 0.0112) / 0.0020) ** 2))
+        img = _over(img, "#FFE4FC", 0.65 * glow * disk(0.85))
         sheet[:, col:col + n] = img
     return sheet

@@ -13,6 +13,11 @@ pub enum Topic {
     TearShield,
     /// Keeping the camera on one opponent.
     LockOn,
+    /// Moving between targets, answering a blind-side swing and throwing a neighbour.
+    Chain,
+    Counter,
+    Throw,
+    TwinAltar,
 }
 
 impl From<Lesson> for Topic {
@@ -28,6 +33,10 @@ impl Topic {
             Topic::Lesson(lesson) => 1 + lesson as u32,
             Topic::TearShield => 100,
             Topic::LockOn => 101,
+            Topic::Chain => 102,
+            Topic::Counter => 103,
+            Topic::Throw => 104,
+            Topic::TwinAltar => 105,
         }
     }
 }
@@ -64,7 +73,17 @@ const SLAM: Ladder = Ladder {
 pub fn ladder(topic: Topic) -> Ladder {
     match topic {
         Topic::Lesson(Lesson::Heal) => URGENT,
+        Topic::TwinAltar => Ladder {
+            echo: f32::INFINITY,
+            glyph: 0.65,
+            word: 0.65,
+        },
         Topic::Lesson(Lesson::Dodge) => SLAM,
+        // A light strike and the hook already mean other things. Say what to aim them at.
+        Topic::Chain | Topic::Throw => Ladder {
+            word: LADDER.glyph,
+            ..LADDER
+        },
         _ => LADDER,
     }
 }
@@ -90,7 +109,12 @@ pub fn hurdles() -> [Hurdle; 4] {
     [
         hurdle(Lesson::Jump, -240.0, -248.2, Vec3::new(0.0, 5.0, -248.0)),
         hurdle(Lesson::Slide, -251.0, -257.4, Vec3::new(0.0, 4.6, -255.8)),
-        hurdle(Lesson::WallRun, -257.4, -274.0, Vec3::new(-2.0, 5.4, -265.5)),
+        hurdle(
+            Lesson::WallRun,
+            -257.4,
+            -274.0,
+            Vec3::new(-2.0, 5.4, -265.5),
+        ),
         hurdle(Lesson::Swing, -274.0, -305.0, ring),
     ]
 }
@@ -110,11 +134,11 @@ pub fn sites() -> Vec<Site> {
     let layout = slm_level::layout();
     let sanctum = |lesson, end| Site {
         lesson,
-        zone: Zone::new(Vec3::new(-10.0, -1.0, end), Vec3::new(10.0, 6.0, 10.0)),
+        zone: Zone::new(Vec3::new(-10.0, -1.0, end), Vec3::new(10.0, 6.0, 110.0)),
         done_z: end,
         anchor: PromptAnchor::BesidePlayer,
     };
-    let mut sites = vec![sanctum(Lesson::Move, -9.0), sanctum(Lesson::Look, -13.5)];
+    let mut sites = vec![sanctum(Lesson::Move, 91.0), sanctum(Lesson::Look, 86.5)];
     sites.extend(layout.lessons.iter().map(|site| Site {
         lesson: site.lesson,
         zone: site.zone,
@@ -142,8 +166,8 @@ fn anchor(site: &LessonSite) -> Vec3 {
         Lesson::Vault => Vec3::new(0.0, 1.5, -14.2),
         Lesson::Jump => Vec3::new(0.0, 1.1, -33.8),
         Lesson::Slide => Vec3::new(0.0, 0.35, -41.6),
-        Lesson::WallRun => Vec3::new(2.2, 1.3, -47.2),
-        Lesson::Climb => Vec3::new(0.0, 3.2, -65.9),
+        Lesson::WallRun => Vec3::new(2.2, 1.3, slm_level::causeway::TAKEOFF - 1.2),
+        Lesson::Climb => Vec3::new(0.0, 3.2, slm_level::causeway::LEDGE + 0.1),
         Lesson::Swing => layout.grapples[0].position,
         Lesson::Pull => layout.gate_ring,
         _ => site.from + Vec3::Y * 1.4,
@@ -157,6 +181,10 @@ pub fn glyph(topic: Topic) -> (PromptGlyph, &'static str) {
         Topic::Lesson(lesson) => lesson,
         Topic::TearShield => return (Press(Buttons::GRAPPLE), "hint.pull"),
         Topic::LockOn => return (Press(Buttons::LOCK_ON), "bind.lock_on"),
+        Topic::Chain => return (Press(Buttons::LIGHT), "hint.chain"),
+        Topic::Counter => return (Press(Buttons::PARRY), "hint.counter"),
+        Topic::TwinAltar => return (Press(Buttons::INTERACT), "hint.take"),
+        Topic::Throw => return (Press(Buttons::GRAPPLE), "hint.throw"),
     };
     match lesson {
         Lesson::Look => (Look, "hint.look"),

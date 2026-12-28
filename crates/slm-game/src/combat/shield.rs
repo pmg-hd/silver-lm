@@ -1,4 +1,4 @@
-//! The tower shield of the Warden once the beam has torn it off.
+//! The tower shield of the Warden once torn free by the beam or knocked loose by damage.
 
 use glam::{Mat4, Quat, Vec3};
 use slm_core::events::{Impact, Rub, Slider, Thing};
@@ -28,7 +28,7 @@ pub struct TornShield {
 }
 
 impl TornShield {
-    /// Torn off at `at` by a beam held at `hand`.
+    /// A beam pulls towards the hand. Other hits knock the shield aside where it was.
     pub fn torn(at: Vec3, hand: Vec3, yaw: f32) -> Self {
         let beside = yaw_forward(yaw - std::f32::consts::FRAC_PI_2) * 2.4;
         let to = flat(hand + beside - at);

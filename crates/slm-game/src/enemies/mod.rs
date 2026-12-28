@@ -1,7 +1,7 @@
 //! Enemies of the prologue and the control the story has over them.
 //!
-//! Enemies live in groups called [`Encounter`]s. Statues, the camp and the Warden are in the level
-//! from the start; the drones fly in when the story spawns them. The story decides *when* a fight
+//! Enemies live in groups called [`Encounter`]s. All prologue squads are in the level
+//! from the start, even the reserves at the tents. The story decides *when* a fight
 //! begins ([`Enemies::wake`]); from then on the enemies look after themselves.
 //!
 //! * [`body`] — what all of them share: moving, being hit, thrown, staggered and dying;
@@ -43,12 +43,18 @@ use waves::Waves;
 /// Groups of enemies that fight together.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Encounter {
+    /// The two sentry courts before the first jump.
+    Vanguard,
+    Patrol,
+    Shield,
     /// The statue in front of the shrine.
     Guardian,
-    /// Two scouts that fly in from the temple.
+    /// The flight deck and its ground escort.
     Drones,
     /// Three riflemen around the drill.
     Camp,
+    /// Reinforcements from the two tents in front of the temple.
+    Relief,
     /// The Dawn Warden in the arena.
     Warden,
     /// Whoever comes in `Scenario::Arena`. Never part of the prologue.
@@ -56,10 +62,14 @@ pub enum Encounter {
 }
 
 impl Encounter {
-    pub const ALL: [Encounter; 5] = [
+    pub const ALL: [Encounter; 9] = [
+        Encounter::Vanguard,
+        Encounter::Patrol,
+        Encounter::Shield,
         Encounter::Guardian,
         Encounter::Drones,
         Encounter::Camp,
+        Encounter::Relief,
         Encounter::Warden,
         Encounter::Arena,
     ];
@@ -67,9 +77,13 @@ impl Encounter {
     /// Actors of an encounter are numbered from here.
     pub fn first_id(self) -> ActorId {
         match self {
+            Self::Vanguard => 80,
+            Self::Patrol => 90,
+            Self::Shield => 11,
             Self::Guardian => 10,
             Self::Drones => 20,
             Self::Camp => 30,
+            Self::Relief => 60,
             Self::Warden => 40,
             // Soren is 50.
             Self::Arena => 100,
@@ -201,9 +215,18 @@ impl Enemies {
             brawl_won: false,
             defeated: [false; Encounter::ALL.len()],
         };
-        for encounter in [Encounter::Guardian, Encounter::Camp, Encounter::Warden] {
+        for encounter in [
+            Encounter::Vanguard,
+            Encounter::Patrol,
+            Encounter::Guardian,
+            Encounter::Shield,
+            Encounter::Camp,
+            Encounter::Warden,
+        ] {
             enemies.spawn(encounter, physics);
         }
+        enemies.airfield(physics);
+        enemies.post_relief(physics);
         enemies
     }
 
@@ -246,11 +269,91 @@ impl Enemies {
                 self.list
                     .push(Enemy::new(id, ActorKind::Warden, encounter, home, physics));
             }
-            Encounter::Arena => {
-                self.waves = Waves::new(self.waves.drill);
+            Encounter::Shield => {
+                let home = Home::still(slm_level::KNIGHT, -std::f32::consts::FRAC_PI_2);
+                let mut guard = Enemy::new(id, ActorKind::Guardian, encounter, home, physics);
+                guard.shield = true;
+                self.list.push(guard);
+            }
+            Encounter::Vanguard | Encounter::Patrol => {
+                let z = if encounter == Encounter::Vanguard {
+                    46.
+                } else {
+                    4.
+                };
+                for (i, (x, dz)) in [
+                    (-7., 4.),
+                    (5., 5.),
+                    (-2., 1.),
+                    (8., -2.),
+                    (-6., -6.),
+                    (2., -7.),
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    let pos = Vec3::new(x, 0., z + dz);
+                    self.sentry(physics, encounter, id + i as u32, pos, std::f32::consts::PI);
+                }
+            }
+            Encounter::Arena | Encounter::Relief => {
+                if encounter == Encounter::Relief {
+                    self.post_relief(physics);
+                }
+                self.waves = Waves::patrol(encounter, self.waves.drill);
                 self.crowd = Crowd::for_drill(self.waves.drill);
                 self.send_wave(None, physics, 0.0);
             }
+        }
+    }
+
+    fn sentry(
+        &mut self,
+        physics: &mut Physics,
+        group: Encounter,
+        id: ActorId,
+        pos: Vec3,
+        yaw: f32,
+    ) {
+        let mut soldier = Enemy::with_brain(
+            id,
+            ActorKind::Trooper,
+            Brain::Brawler(Default::default()),
+            group,
+            Home::still(pos, yaw),
+            physics,
+        );
+        soldier.sentry = true;
+        soldier.alert = false;
+        self.list.push(soldier);
+    }
+
+    pub(crate) fn airfield(&mut self, physics: &mut Physics) {
+        let group = Encounter::Drones;
+        self.remove(group, physics);
+        self.defeated[group as usize] = false;
+        let id = group.first_id();
+        let center = slm_level::AIRFIELD;
+        for (i, (x, z)) in [(-6., -8.), (0., 9.), (11., -1.)].into_iter().enumerate() {
+            let perch = center + Vec3::new(x, 7.0, z);
+            let hover = center + Vec3::new(x - 7., 4.7, z * 0.6);
+            let home = Home::still(perch, std::f32::consts::FRAC_PI_2).then(hover);
+            let mut drone = Enemy::new(id + i as u32, ActorKind::Drone, group, home, physics);
+            drone.sentry = true;
+            drone.alert = false;
+            self.list.push(drone);
+        }
+        for (i, (x, z)) in [(-12., 5.), (-9., -4.), (1., 1.), (7., -8.), (11., 6.)]
+            .into_iter()
+            .enumerate()
+        {
+            self.sentry(
+                physics,
+                group,
+                id + 3 + i as u32,
+                center + Vec3::new(x, 0., z),
+                std::f32::consts::FRAC_PI_2,
+            );
         }
     }
 
@@ -260,34 +363,83 @@ impl Enemies {
         self.spawn(Encounter::Arena, physics);
     }
 
-    /// The next group of the arena, if it is due.
-    fn send_wave(&mut self, prey: Option<&Prey>, physics: &mut Physics, dt: f32) {
-        let left = self.alive(Encounter::Arena);
-        for home in self.waves.next(left, prey, self.view.as_ref(), dt) {
-            // Bodies of the group before may still be there.
-            let taken = |id| self.list.iter().any(|e| e.id == id);
-            let first = Encounter::Arena.first_id();
-            let id = (first..).find(|id| !taken(*id)).expect("ids do not end");
-            let brain = Brain::Brawler(Default::default());
-            let mut enemy = Enemy::with_brain(
-                id,
+    pub(crate) fn post_relief(&mut self, physics: &mut Physics) {
+        let group = Encounter::Relief;
+        self.remove(group, physics);
+        self.defeated[group as usize] = false;
+        for (i, home) in waves::relief_posts().into_iter().enumerate() {
+            let mut guard = Enemy::with_brain(
+                group.first_id() + i as u32,
                 ActorKind::Trooper,
-                brain,
-                Encounter::Arena,
+                Brain::Brawler(Default::default()),
+                group,
                 home,
                 physics,
             );
+            guard.reserve = true;
+            guard.alert = false;
+            guard.distracted = true;
+            self.list.push(guard);
+        }
+    }
+
+    pub(crate) fn relief_waiting(&self) -> bool {
+        self.list.iter().any(|e| e.reserve) && self.waves.sent == 0
+    }
+
+    /// The first patrol files in from the tents while she is still near the drill.
+    pub(crate) fn open_relief(&mut self, physics: &mut Physics) {
+        self.waves = Waves::patrol(Encounter::Relief, self.waves.drill);
+        self.crowd = Crowd::for_drill(self.waves.drill);
+        self.send_wave(None, physics, 0.);
+    }
+
+    /// The next group, if it is due.
+    fn send_wave(&mut self, prey: Option<&Prey>, physics: &mut Physics, dt: f32) {
+        let encounter = self.waves.encounter();
+        let left = self.alive(encounter);
+        let start = self.waves.dispatched();
+        let arrivals = self.waves.next(left, prey, self.view.as_ref(), dt);
+        if encounter == Encounter::Relief {
+            // Give the posted soldiers their orders without moving or replacing them.
+            for index in start..self.waves.dispatched() {
+                if let Some(enemy) = self.get_mut(encounter.first_id() + index as u32)
+                    && enemy.reserve
+                    && enemy.alive()
+                {
+                    enemy.reserve = false;
+                    if let Some(prey) = prey {
+                        enemy.alert = true;
+                        enemy.distracted = false;
+                        enemy.clue = prey.center;
+                        enemy.clue_age = 0.;
+                    }
+                }
+            }
+            return;
+        }
+        for home in arrivals {
+            // Bodies of the group before may still be there.
+            let taken = |id| self.list.iter().any(|e| e.id == id);
+            let first = encounter.first_id();
+            let id = (first..).find(|id| !taken(*id)).expect("ids do not end");
+            let brain = Brain::Brawler(Default::default());
+            let mut enemy =
+                Enemy::with_brain(id, ActorKind::Trooper, brain, encounter, home, physics);
             enemy.alert = true;
             if prey.is_some() {
                 enemy.arrive();
             }
             self.list.push(enemy);
-            self.defeated[Encounter::Arena as usize] = false;
+            self.defeated[encounter as usize] = false;
         }
     }
 
     /// Takes an encounter out of the level without a fight.
     pub fn remove(&mut self, encounter: Encounter, physics: &mut Physics) {
+        if self.waves.encounter() == encounter {
+            self.waves.sent = 0;
+        }
         let (gone, kept) = std::mem::take(&mut self.list)
             .into_iter()
             .partition::<Vec<_>, _>(|e| e.encounter == encounter);
@@ -317,7 +469,11 @@ impl Enemies {
 
     /// Statues come to life; patrols learn where Silver is.
     pub fn wake(&mut self, encounter: Encounter, events: &mut Vec<GameEvent>) {
-        for enemy in self.list.iter_mut().filter(|e| e.encounter == encounter) {
+        for enemy in self
+            .list
+            .iter_mut()
+            .filter(|e| e.encounter == encounter && !e.reserve)
+        {
             enemy.wake(events);
         }
     }
@@ -325,6 +481,14 @@ impl Enemies {
     /// After Silver was defeated: survivors go back to their places and heal, the fallen stay
     /// down. The Warden keeps the phase it had reached.
     pub fn retry(&mut self, physics: &mut Physics) {
+        // Let the first group return when she reaches the forecourt again. Otherwise they would
+        // charge all the way back to the camp checkpoint while she was getting to her feet.
+        if matches!(
+            self.status(Encounter::Relief),
+            Status::Fighting | Status::Unaware
+        ) {
+            self.post_relief(physics);
+        }
         for enemy in &mut self.list {
             if enemy.alive() {
                 enemy.go_home(physics);
@@ -348,7 +512,9 @@ impl Enemies {
     }
 
     pub fn of(&self, encounter: Encounter) -> impl Iterator<Item = &Enemy> {
-        self.list.iter().filter(move |e| e.encounter == encounter)
+        self.list
+            .iter()
+            .filter(move |e| e.encounter == encounter && !e.reserve)
     }
 
     pub fn alive(&self, encounter: Encounter) -> usize {
@@ -358,11 +524,11 @@ impl Enemies {
     pub fn status(&self, encounter: Encounter) -> Status {
         if self.of(encounter).any(|e| e.alive() && e.hostile()) {
             Status::Fighting
-        } else if encounter == Encounter::Arena && self.awaiting_wave() {
-            // The last one is down and the next group is on its way.
-            Status::Fighting
         } else if self.alive(encounter) > 0 {
             Status::Unaware
+        } else if encounter == self.waves.encounter() && self.awaiting_wave() {
+            // The last one is down and the next group is on its way.
+            Status::Fighting
         } else if self.defeated[encounter as usize] || self.of(encounter).next().is_some() {
             // Bodies count from the very moment the last one falls.
             Status::Defeated
@@ -371,7 +537,7 @@ impl Enemies {
         }
     }
 
-    /// The arena is in use and somebody has still to come.
+    /// A fight has started and somebody has still to come.
     fn awaiting_wave(&self) -> bool {
         self.waves.sent > 0 && self.waves.pending()
     }
@@ -451,10 +617,10 @@ impl Enemies {
                 .filter(|e| e.encounter == encounter)
                 .peekable();
             let brawl = group.peek().is_some_and(|e| e.is_brawler());
-            if group.peek().is_some() && !group.any(Enemy::alive) {
+            let more = encounter == self.waves.encounter() && self.awaiting_wave();
+            if !more && group.peek().is_some() && !group.any(Enemy::alive) {
                 let known = std::mem::replace(&mut self.defeated[encounter as usize], true);
-                let more = encounter == Encounter::Arena && self.waves.pending();
-                self.brawl_won |= brawl && !known && !more;
+                self.brawl_won |= brawl && !known;
             }
         }
         self.list.retain(|e| !e.vanished());
@@ -466,11 +632,14 @@ impl Enemies {
         let calls: Vec<_> = self
             .list
             .iter_mut()
-            .filter_map(|e| e.take_call().map(|clue| (e.pos, clue)))
+            .filter_map(|e| e.take_call().map(|clue| (e.encounter, e.pos, clue)))
             .collect();
-        for (from, clue) in calls {
+        for (squad, from, clue) in calls {
             for enemy in &mut self.list {
-                if enemy.pos.distance(from) < t::CALL_RANGE {
+                if !enemy.reserve
+                    && enemy.encounter == squad
+                    && enemy.pos.distance(from) < t::CALL_RANGE
+                {
                     enemy.hear_call(clue);
                 }
             }
@@ -479,11 +648,13 @@ impl Enemies {
             .list
             .iter()
             .filter(|e| e.just_fell())
-            .map(|e| e.pos + Vec3::Y * 0.8)
+            .map(|e| (e.encounter, e.pos + Vec3::Y * 0.8))
             .collect();
-        for body in fallen {
+        for (squad, body) in fallen {
             for enemy in &mut self.list {
-                enemy.witness(body, physics);
+                if !enemy.reserve && enemy.encounter == squad {
+                    enemy.witness(body, physics);
+                }
             }
         }
     }

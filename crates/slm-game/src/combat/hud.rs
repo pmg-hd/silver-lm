@@ -6,23 +6,35 @@ use slm_core::ui_model::{BossBar, EnemyBar, HudModel, Reticle, Warning};
 use slm_core::view::ActorKind;
 
 use crate::enemies::{Act, Enemy};
-use crate::player::ViewDir;
+use crate::player::{Cancel, ViewDir};
 use crate::sim::Sim;
 
 /// Bars are shown this far away.
 const BAR_RANGE: f32 = 32.0;
-/// Seconds before contact at which a blow from out of sight is announced.
-const WARNING_LEAD: f32 = 0.8;
 
 pub fn fill(sim: &Sim, hud: &mut HudModel) {
     let player = &sim.player;
     hud.in_combat = sim.combat.fighting;
-    hud.enemies.extend(
-        sim.enemies
-            .iter()
-            .filter(|e| e.kind != ActorKind::Warden && e.pos.distance(player.pos) < BAR_RANGE)
-            .filter_map(|e| bar(sim, e)),
-    );
+    let view = ViewDir {
+        eye: sim.camera.eye(),
+        ..sim.camera.direction()
+    };
+    for enemy in sim.enemies.iter() {
+        let mut attack = None;
+        if let Some(hit) = incoming(sim, enemy) {
+            if sim.enemies.unseen(enemy.id) || !in_sight(&view, hit.pos) {
+                hud.warnings.push(hit);
+            } else if sim.combat.group.is_some() {
+                attack = Some(hit);
+            }
+        }
+        if enemy.kind != ActorKind::Warden
+            && enemy.pos.distance(player.pos) < BAR_RANGE
+            && let Some(bar) = bar(sim, enemy, attack)
+        {
+            hud.enemies.push(bar);
+        }
+    }
     hud.boss = sim
         .enemies
         .iter()
@@ -44,31 +56,31 @@ pub fn fill(sim: &Sim, hud: &mut HudModel) {
         .map(Enemy::center);
     hud.threats.extend(sim.combat.pains.iter().copied());
     hud.flow = player.flow.links();
-    hud.warnings.extend(warnings(sim));
 }
 
-/// Melee blows that are coming from where the player cannot see them.
-fn warnings(sim: &Sim) -> impl Iterator<Item = Warning> {
-    let view = ViewDir {
-        eye: sim.camera.eye(),
-        ..sim.camera.direction()
+/// The tutorial and both HUD markers share the blade glint. A tap on the
+/// first visible frame must already work, including during a combo.
+pub(crate) fn incoming(sim: &Sim, e: &Enemy) -> Option<Warning> {
+    let Act::Swing(swing) = e.act else {
+        return None;
     };
-    let feet = sim.player.pos;
-    sim.enemies.iter().filter_map(move |e| {
-        let Act::Swing(swing) = e.act else {
-            return None;
-        };
-        let left = e.contact_in().filter(|left| *left <= WARNING_LEAD)?;
-        let gap = flat(e.pos - feet).length();
-        let hers = gap < swing.reach + swing.lunge + 1.0;
-        // The crowd also counts whoever stands between the eye and her: he is only a dark back.
-        let seen = in_sight(&view, e.center()) && !sim.enemies.unseen(e.id);
-        (hers && !seen).then_some(Warning {
+    let left = e
+        .contact_in()
+        .filter(|left| *left <= super::tuning::PARRY_LEAD)?;
+    let player = &sim.player;
+    let can_answer = if swing.unblockable {
+        player.grounded() && player.cancels().contains(Cancel::DODGE)
+    } else {
+        player.can_parry()
+    };
+    let gap = flat(e.pos - player.pos).length();
+    let level = player.pos.y - e.pos.y;
+    (can_answer && gap < e.blow_range()? && (-1.5..e.stance().height * 0.75).contains(&level))
+        .then_some(Warning {
             pos: e.center(),
             left,
             unblockable: swing.unblockable,
         })
-    })
 }
 
 /// Well inside a 16:9 picture. Half a body at the edge does not count as seen.
@@ -77,10 +89,11 @@ fn in_sight(view: &ViewDir, point: Vec3) -> bool {
     let right = yaw_forward(view.yaw - std::f32::consts::FRAC_PI_2);
     let to = point - view.eye;
     let deep = to.dot(view.forward);
-    deep > 0.6 && to.dot(right).abs() < deep * HALF_WIDTH
+    let up = right.cross(view.forward);
+    deep > 0.6 && to.dot(right).abs() < deep * HALF_WIDTH && to.dot(up).abs() < deep * 0.45
 }
 
-fn bar(sim: &Sim, enemy: &Enemy) -> Option<EnemyBar> {
+fn bar(sim: &Sim, enemy: &Enemy, attack: Option<Warning>) -> Option<EnemyBar> {
     let targeted = sim.combat.lock == Some(enemy.id)
         || sim.player.guns.target.is_some_and(|(id, _)| id == enemy.id);
     let awareness = (!enemy.alert).then_some(enemy.awareness);
@@ -100,6 +113,7 @@ fn bar(sim: &Sim, enemy: &Enemy) -> Option<EnemyBar> {
         health: enemy.health / enemy.max_health(),
         stagger: enemy.stagger,
         targeted,
+        attack,
         awareness,
     })
 }

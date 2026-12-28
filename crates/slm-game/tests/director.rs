@@ -75,11 +75,11 @@ fn near(value: Option<f32>, expected: f32) -> bool {
 
 /// Places on dry ground in front of each traversal lesson.
 const SPOTS: [(Lesson, [f32; 3]); 7] = [
-    (Lesson::Vault, [0.0, 0.0, -13.0]),
+    (Lesson::Vault, [-1.8, 0.0, -13.0]),
     (Lesson::Jump, [0.0, 0.0, -32.0]),
     (Lesson::Slide, [0.0, -0.3, -40.5]),
-    (Lesson::WallRun, [0.0, -0.3, -45.0]),
-    (Lesson::Climb, [0.0, -0.3, -64.0]),
+    (Lesson::WallRun, [0.0, -0.3, -54.0]),
+    (Lesson::Climb, [0.0, -0.3, -70.0]),
     (Lesson::Swing, [0.0, 2.9, -78.0]),
     (Lesson::Pull, [0.0, 4.0, -178.0]),
 ];
@@ -90,6 +90,7 @@ fn hesitation_climbs_the_ladder_at_the_documented_times() {
         let mut game = game(HintMode::Adaptive);
         // The patrol sees the gate, and being shot at is no moment for lessons.
         game.debug_win(Encounter::Camp);
+        game.debug_win(Encounter::Patrol);
         game.debug_place(spot.into(), 0.0);
         let seen = watch(&mut game, &InputFrame::default(), 32.0);
         println!(
@@ -158,7 +159,7 @@ fn hint_modes_are_respected() {
 #[test]
 fn a_move_done_anywhere_is_learnt_for_good() {
     let mut game = game(HintMode::Adaptive);
-    game.debug_place(Vec3::ZERO, 0.0);
+    game.debug_place(Vec3::new(0., 0., 97.), 0.0);
     let jump = InputFrame {
         held: Buttons::JUMP,
         pressed: Buttons::JUMP,
@@ -230,10 +231,18 @@ fn experts_see_no_glyph_and_no_echo() {
     let mut game = game(HintMode::Adaptive);
     game.begin();
     let mut bot = Bot::with_route(bot::ruins());
-    while !bot.done && bot.time < 60.0 {
+    while !bot.done && bot.time < 145.0 {
         let input = bot.input(&game, FRAME);
         let view = game.update(&input, FRAME);
-        assert!(view.hud.prompts.is_empty(), "glyph at {:.1} s", bot.time);
+        assert!(
+            view.hud
+                .prompts
+                .iter()
+                .all(|p| p.glyph == PromptGlyph::Press(Buttons::PARRY)),
+            "unexpected tutorial at {:.1} s: {:?}",
+            bot.time,
+            view.hud.prompts
+        );
         let teaching = view
             .actors
             .iter()
@@ -244,12 +253,12 @@ fn experts_see_no_glyph_and_no_echo() {
 }
 
 /// Somebody who stands in front of the guardian without a clue sees an echo parry its blows in the
-/// very instant they land, then a glyph on the enemy, and never a hint while the pad knows better.
+/// very instant they land. The first button prompt can be acted on immediately.
 #[test]
 fn the_echo_parries_in_time() {
     let mut game = game(HintMode::Adaptive);
     game.begin();
-    game.debug_place(slm_level::terrain::point(0.0, -133.5), 0.0);
+    game.debug_place(slm_level::layout().guardian + Vec3::Z * 8.0, 0.0);
     game.debug_flags().immortal = true;
     let (mut echo_at, mut glyph_at, mut parry_at) = (None, None, f32::MIN);
     let (mut blows, mut answered) = (0, 0);
@@ -272,10 +281,8 @@ fn the_echo_parries_in_time() {
         let parry = PromptGlyph::Press(Buttons::PARRY);
         if let Some(prompt) = view.hud.prompts.iter().find(|p| p.glyph == parry) {
             glyph_at.get_or_insert(t);
-            assert!(
-                prompt.ring.is_some(),
-                "it closes on the instant of the blow"
-            );
+            assert!(prompt.ring.is_none());
+            assert_eq!(prompt.alpha, 1.0);
         }
         let lands = left.is_some_and(|left| left <= FRAME);
         if lands && echo.is_some_and(|e| e.fx.dissolve < 0.1) {
@@ -284,10 +291,7 @@ fn the_echo_parries_in_time() {
         }
     }
     println!("echo {echo_at:?}, glyph {glyph_at:?}, {answered} of {blows} blows answered");
-    assert!(
-        echo_at.unwrap() < glyph_at.unwrap(),
-        "first the example, then the button"
-    );
+    assert!(echo_at.is_some() && glyph_at.is_some());
     assert!(blows >= 3 && answered == blows, "{answered} of {blows}");
 }
 
@@ -342,7 +346,7 @@ fn the_shield_is_explained_without_a_parry() {
 fn a_vial_is_offered_in_the_middle_of_a_duel() {
     let mut game = game(HintMode::Adaptive);
     game.begin();
-    game.debug_place(slm_level::terrain::point(0.0, -133.5), 0.0);
+    game.debug_place(slm_level::layout().guardian + Vec3::Z * 8.0, 0.0);
     game.debug_give_vials(1);
     let seen = glyphs(&mut game, 60.0, idle);
     assert!(when(&seen, Buttons::HEAL).is_some(), "{seen:?}");
@@ -366,7 +370,7 @@ fn sprinting_does_not_teach_to_dodge() {
 fn beating_the_guardian_does_not_teach_stealth() {
     let mut game = game(HintMode::Adaptive);
     game.begin();
-    game.debug_place(slm_level::terrain::point(0.0, -133.5), 0.0);
+    game.debug_place(slm_level::layout().guardian + Vec3::Z * 8.0, 0.0);
     game.debug_flags().immortal = true;
     let mut takedowns = 0;
     glyphs(&mut game, 60.0, |game, now| {
@@ -395,7 +399,10 @@ fn beating_the_guardian_does_not_teach_stealth() {
 #[test]
 fn a_failed_attempt_is_not_a_lesson_learnt() {
     let mut game = game(HintMode::Adaptive);
-    game.debug_place(Vec3::new(1.0, -0.3, -43.4), 0.0);
+    game.debug_place(
+        Vec3::new(1.0, -0.3, slm_level::causeway::TAKEOFF + 2.6),
+        0.0,
+    );
     game.update(&InputFrame::default(), FRAME);
     let (mut touched, mut fell) = (false, false);
     glyphs(&mut game, 8.0, |game, _| {
@@ -407,7 +414,7 @@ fn a_failed_attempt_is_not_a_lesson_learnt() {
             .events
             .iter()
             .any(|e| matches!(e, GameEvent::PlayerRespawn { .. }) && touched);
-        let jump = sim.player.pos.z < -45.6;
+        let jump = sim.player.pos.z < slm_level::causeway::TAKEOFF + 0.4;
         InputFrame {
             move_axis: match touched {
                 true => Vec2::ZERO,

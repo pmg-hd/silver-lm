@@ -110,7 +110,13 @@ fn play(hands: Hands, fps: f32, corner: Vec3, seed: u64) -> Report {
         let p = &sim.player;
         assert!(p.pos.is_finite() && p.vel.is_finite());
         let out = flat(p.pos - layout.arena_center).length();
-        assert!(out < layout.arena_radius + 0.1, "{hands:?}: outside");
+        assert!(
+            out < layout.arena_radius + 0.1,
+            "{hands:?} at {fps} Hz seed {seed} t={now} outside at {:?} going {:?} in {:?}",
+            p.pos,
+            p.vel,
+            p.state
+        );
         for foe in sim.enemies.iter().filter(|e| e.alive()) {
             let out = flat(foe.pos - layout.arena_center).length();
             assert!(out < layout.arena_radius + 1.0, "{:?} outside", foe.act);

@@ -74,6 +74,23 @@ impl Default for Brawler {
 
 impl Brawler {
     pub fn step(&mut self, me: &mut Enemy, scene: &mut Scene) {
+        // The advance patrol walks to the gate. A quiet approach buys her the first strike.
+        if self.fresh && me.encounter == super::Encounter::Relief {
+            me.distracted = !me.alert && scene.prey.feet.z > slm_level::forecourt::ENTRY;
+            if !me.alert {
+                let post = *me.home.route.last().expect("a patrol has a post");
+                let to = flat(post - me.pos);
+                if me.awareness > 0.15 {
+                    me.face(flat(me.clue - me.pos), 3.0, scene.dt);
+                } else if to.length() > 0.2 {
+                    me.face(to, 5.0, scene.dt);
+                    return me.go(scene, post, 3.0);
+                } else {
+                    me.face(Vec3::NEG_Z, 3.0, scene.dt);
+                }
+                return me.steer(scene, Vec3::ZERO);
+            }
+        }
         // He was sent here for her: there is nobody else he could be fighting.
         me.alert = true;
         if self.fresh {

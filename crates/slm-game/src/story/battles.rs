@@ -13,23 +13,19 @@ use super::script::Cue;
 use super::{Moment, Story};
 use crate::combat::PlayerActs;
 use crate::enemies::{Encounter, Soren, Status};
-use crate::player::{Arms, State};
+use crate::player::State;
 use crate::sim::Sim;
 
 /// The statue stirs when Silver, armed, comes this close.
 const GUARDIAN_WAKES: f32 = 16.0;
 /// Beyond this `z` the weapons no longer wait: they come to her.
 const RECALL_Z: f32 = -132.0;
-/// Rest between the guardian and the drones.
-const DRONES_AFTER: f32 = 2.4;
+
 /// Whoever crosses this line walks into the camp and may be seen from it.
 const CAMP_LINE: f32 = -145.0;
-/// Where the drones look for her.
-const DRONES_Z: std::ops::Range<f32> = -160.0..-118.0;
-/// Northern edge of the duel ring.
-const RING_EDGE: f32 = -141.0;
+
 /// The curtain at the entry of the arena hangs just before this `z`.
-const ARENA_DOOR: f32 = -195.1;
+const ARENA_DOOR: f32 = slm_level::ARENA_ENTRY_Z - 0.3;
 /// Radius of the red aether around Soren.
 const SHIELD: f32 = 1.35;
 /// Shots or seconds at the exit after which Soren gets to the point.
@@ -44,6 +40,7 @@ const STROLL: f32 = 1.35;
 pub(super) struct Battles {
     /// Seconds since the guardian fell.
     since_guardian: f32,
+    taking_pistols: bool,
     camp_alerted: bool,
     camp_suspects: bool,
     camp_searches: bool,
@@ -66,13 +63,66 @@ enum Scene {
 
 impl Story {
     pub(super) fn battles(&mut self, sim: &mut Sim, first: usize, dt: f32) {
+        self.vanguard(sim);
         self.weapons(sim);
         self.guardian(sim, dt);
+        let taking = matches!(sim.player.state, State::TakePistols);
+        if taking && !self.battles.taking_pistols {
+            let altar = slm_level::PISTOL_ALTAR;
+            let back = flat(sim.player.pos - altar).normalize_or(Vec3::Z);
+            let side = Vec3::Y.cross(back);
+            sim.camera.play_shot(crate::camera::Shot {
+                eye: altar + side * 2.34 + back * 0.32 + Vec3::Y * 1.13,
+                target: altar + back * 0.43 + Vec3::Y * 0.38,
+                fov_y: 0.75,
+                blend_in: 0.66,
+                hold: 0.88,
+                blend_out: 0.66,
+            });
+        }
+        if self.battles.taking_pistols && !taking && sim.player.arms.pistols {
+            self.show("card.pistols", "card.pistols.subtitle", 2.4);
+        }
+        self.battles.taking_pistols = taking;
         self.drones(sim);
+        self.seals(sim);
         self.secrecy(sim);
         self.camp(sim, first, dt);
+        self.forecourt(sim);
         self.warden(sim);
         self.soren(sim, dt);
+    }
+
+    fn seals(&self, sim: &mut Sim) {
+        use slm_level::Seal;
+        let won = |e| sim.enemies.status(e) == Status::Defeated;
+        for (gate, open) in [
+            (Seal::Vanguard, won(Encounter::Vanguard)),
+            (Seal::Patrol, won(Encounter::Patrol)),
+            (Seal::Sword, sim.player.arms.sword),
+            (Seal::Guardian, won(Encounter::Guardian)),
+            (Seal::Shield, won(Encounter::Shield)),
+            (Seal::Pistols, sim.player.arms.pistols),
+            (Seal::Airfield, won(Encounter::Drones)),
+        ] {
+            sim.level
+                .set_seal(gate, !open, sim.player.pos, &mut sim.events);
+        }
+    }
+
+    fn vanguard(&mut self, sim: &mut Sim) {
+        let z = sim.player.pos.z;
+        if z < 73. {
+            sim.player.arms.fists = true;
+        }
+        for (patrol, start, end) in [
+            (Encounter::Vanguard, 60., 27.),
+            (Encounter::Patrol, 18., -13.),
+        ] {
+            if z <= start && z >= end && sim.enemies.of(patrol).any(|e| e.alive() && !e.alert) {
+                sim.enemies.wake(patrol, &mut sim.events);
+            }
+        }
     }
 
     fn weapons(&mut self, sim: &mut Sim) {
@@ -82,7 +132,7 @@ impl Story {
         }
         // Whoever walks past the altar is not left without a blade: it answers her.
         if !sim.player.arms.sword && sim.player.pos.z < RECALL_Z && sim.player.grounded() {
-            sim.player.arms = Arms::all();
+            sim.player.equip_sword();
             sim.level.sword_in_altar = false;
             for pos in [slm_level::layout().altar, sim.player.center()] {
                 sim.events.push(GameEvent::Prop {
@@ -99,7 +149,10 @@ impl Story {
         match sim.enemies.status(Encounter::Guardian) {
             Status::Unaware => {
                 let ready = sim.player.arms.sword && !matches!(sim.player.state, State::TakeSword);
-                let near = flat(feet - slm_level::layout().guardian).length() < GUARDIAN_WAKES;
+                let near = sim
+                    .enemies
+                    .of(Encounter::Guardian)
+                    .any(|e| flat(feet - e.pos).length() < GUARDIAN_WAKES);
                 if ready && near {
                     sim.enemies.wake(Encounter::Guardian, &mut sim.events);
                     // Whatever she was hearing or thinking, now there is only the statue.
@@ -109,6 +162,15 @@ impl Story {
                 }
             }
             Status::Defeated => {
+                if sim.enemies.status(Encounter::Shield) == Status::Unaware
+                    && flat(feet - slm_level::KNIGHT).length() < GUARDIAN_WAKES
+                {
+                    sim.enemies.wake(Encounter::Shield, &mut sim.events);
+                    self.show("card.knight", "card.knight.subtitle", 2.5);
+                }
+                if sim.enemies.status(Encounter::Shield) != Status::Defeated {
+                    return;
+                }
                 self.battles.since_guardian += dt;
                 if self.once(Moment::GuardianFalls) {
                     self.battles.since_guardian = 0.0;
@@ -120,18 +182,18 @@ impl Story {
     }
 
     fn drones(&mut self, sim: &mut Sim) {
-        let z = sim.player.pos.z;
         match sim.enemies.status(Encounter::Drones) {
-            // In the very step in which the last one dies nobody has counted it yet: bodies still
-            // lying around mean that they have already been here.
-            Status::Absent if sim.enemies.of(Encounter::Drones).next().is_none() => {
-                let guardian = sim.enemies.status(Encounter::Guardian) == Status::Defeated;
-                let camp = sim.enemies.status(Encounter::Camp) == Status::Fighting;
-                let rested = self.battles.since_guardian > DRONES_AFTER || z < CAMP_LINE;
-                if guardian && !camp && rested && DRONES_Z.contains(&z) {
-                    sim.enemies.spawn(Encounter::Drones, &mut sim.physics);
-                    self.voice.cue(Cue::DronesArrive);
-                }
+            Status::Unaware | Status::Fighting
+                if sim.player.arms.pistols
+                    && (flat(sim.player.pos - slm_level::AIRFIELD).length() < 26.
+                        || sim.enemies.status(Encounter::Drones) == Status::Fighting)
+                    && sim
+                        .enemies
+                        .of(Encounter::Drones)
+                        .any(|e| e.alive() && !e.alert) =>
+            {
+                sim.enemies.wake(Encounter::Drones, &mut sim.events);
+                self.voice.cue(Cue::DronesArrive);
             }
             Status::Defeated if self.once(Moment::DronesFall) => {
                 self.voice.cue(Cue::DronesFall);
@@ -192,21 +254,69 @@ impl Story {
         }
     }
 
+    /// The camp and the relief are separate encounters. A silent approach earns an ambush.
+    /// The gate remains usable throughout, even if she runs straight past the riflemen.
+    fn forecourt(&mut self, sim: &mut Sim) {
+        use slm_level::forecourt::{ENTRY, EXIT};
+        let feet = sim.player.pos;
+        let status = sim.enemies.status(Encounter::Relief);
+        // A player can shoot a sentry before reaching the drill.
+        if status == Status::Fighting && sim.enemies.relief_waiting() {
+            sim.enemies.open_relief(&mut sim.physics);
+            sim.enemies.wake(Encounter::Relief, &mut sim.events);
+        }
+        if feet.z < EXIT {
+            if matches!(status, Status::Fighting | Status::Unaware) {
+                sim.enemies.skip(Encounter::Relief, &mut sim.physics);
+                self.once(Moment::ReliefFalls);
+            }
+            return;
+        }
+        match status {
+            Status::Absent
+                if sim.enemies.status(Encounter::Guardian) == Status::Defeated
+                    && sim.level.gate_opening() == 0.0 =>
+            {
+                // Stage the patrol off to either side, before Silver is through the tents.
+                // Somebody who slipped past the riflemen can still meet the relief.
+                let clear = sim.enemies.status(Encounter::Camp) == Status::Defeated;
+                if feet.x.abs() < 15.0 && (feet.z < -164.0 || clear && feet.z < -155.0) {
+                    sim.enemies.open_relief(&mut sim.physics);
+                }
+                return;
+            }
+            Status::Unaware | Status::Fighting => {
+                if feet.z < ENTRY && status == Status::Unaware && self.battles.camp_alerted {
+                    sim.enemies.wake(Encounter::Relief, &mut sim.events);
+                }
+                if (feet.z < ENTRY || status == Status::Fighting)
+                    && self.once(Moment::ReliefArrives)
+                {
+                    self.voice.cue(Cue::ReliefArrives);
+                }
+                return;
+            }
+            Status::Defeated
+                if self.voice.has_told(Cue::ReliefArrives) && self.once(Moment::ReliefFalls) =>
+            {
+                self.voice.cue(Cue::ReliefFalls);
+            }
+            _ => {}
+        }
+        if feet.x.abs() < 20.
+            && feet.z < -166.0
+            && sim.level.gate_opening() == 0.0
+            && self.once(Moment::Gate)
+        {
+            self.voice.cue(Cue::GateSeen);
+        }
+    }
+
     /// The duel and the drones happen within earshot of the camp. The wind keeps its patrol out of
     /// them: joining in would spoil both fights and the choice of going in unseen.
     fn secrecy(&mut self, sim: &mut Sim) {
         let z = sim.player.pos.z;
-        let guardian = sim.enemies.status(Encounter::Guardian);
-        let busy = match sim.enemies.status(Encounter::Drones) {
-            Status::Fighting => true,
-            // Afterwards she may catch her breath in the ring before choosing how to go in.
-            Status::Defeated => z >= RING_EDGE,
-            // The drones are still to come, wherever in the garden she waits for them.
-            _ => {
-                let due = matches!(guardian, Status::Fighting | Status::Defeated);
-                z >= CAMP_LINE || due && z > DRONES_Z.start
-            }
-        };
+        let busy = z >= CAMP_LINE || sim.player.pos.x < -34.;
         for i in 0..slm_level::layout().troopers.len() as u32 {
             let Some(trooper) = sim.enemies.get_mut(Encounter::Camp.first_id() + i) else {
                 continue;

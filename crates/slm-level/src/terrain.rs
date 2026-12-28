@@ -69,6 +69,13 @@ pub fn height(x: f32, z: f32) -> f32 {
         let d = Vec2::new(x - cx, z - cz).length();
         h += (level - h) * (1.0 - smoothstep(radius, radius + 4.0, d));
     }
+    // The two western walks pass over this hillside. Grade the approaches
+    // into the stone deck and keep the same surface for art and physics.
+    for (end, center) in [(-8., -123.5), (-17., -140.5)] {
+        let weight = smoothstep(end+4., end, x)
+            * smoothstep(10., 5.5, (z-center).abs());
+        h += (2.85 - h) * weight;
+    }
     h
 }
 

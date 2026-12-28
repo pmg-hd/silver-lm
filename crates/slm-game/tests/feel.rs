@@ -320,8 +320,27 @@ fn put_down_under_something_low_she_ducks() {
 }
 
 #[test]
+fn a_full_slide_leaves_time_to_see_the_wall_even_at_a_sprint() {
+    let mut pad = Pad::at([0.0, 0.0, -31.0], 0.0);
+    pad.stick = FORWARD;
+    pad.until(1.0, |p| p.pos().z < -33.3);
+    pad.hold(Buttons::JUMP, 0.15);
+    pad.hold(Buttons::JUMP | Buttons::DODGE, 0.1);
+    pad.until(1.0, |p| p.grounded());
+    pad.until(1.0, |p| p.pos().z < -39.5);
+    pad.frame(Buttons::DODGE | Buttons::CROUCH);
+    pad.frame(Buttons::DODGE);
+    assert_eq!(pad.motion(), Motion::Slide);
+    pad.until(1.0, |p| p.motion() == Motion::Ground);
+    let remaining = pad.pos().z - slm_level::causeway::TAKEOFF;
+    assert!(remaining >= metrics::SPRINT_SPEED, "{remaining} m left");
+    pad.wait(1.0);
+    assert!(pad.grounded());
+}
+
+#[test]
 fn hard_landings_roll_when_moving() {
-    let mut pad = Pad::at([1.0, 2.9, -68.0], std::f32::consts::PI);
+    let mut pad = Pad::at([1.0, 2.9, -74.0], std::f32::consts::PI);
     // Off the upper terrace, back towards the climb slab: 3.2 m plus the jump.
     pad.stick = FORWARD;
     pad.wait(0.2);
@@ -334,7 +353,7 @@ fn hard_landings_roll_when_moving() {
 
 #[test]
 fn ledges_can_be_dropped_and_jumped_from() {
-    let mut pad = Pad::at([1.4, -0.3, -64.6], 0.0);
+    let mut pad = Pad::at([1.4, -0.3, -70.6], 0.0);
     pad.stick = FORWARD;
     pad.hold(Buttons::JUMP, 0.2);
     pad.until(1.0, |p| p.motion() == Motion::LedgeHang);
@@ -362,7 +381,7 @@ fn ledges_can_be_dropped_and_jumped_from() {
 
 #[test]
 fn wall_run_can_be_jumped_off_forward_and_away() {
-    let mut pad = Pad::at([1.7, -0.3, -43.4], 0.0);
+    let mut pad = Pad::at([1.7, -0.3, slm_level::causeway::TAKEOFF + 2.6], 0.0);
     pad.stick = Vec2::new(0.25, 0.97);
     pad.hold(Buttons::DODGE, 0.25);
     pad.hold(Buttons::DODGE | Buttons::JUMP, 0.2);

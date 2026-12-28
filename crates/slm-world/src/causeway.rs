@@ -92,7 +92,11 @@ fn arcade(canvas: &mut Canvas, r: &mut Rng) {
 fn drifting_stones(canvas: &mut Canvas, r: &mut Rng) {
     for (z0, z1, count) in [
         (-34.0f32, -37.4f32, 7),
-        (-46.0, -57.4, 22),
+        (
+            slm_level::causeway::TAKEOFF,
+            slm_level::causeway::LANDING,
+            22,
+        ),
         (-80.0, -107.0, 34),
         (-252.0, -255.6, 7),
         (-263.6, -275.0, 18),

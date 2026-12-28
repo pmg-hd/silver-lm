@@ -42,6 +42,8 @@ struct Aim {
 
 pub struct Showcase {
     pub drill: Drill,
+    encounter: Encounter,
+    center: Vec3,
     rng: Rng,
     taps: Taps,
     detour: Detour,
@@ -84,9 +86,19 @@ struct Hands {
 }
 
 impl Showcase {
+    pub(super) fn relief(seed: u64) -> Self {
+        Self {
+            encounter: Encounter::Relief,
+            center: super::fight::meeting(Encounter::Relief),
+            ..Self::new(Drill::Waves, seed)
+        }
+    }
+
     pub fn new(drill: Drill, seed: u64) -> Self {
         Self {
             drill,
+            encounter: Encounter::Arena,
+            center: slm_level::layout().arena_center,
             rng: Rng::new(seed ^ 0x51),
             taps: Taps::default(),
             detour: Detour::default(),
@@ -166,10 +178,10 @@ impl Showcase {
         let feet = sim.player.pos;
         let foes: Vec<&Enemy> = sim
             .enemies
-            .of(Encounter::Arena)
+            .of(self.encounter)
             .filter(|e| e.alive() && e.alert)
             .collect();
-        let over = sim.enemies.alive(Encounter::Arena) == 0;
+        let over = sim.enemies.alive(self.encounter) == 0;
         self.quiet = if over { self.quiet + dt } else { 0.0 };
         if foes.is_empty() {
             self.aim = None;
@@ -271,7 +283,8 @@ impl Showcase {
             })
             // A long way makes the best picture, but not into a corner.
             .max_by(|a, b| {
-                let worth = |(e, gap): &(&&Enemy, f32)| gap - 0.7 * from_middle(e.pos);
+                let worth =
+                    |(e, gap): &(&&Enemy, f32)| gap - 0.7 * flat(e.pos - self.center).length();
                 worth(a).total_cmp(&worth(b))
             });
         if let Some((foe, _)) = next {
@@ -370,7 +383,7 @@ impl Showcase {
             }
             return true;
         }
-        if self.drill == Drill::Throw && from_middle(feet) < 7.5 {
+        if self.drill == Drill::Throw && flat(feet - self.center).length() < 7.5 {
             hands.go = to * if gap > 3.5 { 1.0 } else { 0.6 };
             hands.look = Some(foe.center());
             return true;
@@ -385,7 +398,7 @@ impl Showcase {
         let to = flat(foe.pos - feet).normalize_or_zero();
         hands.look = Some(foe.center());
         // Room behind her is what the camera needs: she waits for them away from the walls.
-        let home = flat(slm_level::layout().arena_center - feet);
+        let home = flat(self.center - feet);
         hands.go = if home.length() > 7.5 {
             home.normalize() * pace
         } else if gap > NEAR {
@@ -407,10 +420,6 @@ impl Showcase {
         self.turn = approach(self.turn, wanted.clamp(-1.9, 1.9), 7.0 * dt);
         self.turn * dt
     }
-}
-
-fn from_middle(at: Vec3) -> f32 {
-    flat(at - slm_level::layout().arena_center).length()
 }
 
 /// On his feet and within reach of any move.

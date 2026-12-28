@@ -106,6 +106,13 @@ impl Ring {
         foe.time = swing.contact - left;
     }
 
+    fn hit_ahead(&mut self) {
+        let next = self.pad.sim.player.flow.links() + 1;
+        self.step(Buttons::LIGHT, stick(0.0));
+        self.pad
+            .until(0.8, "combo hit", |sim| sim.player.flow.links() == next);
+    }
+
     fn state(&self) -> &State {
         &self.pad.sim.player.state
     }
@@ -173,6 +180,48 @@ fn the_stick_says_who() {
 }
 
 /// The same with real leaps, and everything a leap promises on the way.
+#[test]
+fn only_the_attacker_within_reach_gets_a_windup_mark() {
+    let mut ring = Ring::new(&[at(0.0, 1.9), at(0.6, 6.5), at(-0.8, 2.8)]);
+    ring.swing(0, 0.33);
+    ring.swing(1, 0.33);
+    let mut hud = slm_core::ui_model::HudModel::default();
+    slm_game::combat::fill_hud(&ring.pad.sim, &mut hud);
+    assert!(hud.enemies.iter().all(|e| e.attack.is_none()));
+    ring.swing(0, 0.30);
+    ring.swing(1, 0.30);
+    let mut hud = slm_core::ui_model::HudModel::default();
+    slm_game::combat::fill_hud(&ring.pad.sim, &mut hud);
+    assert!(hud.warnings.is_empty());
+    let marked: Vec<_> = hud.enemies.iter().filter(|e| e.attack.is_some()).collect();
+    assert_eq!(marked.len(), 1);
+    assert_eq!(marked[0].id, ring.ids[0]);
+    let warning = marked[0].attack.unwrap();
+    assert!((warning.left - 0.30).abs() < 0.001 && !warning.unblockable);
+    ring.wait(0.05);
+    let mut hud = slm_core::ui_model::HudModel::default();
+    slm_game::combat::fill_hud(&ring.pad.sim, &mut hud);
+    assert!(hud.enemies.iter().all(|e| e.attack.is_none()));
+}
+
+#[test]
+fn a_leaping_riposte_is_committed_before_the_window_closes() {
+    for (time, bonus) in [(0.0, 1.0), (0.09, t::RIPOSTE_BONUS)] {
+        let mut ring = Ring::new(&[at(0.0, 5.5), at(2.0, 4.0)]);
+        let full = ring.health(0);
+        ring.pad.sim.player.combo.riposte = time;
+        ring.step(Buttons::LIGHT, stick(0.0));
+        assert!(matches!(ring.state(), State::Leap(_)));
+        assert_eq!(ring.pad.sim.player.combo.riposte, 0.0);
+        ring.wait(0.20);
+        let glow = ring.pad.sim.player.view(Vec3::NEG_Z).loadout.blade_charge;
+        assert_eq!(glow > 0.7, bonus > 1.0);
+        ring.wait(0.60);
+        let damage = full - ring.health(0);
+        assert!((damage - t::LEAP.damage * bonus).abs() < 0.01, "{damage}");
+    }
+}
+
 #[test]
 fn a_leap_reaches_the_one_it_is_for_and_touches_nobody_else() {
     let mut rng = Rng::new(11);
@@ -458,12 +507,213 @@ fn a_dance_among_soldiers_who_fight_back() {
          {kills} kills, hurt {hurt} times"
     );
     assert!(leaps * 2 > asked, "{leaps} leaps of {asked} presses");
-    // Counters depend on who happens to stand behind her: they have tests of their own.
+    // The angles and timing of counters have their own tests below.
     assert!(throws > 3, "{throws} throws");
     assert!(hurt < kills, "hurt {hurt} times for {kills} kills");
 }
 
 // --- Counter ------------------------------------------------------------------------------------
+
+#[test]
+fn one_hand_parry_answers_the_attacker_at_contact() {
+    for (turn, lead) in [(0.0, t::PARRY_LEAD), (1.6, 0.10), (-1.6, 0.03)] {
+        let mut ring = Ring::new(&[at(turn, 1.7), at(2.7, 4.5)]);
+        ring.step(Buttons::UNARMED, Vec2::ZERO);
+        ring.still = false;
+        ring.swing(0, lead);
+        ring.step(Buttons::PARRY, Vec2::ZERO);
+        ring.wait(lead);
+        let State::Attack(a) = *ring.state() else {
+            panic!("no return for {turn} at {lead}: {:?}", ring.state());
+        };
+        assert!(a.is_riposte() && a.unarmed && a.target == Some(ring.ids[0]));
+        assert!(
+            ring.pad
+                .acts
+                .contains(PlayerActs::COUNTER | PlayerActs::PARRY_PERFECT)
+        );
+        assert_eq!(ring.pad.sim.player.combo.riposte, 0.0);
+        ring.wait(0.06);
+        assert_eq!(ring.pad.motion(), Motion::Melee { step: 1 });
+        assert_eq!(ring.health(0), t::BRAWLER_HEALTH);
+        ring.wait(0.12);
+        let enemy = ring.pad.sim.enemies.get(ring.ids[0]).unwrap();
+        assert!(matches!(enemy.act, Act::Thrown { .. }));
+        assert_eq!(ring.health(0), t::BRAWLER_HEALTH - t::COUNTER.damage);
+        assert_eq!(
+            ring.pad
+                .count(|e| matches!(e, GameEvent::MeleeHit { heavy: true, .. })),
+            1
+        );
+        assert_eq!(
+            ring.pad.count(|e| matches!(e, GameEvent::SwordHit { .. })),
+            0
+        );
+        assert_eq!(ring.pad.sim.player.health, 1.0);
+        assert_eq!(ring.pad.sim.player.flow.links(), 1);
+        assert_eq!(ring.pad.sim.player.flow.last(), Some(ring.ids[0]));
+    }
+}
+
+#[test]
+fn a_hand_counter_can_be_steered_straight_into_the_next_target() {
+    let mut ring = Ring::new(&[at(0.0, 1.5), at(1.4, 5.0), at(-1.0, 4.0)]);
+    ring.step(Buttons::UNARMED, Vec2::ZERO);
+    ring.still = false;
+    ring.swing(0, 0.09);
+    ring.step(Buttons::PARRY, Vec2::ZERO);
+    ring.wait(0.12);
+    // One press during the return, with the thumb already off the stick when it lands.
+    ring.step(Buttons::LIGHT, stick(1.4));
+    ring.wait(0.18);
+    assert!(matches!(ring.state(), State::Leap(l) if l.target == ring.ids[1]));
+    ring.wait(0.63);
+    assert_eq!(ring.pad.sim.player.flow.links(), 2);
+    assert_eq!(ring.pad.sim.player.flow.last(), Some(ring.ids[1]));
+}
+
+#[test]
+fn a_hand_counter_cannot_hit_someone_who_left_its_reach() {
+    let mut ring = Ring::new(&[at(0.0, 1.5), at(1.4, 1.5)]);
+    ring.step(Buttons::UNARMED, Vec2::ZERO);
+    ring.still = false;
+    ring.swing(0, 0.09);
+    ring.step(Buttons::PARRY, Vec2::ZERO);
+    ring.wait(0.12);
+    assert!(matches!(ring.state(), State::Attack(a) if a.is_riposte()));
+    // A second throw can carry him out of reach between parry and contact.
+    ring.pad.sim.enemies.get_mut(ring.ids[0]).unwrap().pos += at(0.0, 8.0);
+    ring.wait(0.75);
+    assert_eq!(ring.health(0), t::BRAWLER_HEALTH);
+    assert_eq!(ring.health(1), t::BRAWLER_HEALTH);
+    assert_eq!(ring.pad.sim.player.flow.links(), 0);
+}
+
+#[test]
+fn only_a_fresh_perfect_hand_parry_can_start_the_return() {
+    for (style, lead) in [
+        (Buttons::SWORD, 0.12),
+        (Buttons::PISTOLS, 0.12),
+        (Buttons::UNARMED, t::PARRY_WINDOW + 0.04),
+    ] {
+        let mut ring = Ring::new(&[at(0.0, 1.5), at(2.2, 4.0)]);
+        ring.step(style, Vec2::ZERO);
+        ring.still = false;
+        ring.swing(0, lead);
+        ring.step(Buttons::PARRY, Vec2::ZERO);
+        ring.wait(lead + 0.28);
+        assert!(ring.pad.acts.contains(PlayerActs::PARRY_OK));
+        assert!(
+            !ring
+                .pad
+                .acts
+                .intersects(PlayerActs::COUNTER | PlayerActs::HIT)
+        );
+        assert_eq!(ring.health(0), t::BRAWLER_HEALTH);
+    }
+    let mut ring = Ring::new(&[at(0.0, 1.6), at(-1.6, 1.7)]);
+    ring.step(Buttons::UNARMED, Vec2::ZERO);
+    ring.still = false;
+    ring.swing(0, 0.08);
+    ring.swing(1, 0.14);
+    ring.step(Buttons::PARRY, Vec2::ZERO);
+    ring.wait(0.34);
+    assert_eq!(ring.pad.sim.player.health, 1.0);
+    assert_eq!(ring.health(0), t::BRAWLER_HEALTH - t::COUNTER.damage);
+    assert_eq!(
+        ring.health(1),
+        t::BRAWLER_HEALTH,
+        "grace cannot buy a second hit"
+    );
+    assert_eq!(ring.pad.sim.player.flow.links(), 1);
+}
+
+#[test]
+fn a_lethal_hand_counter_can_still_knock_over_a_second_attacker() {
+    let mut ring = Ring::new(&[at(0.0, 1.4), Vec3::new(1.0, 0.0, -4.2)]);
+    ring.step(Buttons::UNARMED, Vec2::ZERO);
+    ring.still = false;
+    ring.pad.sim.enemies.get_mut(ring.ids[0]).unwrap().health = 5.0;
+    ring.swing(0, 0.1);
+    ring.step(Buttons::PARRY, Vec2::ZERO);
+    ring.wait(0.25);
+    let attacker = ring.pad.sim.enemies.get(ring.ids[0]).unwrap();
+    assert!(!attacker.alive() && matches!(attacker.act, Act::Thrown { .. }));
+    assert_eq!(ring.pad.sim.enemies.alive(Encounter::Arena), 1);
+    ring.wait(0.35);
+    assert!(
+        ring.pad
+            .acts
+            .contains(PlayerActs::KILL | PlayerActs::THROW_HIT)
+    );
+    assert_eq!(ring.health(1), t::BRAWLER_HEALTH - t::BODY_ON_BODY);
+    ring.wait(0.8);
+    assert!(matches!(
+        ring.pad.sim.enemies.get(ring.ids[0]).unwrap().act,
+        Act::Dead
+    ));
+    assert_eq!(
+        ring.pad
+            .count(|e| matches!(e, GameEvent::EnemyDeath { .. })),
+        1
+    );
+}
+
+#[test]
+fn the_spinning_kick_and_sword_finisher_launch_a_brawler() {
+    for (style, blows) in [(Buttons::UNARMED, 3), (Buttons::SWORD, 4)] {
+        let mut ring = Ring::new(&[at(0.0, 1.35), at(2.0, 5.0)]);
+        ring.step(style, Vec2::ZERO);
+        ring.still = false;
+        for hit in 1..=blows {
+            ring.hit_ahead();
+            let foe = ring.pad.sim.enemies.get(ring.ids[0]).unwrap();
+            assert_eq!(
+                matches!(foe.act, Act::Thrown { .. }),
+                hit == blows,
+                "{style:?} hit {hit}"
+            );
+        }
+        assert!(ring.pad.sim.enemies.get(ring.ids[0]).unwrap().vel.y > 2.0);
+    }
+}
+
+#[test]
+fn only_the_soldier_in_the_direction_of_the_kick_takes_its_weight() {
+    let mut ring = Ring::new(&[at(0.0, 1.35), at(1.7, 1.1)]);
+    ring.step(Buttons::UNARMED, Vec2::ZERO);
+    ring.still = false;
+    for _ in 0..3 {
+        ring.hit_ahead();
+    }
+    let target = ring.pad.sim.enemies.get(ring.ids[0]).unwrap();
+    let other = ring.pad.sim.enemies.get(ring.ids[1]).unwrap();
+    assert!(matches!(target.act, Act::Thrown { .. }));
+    assert!(flat(target.vel).normalize().dot(at(0.0, 1.0)) > 0.90);
+    assert!(other.health < t::BRAWLER_HEALTH, "the spin caught both");
+    assert!(!matches!(other.act, Act::Thrown { .. }));
+}
+
+#[test]
+fn a_kick_is_no_substitute_for_parrying_a_committed_blow() {
+    let mut ring = Ring::new(&[at(0.0, 1.35), at(2.0, 5.0)]);
+    ring.step(Buttons::UNARMED, Vec2::ZERO);
+    ring.still = false;
+    ring.hit_ahead();
+    ring.hit_ahead();
+    ring.step(Buttons::LIGHT, stick(0.0));
+    ring.swing(0, 0.46);
+    ring.pad
+        .until(0.8, "kick", |sim| sim.player.flow.links() == 3);
+    let foe = ring.pad.sim.enemies.get(ring.ids[0]).unwrap();
+    assert!(foe.blow_in().is_some());
+    assert_eq!(
+        ring.health(0),
+        t::BRAWLER_HEALTH - t::MELEE.iter().map(|m| m.damage).sum::<f32>()
+    );
+    ring.wait(0.3);
+    assert!(ring.pad.sim.player.health < 1.0);
+}
 
 /// He stands right behind her, at the distance at which his blow ends.
 fn from_behind() -> Ring {
@@ -517,7 +767,7 @@ fn a_blow_from_behind_is_turned_against_him() {
     }
 }
 
-/// Right on the glint is too early for a perfect parry: a block, but not with her back to it.
+/// Before the glint, the guard still turns and blocks.
 #[test]
 fn an_early_guard_turns_to_whoever_strikes() {
     let mut ring = from_behind();

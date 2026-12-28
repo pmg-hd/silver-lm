@@ -54,13 +54,13 @@ fn route() -> Vec<(&'static str, CameraView)> {
         ("terrace", follow([0.0, 0.0, -21.0], 0.0, -0.03)),
         ("gap", follow([0.4, 0.0, -31.5], 0.0, -0.10)),
         ("slab", follow([0.4, -0.3, -37.8], 0.0, -0.06)),
-        ("wallrun", follow([1.0, -0.3, -47.0], -0.06, 0.0)),
+        ("wallrun", follow([1.0, -0.3, -48.0], -0.06, 0.0)),
         (
             "wallrun_side",
-            look(v(-2.6, 1.5, -46.5), v(2.3, 1.4, -54.0), 60.0),
+            look(v(-2.6, 1.5, -55.5), v(2.3, 1.4, -62.0), 60.0),
         ),
-        ("climb", follow([0.0, -0.3, -59.0], 0.0, 0.05)),
-        ("upper", follow([0.0, 2.9, -69.0], 0.0, 0.05)),
+        ("climb", follow([0.0, -0.3, -66.6], 0.0, 0.05)),
+        ("upper", follow([0.0, 2.9, -75.0], 0.0, 0.05)),
         ("swing", follow([0.0, 2.9, -78.5], 0.0, 0.10)),
         ("garden", follow([0.0, 2.1, -110.0], 0.0, 0.02)),
         ("shrine", follow([1.0, 2.5, -116.0], 0.08, 0.0)),
@@ -77,6 +77,10 @@ fn route() -> Vec<(&'static str, CameraView)> {
         (
             "camp_close",
             look(v(4.6, 5.6, -155.5), v(-1.8, 4.4, -165.5), 55.0),
+        ),
+        (
+            "forecourt",
+            look(v(-2.5, 8.4, -168.2), v(0.0, 4.0, -174.5), 65.0),
         ),
         ("facade", follow([0.0, 3.9, -170.0], 0.0, 0.22)),
         (
@@ -176,7 +180,7 @@ fn placed_props() -> Vec<(PropKind, Mat4, f32)> {
             DynamicId::TempleGate => PropKind::TempleGate,
             DynamicId::Bridge(i) => PropKind::BridgeSlab(i),
             DynamicId::ArenaExit => PropKind::Barrier,
-            DynamicId::ArenaEntry => continue,
+            DynamicId::ArenaEntry | DynamicId::Seal(_) => continue,
         };
         list.push((kind, Mat4::from_translation(d.position), 1.0));
     }

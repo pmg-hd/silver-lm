@@ -23,7 +23,7 @@ pub fn build() -> StaticScene {
     let l = layout();
     let mut voxels = Voxels::new(
         Vec3::new(-46.0, -14.0, -356.0),
-        Vec3::new(46.0, 27.0, 18.0),
+        Vec3::new(46.0, 27.0, 114.0),
         0.45,
     );
     for mesh in unique
@@ -79,7 +79,9 @@ fn unique_art() -> Canvas {
         .solids
         .par_iter()
         // Crates break, so the simulation spawns them as props.
-        .filter(|s| s.look != Look::Crate)
+        .filter(|s| s.look != Look::Crate && module(s).is_none())
+        // These colliders are dressed by the garden's groves and crystal clusters.
+        .filter(|s| !matches!(s.name, "court_tree" | "altar_crystal"))
         .map(dress::dress)
         .collect();
     let builders: [fn() -> Canvas; 6] = [
@@ -98,9 +100,105 @@ fn unique_art() -> Canvas {
     all
 }
 
+// Share masonry across the two training yards and the outer loop. Keep each
+// instance small so that the renderer can still cull the far side of a court.
+fn module(s: &slm_level::Solid) -> Option<usize> {
+    match s.name {
+        "entry_gallery" | "watch_court" | "processional_walk" | "lower_court" | "vista_walk"
+        | "west_walk" | "dawn_court" | "knight_walk" | "shield_court" | "sanctuary_walk"
+        | "armoury" | "flight_bridge" | "flight_deck" | "garden_bridge" | "east_turn"
+        | "return_walk" => Some(0),
+        "walk_rail" | "court_rail" | "cloister_rail" => Some(1),
+        "arcade_pillar" | "cloister_column" => {
+            Some(if s.top() - s.position.y > 2. { 2 } else { 3 })
+        }
+        _ => None,
+    }
+}
+
+fn colonnades() -> Vec<garden::Grove> {
+    use slm_level::Shape;
+    let mut parts: Vec<garden::Grove> =
+        ["ruins_paving", "ruins_rail", "ruins_pillar", "ruins_stump"]
+            .into_iter()
+            .map(|name| (name, Canvas::default(), vec![]))
+            .collect();
+    for s in &layout().solids {
+        let Some(index) = module(s) else { continue };
+        let (_, canvas, places) = &mut parts[index];
+        match s.shape {
+            Shape::Cylinder(radius, h) => {
+                let height = if index == 2 { 7.4 } else { 2.8 };
+                if places.is_empty() {
+                    let mut base = s.clone();
+                    base.position = Vec3::ZERO;
+                    base.shape = Shape::Cylinder(0.52, height * 0.5);
+                    *canvas = dress::dress(&base);
+                }
+                let scale = Vec3::new(radius / 0.52, h * 2. / height, radius / 0.52);
+                places.push(Mat4::from_translation(s.position) * Mat4::from_scale(scale));
+            }
+            Shape::Box(h) => {
+                let rail = index == 1;
+                let turn = rail && h.z > h.x;
+                let rot = if turn {
+                    Mat4::from_rotation_y(std::f32::consts::FRAC_PI_2)
+                } else {
+                    Mat4::IDENTITY
+                };
+                let size = if turn { Vec3::new(h.z, h.y, h.x) } else { h };
+                let unit = if rail {
+                    Vec3::new(3.6, 0.65, 0.18)
+                } else {
+                    Vec3::new(5., 1., 5.)
+                };
+                if places.is_empty() {
+                    if rail {
+                        let mut base = s.clone();
+                        base.position = Vec3::ZERO;
+                        base.shape = Shape::Box(unit);
+                        *canvas = dress::dress(&base);
+                    } else {
+                        let r = &mut slm_core::math::Rng::new(0xDA15);
+                        dress::deck(
+                            canvas,
+                            glam::Vec2::splat(-5.),
+                            glam::Vec2::splat(5.),
+                            1.,
+                            2.,
+                            r,
+                        );
+                    }
+                }
+                let nx = (size.x / unit.x).round().max(1.) as usize;
+                let nz = if rail {
+                    1
+                } else {
+                    (size.z / unit.z).round().max(1.) as usize
+                };
+                let half = size / Vec3::new(nx as f32, 1., nz as f32);
+                for x in 0..nx {
+                    for z in 0..nz {
+                        let offset =
+                            half * Vec3::new(2. * x as f32 + 1., 1., 2. * z as f32 + 1.) - size;
+                        places.push(
+                            Mat4::from_translation(s.position)
+                                * rot
+                                * Mat4::from_translation(offset)
+                                * Mat4::from_scale(half / unit),
+                        );
+                    }
+                }
+            }
+        }
+    }
+    parts
+}
+
 /// Art that is drawn many times, or so far away that culling it in pieces would not pay off.
 fn repeated_art() -> Vec<garden::Grove> {
-    let builders: [fn() -> Vec<garden::Grove>; 5] = [
+    let builders: [fn() -> Vec<garden::Grove>; 6] = [
+        colonnades,
         garden::plants,
         skyline::islands,
         skyline::aqueducts,
@@ -140,13 +238,14 @@ fn lights() -> Vec<PointLight> {
     let mut lights = vec![
         // Sanctum: pod, crystal clusters, corridor.
         light(l.pod + Vec3::new(0.0, 0.9, 0.3), 6.0, 1.1),
-        light(Vec3::new(0.0, 1.0, 7.6), 5.5, 1.6),
-        light(Vec3::new(-4.6, 0.9, 6.4), 4.5, 1.0),
-        light(Vec3::new(5.4, 0.9, -5.6), 4.5, 0.9),
-        light(Vec3::new(0.0, 2.2, -12.4), 6.0, 0.6),
+        light(Vec3::new(0.0, 1.0, 107.6), 5.5, 1.6),
+        light(Vec3::new(-4.6, 0.9, 106.4), 4.5, 1.0),
+        light(Vec3::new(5.4, 0.9, 94.4), 4.5, 0.9),
+        light(Vec3::new(0.0, 2.2, 87.6), 6.0, 0.6),
         // Beyond the leaning slabs: the light under the beam shows the way through.
         light(Vec3::new(0.0, 0.35, -44.0), 4.2, 1.7),
         light(Vec3::new(0.0, 4.7, -262.9), 4.2, 1.7),
+        light(slm_level::PISTOL_ALTAR + Vec3::Y * 0.6, 4.0, 0.36),
         light(l.altar + Vec3::new(0.0, 0.7, 0.0), 6.0, 1.3),
         light(l.relic + Vec3::Y * 0.8, 7.0, 1.8),
         light(Vec3::new(0.0, 7.4, -181.6), 6.0, 0.9),
@@ -158,7 +257,12 @@ fn lights() -> Vec<PointLight> {
     ];
     // Glyph walls glow along the run.
     for (x, y, from, to) in [
-        (1.5f32, 1.4f32, -47.5f32, -57.5f32),
+        (
+            1.5f32,
+            1.4f32,
+            slm_level::causeway::TAKEOFF,
+            slm_level::causeway::LANDING,
+        ),
         (-1.5, 5.6, -265.0, -274.5),
     ] {
         for i in 0..4 {
@@ -184,6 +288,10 @@ fn light_strip(lights: &mut Vec<PointLight>, position: Vec3, color: Vec3) {
 /// Boxes with drifting petals, dust and aether specks along the route.
 fn motes() -> Vec<(Vec3, Vec3)> {
     [
+        ([-9.0, 0.2, 92.0], [9.0, 9.0, 109.0]),
+        ([-12., 0., 32.], [12., 9., 60.]),
+        ([-73., 3., -152.], [-55., 10., -116.]),
+        ([-155., 3., -174.], [-137., 10., -141.]),
         ([-9.0, 0.2, -8.0], [9.0, 9.0, 9.0]),
         ([-9.0, -1.0, -46.0], [9.0, 7.0, -9.0]),
         ([-10.0, -2.0, -82.0], [10.0, 9.0, -46.0]),
@@ -307,23 +415,26 @@ mod tests {
     impl Relief {
         fn new() -> Self {
             let mut cells: HashMap<(i32, i32), Vec<[Vec3; 3]>> = HashMap::new();
-            for (model, _) in scene()
+            for (model, places) in scene()
                 .models
                 .iter()
                 .filter(|(m, _)| m.name.starts_with("ruins_"))
             {
-                for part in model
-                    .parts
-                    .iter()
-                    .filter(|p| !matches!(p.material.shading, Shading::Foliage | Shading::Emissive))
-                {
-                    for t in part.indices.chunks_exact(3) {
-                        let t = [t[0], t[1], t[2]]
-                            .map(|i| Vec3::from(part.vertices[i as usize].position));
-                        let (min, max) = (t[0].min(t[1]).min(t[2]), t[0].max(t[1]).max(t[2]));
-                        for x in min.x.floor() as i32..=max.x.floor() as i32 {
-                            for z in min.z.floor() as i32..=max.z.floor() as i32 {
-                                cells.entry((x, z)).or_default().push(t);
+                for transform in places {
+                    for part in model.parts.iter().filter(|p| {
+                        !matches!(p.material.shading, Shading::Foliage | Shading::Emissive)
+                    }) {
+                        for t in part.indices.chunks_exact(3) {
+                            let t = [t[0], t[1], t[2]].map(|i| {
+                                transform.transform_point3(Vec3::from(
+                                    part.vertices[i as usize].position,
+                                ))
+                            });
+                            let (min, max) = (t[0].min(t[1]).min(t[2]), t[0].max(t[1]).max(t[2]));
+                            for x in min.x.floor() as i32..=max.x.floor() as i32 {
+                                for z in min.z.floor() as i32..=max.z.floor() as i32 {
+                                    cells.entry((x, z)).or_default().push(t);
+                                }
                             }
                         }
                     }

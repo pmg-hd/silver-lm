@@ -9,12 +9,49 @@
 //! 2. **Causeway** — broken bridge over the sky. Jump, slide, wall run, climb.
 //! 3. **Chasm** — swing across with the energy grapple.
 //! 4. **Garden** — shrine with the weapons, guardian duel, drones, Syndicate camp (stealth or
-//!    open combat), lake with a sunken relic, temple gate opened with the grapple.
+//!    open combat), lake with a sunken relic, a brawl in the forecourt, temple gate.
 //! 5. **Temple** — the Dawn Warden and Soren Halberg.
 //! 6. **Fracture** — the bridge collapses: every move learnt, at speed, up to the final vista.
 
 pub mod metrics;
 pub mod terrain;
+
+/// Z coordinates shared by the causeway, its lights and the two runners (bot and echo).
+pub mod causeway {
+    pub const TAKEOFF: f32 = -56.0;
+    pub const LANDING: f32 = -65.0;
+    pub const LEDGE: f32 = -72.0;
+}
+
+/// The Syndicate's loading yard. Both tent mouths feed the fight, leaving the path north clear.
+pub mod forecourt {
+    use super::terrain;
+    use glam::{Vec2, Vec3};
+
+    pub const MARK: Vec2 = Vec2::new(0.0, -173.5);
+    pub const ENTRY: f32 = -168.0;
+    pub const EXIT: f32 = -186.0;
+    pub const WEST: [f32; 2] = [-11.0, -171.6];
+    pub const EAST: [f32; 2] = [8.6, -177.2];
+    pub const APPROACH: [[f32; 2]; 3] = [[-10.8, -170.6], [-10.2, -175.8], [8.6, -174.6]];
+    pub const POSTS: [[f32; 2]; 3] = [[-4.0, -175.0], [0.0, -177.0], [4.0, -175.0]];
+    pub const FLANKS: [[f32; 2]; 10] = [
+        WEST,
+        EAST,
+        [11.5, -174.0],
+        [-7.0, -179.0],
+        [10.0, -170.0],
+        [-9.0, -166.0],
+        [5.0, -180.0],
+        [-12.0, -177.0],
+        [12.5, -178.5],
+        [-13.8, -172.0],
+    ];
+
+    pub fn center() -> Vec3 {
+        terrain::point(MARK.x, MARK.y)
+    }
+}
 
 use std::sync::OnceLock;
 
@@ -86,6 +123,12 @@ impl Solid {
     }
 }
 
+/// Plane where the hall meets the arena's entrance curtain.
+pub const ARENA_ENTRY_Z: f32 = -195.4;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Seal { Vanguard, Patrol, Sword, Guardian, Shield, Pistols, Airfield }
+
 /// Solids that appear, move or fall at runtime.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DynamicId {
@@ -95,6 +138,8 @@ pub enum DynamicId {
     ArenaEntry,
     /// Aether curtain over the north exit until the Warden falls.
     ArenaExit,
+    /// Curtain across a walkway, released by the preceding encounter or altar.
+    Seal(Seal),
     /// Collapsing bridge slab.
     Bridge(u8),
 }
@@ -188,12 +233,15 @@ pub struct GrapplePoint {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum CheckpointId {
     Pod,
+    Arcade,
     Causeway,
     SlideSlab,
     WallRunExit,
     UpperTerrace,
     GardenEdge,
     Shrine,
+    Rampart,
+    Armoury,
     Camp,
     Hall,
     EscapeStart,
@@ -336,8 +384,26 @@ pub fn layout() -> &'static Layout {
     LAYOUT.get_or_init(build)
 }
 
+pub const SANCTUM_Z: f32 = 100.0;
+pub const KNIGHT: Vec3 = Vec3::new(-107., 3., -141.5);
+pub const PISTOL_ALTAR: Vec3 = Vec3::new(-146., 4.05, -160.);
+pub const AIRFIELD: Vec3 = Vec3::new(-89., 3., -180.);
+
+/// Trunk bases shared by the colonnade art and the collision world.
+pub fn court_trees() -> impl Iterator<Item = (usize, Vec3, f32)> {
+    [-1., 1.].into_iter().flat_map(|s| [
+        (4, 10.5 * s, 0., 56., 0.83), (4, 10.5 * s, 0., 36., 0.83),
+        (0, 11. * s, 0., -6., 0.76), (1, 11. * s, 0., 14., 0.75),
+        (1, -63. + s * 9., 3., -116., 1.), (0, -63. + s * 9., 3., -151., 0.82),
+        (4, -107. + s * 10., 3., -151., 1.15), (4, -107. + s * 10., 3., -132., 1.15),
+        (0, -146. + s * 8., 3., -165., 1.), (1, -146. + s * 8., 3., -152., 0.88),
+        (4, -146. + s * 8., 3., -188., 1.1),
+    ]).map(|(kind, x, y, z, scale)| (kind, Vec3::new(x, y, z), scale))
+}
+
 fn build() -> Layout {
     use Look::*;
+    use causeway::{LANDING, LEDGE, TAKEOFF};
     let mut b = Builder { solids: Vec::new() };
 
     // 1. Sanctum -----------------------------------------------------------------------------
@@ -347,27 +413,123 @@ fn build() -> Layout {
     b.floor("corridor_floor", [-2.6, 2.6], [-22.0, -8.6], 0.0, 1.5);
     b.aabb("corridor_wall_w", Wall, [-3.6, -2.6], [-1.5, 5.0], [-22.0, -8.9]);
     b.aabb("corridor_wall_e", Wall, [2.6, 3.6], [-1.5, 5.0], [-22.0, -8.9]);
-    b.aabb("corridor_rubble", Rubble, [-2.6, 2.6], [0.0, 1.0], [-15.3, -14.2]);
+    // The central aisle is clear. Only the broken side of the corridor invites a vault.
+    b.aabb("corridor_rubble", Rubble, [-2.6, -1.1], [0.0, 1.0], [-15.3, -14.2]);
+
+    for solid in &mut b.solids { solid.position.z += SANCTUM_Z; }
+    // Entry gallery, two separate yards and an open belvedere before the broken causeway.
+    for (name, width, lo, hi) in [
+        ("entry_gallery", 4., 60., 78.), ("watch_court", 13., 32., 60.),
+        ("processional_walk", 4.5, 18., 32.), ("lower_court", 14., -10., 18.),
+        ("vista_walk", 3.5, -22., -10.),
+    ] {
+        b.floor(name, [-width,width], [lo,hi], 0., 1.8);
+        for s in [-1.,1.] {
+            let x = (width-0.25)*s;
+            b.aabb("walk_rail", Railing, [x-0.2,x+0.2], [0.,1.2], [lo,hi]);
+            if width > 10. {
+                for z in [lo+0.3,hi-0.3] {
+                    let a = (width+4.5)*0.5*s;
+                    let h = (width-4.5)*0.5;
+                    b.aabb("court_rail", Railing, [a-h,a+h], [0.,1.25], [z-0.2,z+0.2]);
+                }
+            }
+            for z in [lo+1.5,(lo+hi)*0.5,hi-1.5] {
+                b.drum("arcade_pillar", Column, Vec3::new(s*(width-0.85),-0.2,z),0.48,
+                    if s < 0. || width < 6. {6.8} else {3.1});
+            }
+        }
+    }
+    // Optional vault on the final walk, with the centre clear.
+    b.aabb("walk_rubble", Rubble, [-3.1,-1.1], [0.,1.], [-15.3,-14.2]);
 
     // 2. Causeway ----------------------------------------------------------------------------
-    b.floor("vista_terrace", [-7.0, 7.0], [-34.0, -22.0], 0.0, 2.0);
-    b.floor("slab_slide", [-3.0, 3.0], [-46.0, -37.4], -0.3, 1.4);
+    b.floor("vista_terrace", [-7.7, 7.7], [-34.0, -22.0], 0.0, 2.0);
+    for side in [-1.0f32, 1.0] {
+        let x = 7.38 * side;
+        b.aabb("terrace_rail", Railing, [x - 0.21, x + 0.21], [0.0, 1.25], [-34.0, -22.0]);
+        let x = 5.2 * side;
+        for z in [-33.75, -22.25] {
+            b.aabb("terrace_rail", Railing, [x - 2.0, x + 2.0], [0.0, 1.25], [z - 0.2, z + 0.2]);
+        }
+    }
+    // Thirteen metres after the slab to finish sliding, see the glyphs and line up the jump.
+    b.floor("slab_slide", [-3.0, 3.0], [TAKEOFF, -37.4], -0.3, 1.4);
     // Leaves 1.15 m of clearance: only a slide or a crouch fits.
     b.aabb("leaning_slab", LeaningSlab, [-3.6, 3.6], [0.85, 5.4], [-43.0, -41.8]);
-    b.aabb("glyph_wall", GlyphWall, [2.3, 3.3], [-3.0, 5.2], [-59.0, -45.0]);
-    b.floor("slab_climb", [-3.2, 3.2], [-66.0, -57.4], -0.3, 1.4);
-    b.floor("upper_terrace", [-6.0, 6.0], [-80.0, -66.0], 2.9, 5.0);
+    b.aabb("glyph_wall", GlyphWall, [2.3, 3.3], [-3.0, 5.2], [LANDING - 1.6, TAKEOFF + 1.0]);
+    b.floor("slab_climb", [-3.2, 3.2], [LEDGE, LANDING], -0.3, 1.4);
+    b.floor("upper_terrace", [-6.0, 6.0], [-80.0, LEDGE], 2.9, 5.0);
 
     // 4. Garden ------------------------------------------------------------------------------
     let ground = |x: f32, z: f32| terrain::point(x, z);
     b.drum("shrine_step", Dais, Vec3::new(0.0, 1.9, -122.0), 4.6, 0.85);
     b.drum("shrine_top", Dais, Vec3::new(0.0, 1.9, -122.0), 3.4, 1.1);
     b.aabb("altar", Dais, [-0.7, 0.7], [3.0, 3.75], [-122.9, -122.1]);
-    for (i, angle) in [0.6f32, 1.3, 2.2, 2.9, 3.7, 4.4].into_iter().enumerate() {
+    for (i, angle) in [0.6f32, 1.3, 2.2, 2.9, 3.7, 5.1].into_iter().enumerate() {
         let p = Vec3::new(angle.sin() * 6.6, 0.0, -122.0 + angle.cos() * 6.6);
         let height = [5.2, 3.1, 5.2, 1.8, 4.4, 5.2][i];
         b.drum("shrine_column", Column, Vec3::new(p.x, terrain::height(p.x, p.z) - 0.3, p.z), 0.42, height);
     }
+    // The old road has fallen. The western cloister leads out to two duelling
+    // courts, then turns back along the flight deck, above the clouds.
+    b.aabb("garden_divide", Wall, [-37.,37.], [-6.,8.], [-131.5,-130.]);
+    for (name,x,z) in [
+        ("west_walk",[-51.,-8.],[-128.,-119.]),
+        ("dawn_court",[-76.,-51.],[-154.,-113.]),
+        ("knight_walk",[-94.,-76.],[-147.,-136.]),
+        ("shield_court",[-121.,-94.],[-155.,-128.]),
+        ("sanctuary_walk",[-135.,-121.],[-146.,-137.]),
+        ("armoury",[-157.,-135.],[-191.,-130.]),
+        ("flight_bridge",[-135.,-111.],[-185.,-175.]),
+        ("flight_deck",[-111.,-66.],[-196.,-164.]),
+        ("garden_bridge",[-66.,-40.],[-185.,-175.]),
+        ("east_turn",[-49.,-38.],[-175.,-136.]),
+        ("return_walk",[-38.,-17.],[-145.,-136.]),
+    ] {
+        b.floor(name,x,z,3.,2.);
+        let along_x = x[1]-x[0] > z[1]-z[0];
+        let span = (x[1]-x[0]).max(z[1]-z[0]);
+        let count = (span/8.) as usize;
+        for i in 0..count {
+            let k = (i as f32+0.5)/count as f32;
+            for side in [0,1] {
+                let inset = if side == 0 {1.} else {-1.};
+                let (px,pz) = if along_x {
+                    (x[0]+k*span, z[side]+inset*0.85)
+                } else {
+                    (x[side]+inset*0.85,z[0]+k*span)
+                };
+                if name == "west_walk" && px > -36. {continue;}
+                // Leave the transverse openings clear.
+                if !along_x && ((pz+141.5).abs()<6. || (pz+123.5).abs()<5. || (pz+180.).abs()<6.) {continue;}
+                b.drum("cloister_column", Column, Vec3::new(px,2.8,pz),0.52,
+                    if i%3==2 {2.8} else {7.4});
+            }
+        }
+    }
+    for (lo,hi,z) in [(-51.,-9.,-119.),(-51.,-35.,-128.),(-76.,-51.,-154.),(-76.,-51.,-113.),
+        (-94.,-76.,-147.),(-94.,-76.,-136.),(-121.,-94.,-128.),(-121.,-94.,-155.),
+        (-135.,-121.,-137.),(-135.,-121.,-146.),(-157.,-135.,-130.),(-157.,-135.,-191.),
+        (-135.,-111.,-185.),(-135.,-111.,-175.),(-111.,-66.,-196.),(-111.,-66.,-164.),
+        (-66.,-40.,-185.),(-66.,-49.,-175.),(-49.,-35.,-136.),(-38.,-35.,-145.)] {
+        b.aabb("cloister_rail", Railing,[lo,hi],[3.,4.3],[z-0.18,z+0.18]);
+    }
+    for (x,lo,hi) in [(-51.,-154.,-128.),(-76.,-136.,-113.),(-76.,-154.,-147.),
+        (-94.,-155.,-147.),(-94.,-136.,-128.),(-121.,-155.,-146.),(-121.,-137.,-128.),
+        (-157.,-191.,-130.),(-135.,-175.,-146.),(-135.,-191.,-185.),(-135.,-137.,-130.),
+        (-111.,-196.,-185.),(-111.,-175.,-164.),(-66.,-196.,-185.),(-66.,-175.,-164.),
+        (-49.,-175.,-136.),(-38.,-175.,-145.),(-40.,-185.,-175.)] {
+        b.aabb("cloister_rail",Railing,[x-0.18,x+0.18],[3.,4.3],[lo,hi]);
+    }
+    for (_, base, scale) in court_trees() {
+        b.drum("court_tree", Column, base, 0.34 * scale, 3.5 * scale);
+    }
+    for side in [-1., 1.] {
+        b.drum("altar_crystal", Column, Vec3::new(-146.+2.28*side, 3.3, -160.72), 0.52, 2.5);
+    }
+    b.drum("armoury_dais",Dais,Vec3::new(-146.,2.9,-160.),3.4,0.4);
+    b.aabb("twin_altar",Dais,[-147.,-145.],[3.3,4.05],[-160.4,-159.6]);
     for (x, z, half, yaw) in [
         (-4.5, -149.0, 2.0, 0.15f32),
         (4.8, -151.5, 1.8, -0.2),
@@ -386,7 +548,15 @@ fn build() -> Layout {
     }
     let drill = ground(-1.5, -165.5);
     b.drum("drill_body", Machine, drill, 1.5, 3.2);
-    let crates: Vec<Vec3> = vec![ground(2.6, -164.2), ground(3.7, -164.9), ground(-5.4, -167.0)];
+    let crates: Vec<Vec3> = vec![
+        ground(2.6, -164.2),
+        ground(3.7, -164.9),
+        ground(-5.4, -167.0),
+        // Loose cargo just beyond the tent mouths. The central lane is clear for throws.
+        ground(-7.9, -174.0),
+        ground(6.2, -176.4),
+        ground(6.1, -178.0),
+    ];
     for (i, c) in crates.iter().enumerate() {
         b.push(
             "camp_crate",
@@ -406,8 +576,8 @@ fn build() -> Layout {
     b.aabb("facade_e", Facade, [2.7, 17.0], [0.0, 15.0], [-184.4, -182.0]);
     b.aabb("facade_lintel", Lintel, [-2.7, 2.7], [10.4, 15.0], [-184.4, -182.0]);
     b.floor("hall_floor", [-6.6, 6.6], [-197.0, -181.0], 4.0, 3.0);
-    b.aabb("hall_wall_w", Wall, [-7.6, -6.6], [1.0, 13.0], [-195.4, -184.0]);
-    b.aabb("hall_wall_e", Wall, [6.6, 7.6], [1.0, 13.0], [-195.4, -184.0]);
+    b.aabb("hall_wall_w", Wall, [-7.6, -6.6], [1.0, 13.0], [ARENA_ENTRY_Z, -184.0]);
+    b.aabb("hall_wall_e", Wall, [6.6, 7.6], [1.0, 13.0], [ARENA_ENTRY_Z, -184.0]);
     for z in [-187.0, -191.5] {
         for x in [-4.6, 4.6] {
             b.drum("hall_column", Column, Vec3::new(x, 4.0, z), 0.6, 9.0);
@@ -448,7 +618,19 @@ fn build() -> Layout {
         half: Vec3::new(2.7, 0.45, (z[0] - z[1]).abs() * 0.5),
         position: Vec3::new(0.0, top - 0.45, (z[0] + z[1]) * 0.5),
     };
+    let seal = |id, x, y:f32, z, width| DynamicSolid {
+        id: DynamicId::Seal(id),
+        half: if y == 0. { Vec3::new(width, 4., 0.15) } else { Vec3::new(0.15, 4., width) },
+        position: Vec3::new(x, y + 4., z),
+    };
     let dynamics = vec![
+        seal(Seal::Vanguard, 0., 0., 31., 4.5),
+        seal(Seal::Patrol, 0., 0., -11., 3.5),
+        seal(Seal::Sword, -41., 3., -123.5, 4.5),
+        seal(Seal::Guardian, -85., 3., -141.5, 5.5),
+        seal(Seal::Shield, -128., 3., -141.5, 4.5),
+        seal(Seal::Pistols, -126., 3., -180., 5.),
+        seal(Seal::Airfield, -56., 3., -180., 5.),
         DynamicSolid {
             id: DynamicId::TempleGate,
             half: Vec3::new(2.7, 3.2, 0.4),
@@ -457,7 +639,9 @@ fn build() -> Layout {
         DynamicSolid {
             id: DynamicId::ArenaEntry,
             half: Vec3::new(6.6, 4.0, 0.15),
-            position: Vec3::new(0.0, 8.0, -194.8),
+            // Meet the ends of the hall walls. A combo along either jamb
+            // should stop inside the circular arena even at the corners.
+            position: Vec3::new(0.0, 8.0, ARENA_ENTRY_Z),
         },
         DynamicSolid {
             id: DynamicId::ArenaExit,
@@ -483,12 +667,12 @@ fn build() -> Layout {
         done_z,
     };
     let lessons = vec![
-        site(Lesson::Vault, [-3.0, -1.0, -14.3], [3.0, 4.0, -8.0], [0.7, 0.0, -10.0], [0.7, 0.0, -17.5], -15.4),
+        site(Lesson::Vault, [-2.6, -1.0, -14.3], [-0.95, 4.0, -10.0], [-1.8, 0.0, -11.65], [-1.8, 0.0, -17.5], -15.4),
         site(Lesson::Jump, [-7.0, -1.0, -34.5], [7.0, 5.0, -26.0], [1.4, 0.0, -28.5], [1.4, -0.3, -39.0], -37.4),
         site(Lesson::Slide, [-3.5, -1.0, -41.9], [3.5, 4.0, -37.0], [1.2, -0.3, -37.8], [1.2, -0.3, -45.0], -43.2),
-        site(Lesson::WallRun, [-3.5, -1.0, -46.6], [3.5, 5.0, -43.0], [1.0, -0.3, -43.4], [0.6, -0.3, -59.5], -57.6),
-        site(Lesson::Climb, [-3.5, -1.0, -66.0], [3.5, 3.0, -57.0], [1.4, -0.3, -61.0], [1.4, 2.9, -68.0], -66.4),
-        site(Lesson::Swing, [-6.5, 2.0, -80.5], [6.5, 7.0, -70.0], [1.2, 2.9, -76.0], [0.0, 2.1, -109.5], -106.5),
+        site(Lesson::WallRun, [-3.5, -1.0, TAKEOFF - 0.6], [3.5, 5.0, -43.0], [1.0, -0.3, -46.0], [0.6, -0.3, LANDING - 2.1], LANDING - 0.2),
+        site(Lesson::Climb, [-3.5, -1.0, LEDGE], [3.5, 3.0, LANDING + 0.4], [1.4, -0.3, LEDGE + 5.0], [1.4, 2.9, LEDGE - 2.0], LEDGE - 0.4),
+        site(Lesson::Swing, [-6.5, 2.0, -80.5], [6.5, 7.0, -76.0], [1.2, 2.9, -76.0], [0.0, 2.1, -109.5], -106.5),
         site(Lesson::Pull, [-9.0, 2.0, -182.0], [9.0, 9.0, -170.0], [2.4, 4.0, -175.0], [2.4, 4.0, -175.0], -182.5),
     ];
 
@@ -508,13 +692,16 @@ fn build() -> Layout {
     let garden = |z0: f32, z1: f32| Zone::new(Vec3::new(-36.0, -8.0, z1), Vec3::new(36.0, 30.0, z0));
     let point = |id, zone, spawn: [f32; 3]| Checkpoint { id, zone, spawn: spawn.into(), yaw: 0.0 };
     let checkpoints = vec![
-        point(CheckpointId::Pod, slab(6.0, -8.0, 0.0), [0.0, 0.35, 2.2]),
+        point(CheckpointId::Pod, slab(106.0, 92.0, 0.0), [0.0, 0.35, 102.2]),
+        point(CheckpointId::Arcade, slab(32.,18.,0.),[0.,0.,26.]),
         point(CheckpointId::Causeway, slab(-23.0, -34.0, 0.0), [0.0, 0.0, -25.0]),
-        point(CheckpointId::SlideSlab, slab(-37.4, -46.0, -0.3), [0.0, -0.3, -39.0]),
-        point(CheckpointId::WallRunExit, slab(-57.4, -66.0, -0.3), [0.0, -0.3, -59.0]),
-        point(CheckpointId::UpperTerrace, slab(-67.0, -80.0, 2.9), [0.0, 2.9, -69.0]),
+        point(CheckpointId::SlideSlab, slab(-37.4, TAKEOFF, -0.3), [0.0, -0.3, -39.0]),
+        point(CheckpointId::WallRunExit, slab(LANDING, LEDGE, -0.3), [0.0, -0.3, LANDING - 1.6]),
+        point(CheckpointId::UpperTerrace, slab(LEDGE - 1.0, -80.0, 2.9), [0.0, 2.9, LEDGE - 3.0]),
         point(CheckpointId::GardenEdge, garden(-107.0, -119.0), [0.0, 2.1, -110.0]),
         point(CheckpointId::Shrine, garden(-119.0, -141.0), [0.0, 3.0, -120.6]),
+        point(CheckpointId::Rampart,Zone::new(Vec3::new(-94.,2.,-147.),Vec3::new(-76.,7.,-136.)),[-83.,3.,-141.5]),
+        point(CheckpointId::Armoury,Zone::new(Vec3::new(-157.,2.,-191.),Vec3::new(-135.,7.,-130.)),[-146.,3.,-148.]),
         point(CheckpointId::Camp, garden(-141.0, -184.0), [0.0, terrain::height(0.0, -143.0), -143.0]),
         point(CheckpointId::Hall, slab(-185.0, -193.0, 4.0), [0.0, 4.0, -187.0]),
         point(CheckpointId::EscapeStart, slab(-230.0, -239.0, 4.0), [0.0, 4.0, -234.0]),
@@ -543,11 +730,11 @@ fn build() -> Layout {
             bottom: Vec3::new(29.8, terrain::LAKE_LEVEL, -142.0),
             width: 5.0,
         },
-        pod: Vec3::new(0.0, 0.35, 4.2),
-        player_start: Vec3::new(0.0, 0.35, 2.2),
+        pod: Vec3::new(0.0, 0.35, 104.2),
+        player_start: Vec3::new(0.0, 0.35, 102.2),
         player_yaw: 0.0,
         altar: Vec3::new(0.0, 3.75, -122.5),
-        guardian: ground(0.0, -141.5),
+        guardian: Vec3::new(-63.,3.,-141.5),
         guardian_yaw: PI,
         drones: vec![
             (Vec3::new(-14.0, 22.0, -186.0), Vec3::new(-5.0, 7.2, -146.0)),
@@ -636,6 +823,11 @@ mod tests {
     /// Coming out of a slide there is still ground to look up, run and jump at the wall.
     #[test]
     fn slides_leave_room_for_the_wall_run() {
+        let runway = z_range(solid("leaning_slab")).1 - z_range(solid("slab_slide")).1;
+        assert!(
+            runway >= metrics::RUN_SPEED * 2.0,
+            "{runway} m after the first slide"
+        );
         let exit = z_range(solid("escape_beam")).1 - bridge(4).1;
         assert!(exit > metrics::SLIDE_SPEED * metrics::SLIDE_TIME * 0.5 + 3.0, "{exit} m after the beam");
         let entry = bridge(2).0 - z_range(solid("escape_beam")).0;

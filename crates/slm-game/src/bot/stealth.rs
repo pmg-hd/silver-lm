@@ -31,6 +31,7 @@ pub(super) struct Shadow {
     taps: Taps,
     /// Has left her hide for the back in front of her.
     hunting: bool,
+    target: Option<ActorId>,
     /// On her way across the open to the next hide.
     crossing: bool,
 }
@@ -51,6 +52,12 @@ impl Shadow {
         let Some((prey, hide)) = next else {
             return order;
         };
+        // A safe pursuit ends with its target, even if the next patrol also faces away.
+        if self.target != Some(prey.id) {
+            self.target = Some(prey.id);
+            self.hunting = false;
+            self.crossing = false;
+        }
         let gap = flat(prey.pos - feet).length();
         // Nobody else may be looking at the one who is about to vanish.
         let alone = sim

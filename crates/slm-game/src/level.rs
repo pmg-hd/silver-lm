@@ -44,6 +44,7 @@ struct Slab {
 
 struct Barrier {
     id: DynamicId,
+    transform: Mat4,
     position: Vec3,
     collider: ColliderHandle,
     up: bool,
@@ -123,7 +124,10 @@ impl LevelState {
         for solid in &layout.dynamics {
             let shape = ColliderBuilder::cuboid(solid.half.x, solid.half.y, solid.half.z)
                 .position(Pose::from_translation(solid.position));
-            let barrier = matches!(solid.id, DynamicId::ArenaEntry | DynamicId::ArenaExit);
+            let barrier = matches!(
+                solid.id,
+                DynamicId::ArenaEntry | DynamicId::ArenaExit | DynamicId::Seal(_)
+            );
             let membership = if barrier {
                 group::BARRIER
             } else {
@@ -142,11 +146,23 @@ impl LevelState {
             let collider = physics.add(shape, membership, info);
             match solid.id {
                 DynamicId::TempleGate => gate = Some((collider, solid.position)),
-                DynamicId::ArenaEntry | DynamicId::ArenaExit => {
-                    let up = solid.id == DynamicId::ArenaExit;
+                DynamicId::ArenaEntry | DynamicId::ArenaExit | DynamicId::Seal(_) => {
+                    let up = solid.id != DynamicId::ArenaEntry;
                     physics.set_enabled(collider, up);
                     let opacity = if up { 1.0 } else { 0.0 };
+                    let mut transform = Mat4::from_translation(solid.position);
+                    if matches!(solid.id, DynamicId::Seal(_)) {
+                        if solid.half.z > solid.half.x {
+                            transform *= Mat4::from_rotation_y(std::f32::consts::FRAC_PI_2);
+                        }
+                        transform *= Mat4::from_scale(Vec3::new(
+                            solid.half.x.max(solid.half.z) / 6.6,
+                            1.,
+                            1.,
+                        ));
+                    }
                     barriers.push(Barrier {
+                        transform,
                         id: solid.id,
                         position: solid.position,
                         collider,
@@ -304,6 +320,23 @@ impl LevelState {
         self.slabs
             .iter()
             .any(|s| s.index == index && s.state == SlabState::Firm)
+    }
+
+    pub fn set_seal(
+        &mut self,
+        gate: slm_level::Seal,
+        up: bool,
+        listener: Vec3,
+        events: &mut Vec<GameEvent>,
+    ) {
+        let id = DynamicId::Seal(gate);
+        if let Some(barrier) = self.barriers.iter_mut().find(|b| b.id == id) {
+            if barrier.position.distance(listener) > 32. {
+                barrier.up = up;
+            } else {
+                self.set_barrier(id, up, events);
+            }
+        }
     }
 
     pub fn set_barrier(&mut self, id: DynamicId, up: bool, events: &mut Vec<GameEvent>) {
@@ -543,7 +576,7 @@ impl LevelState {
             }
         }
         for barrier in &self.barriers {
-            push(PropKind::Barrier, at(barrier.position), barrier.opacity);
+            push(PropKind::Barrier, barrier.transform, barrier.opacity);
         }
         for slab in &self.slabs {
             push(

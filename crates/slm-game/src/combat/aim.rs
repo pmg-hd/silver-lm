@@ -127,7 +127,11 @@ pub fn for_sword(
     airborne: bool,
 ) -> Option<Foe> {
     let steered = wish.length() > 0.3;
+    let fighting = foes.iter().any(|f| f.alert);
     let cost = |foe: &Foe| {
+        if fighting && foe.unaware && !foe.locked {
+            return None;
+        }
         let gap = foe.gap(feet);
         let within = if foe.locked { 1.6 } else { 1.0 } * t::MAGNET_RANGE;
         let reachable = foe.level_with(feet) || (airborne && (foe.feet.y - feet.y).abs() < 3.2);
@@ -245,7 +249,7 @@ pub fn for_pistols(
         }
         let to = foe.center - view.eye;
         let distance = to.length();
-        if distance > t::SHOT_RANGE || distance < 0.5 {
+        if !(0.5..=t::SHOT_RANGE).contains(&distance) {
             continue;
         }
         // Wider for big and close targets: the cone is measured from the edge of the body.
@@ -281,15 +285,34 @@ fn aim_point(foe: &Foe, view: ViewDir) -> Vec3 {
 }
 
 /// Target of the lock-on button.
-pub fn for_lock(foes: &[Foe], view: ViewDir, not: Option<ActorId>, side: f32) -> Option<ActorId> {
-    let right = view.forward.cross(Vec3::Y);
+pub fn for_lock(
+    foes: &[Foe],
+    view: ViewDir,
+    current: Option<ActorId>,
+    side: f32,
+) -> Option<ActorId> {
+    // While the camera is still catching up, the current target may be well off centre.
+    // Choose its neighbour on the requested side in screen space.
+    let right = view.forward.cross(Vec3::Y).normalize_or(Vec3::X);
+    let offset = |to: Vec3| to.dot(right).atan2(to.dot(view.forward));
+    let from = foes
+        .iter()
+        .find(|f| Some(f.id) == current)
+        .map_or(0.0, |f| offset(f.center - view.eye));
+    // Framing the knight can put a distant patrol right under the reticle. A flick
+    // can still target it deliberately, but the initial lock stays in the fight.
+    let fighting = side == 0.0 && foes.iter().any(|f| f.alert && f.center.distance(view.eye) < 34.0);
     foes.iter()
-        .filter(|f| Some(f.id) != not && f.center.distance(view.eye) < 34.0)
+        .filter(|f| !fighting || !f.unaware)
+        .filter(|f| Some(f.id) != current && f.center.distance(view.eye) < 34.0)
         .filter_map(|f| {
             let to = f.center - view.eye;
             let angle = to.angle_between(view.forward);
-            let sideways = side == 0.0 || to.dot(right) * side > 0.0;
-            (angle < 0.75 && sideways).then_some((angle + to.length() * 0.012, f.id))
+            if side == 0.0 {
+                return (angle < 0.75).then_some((angle + to.length() * 0.012, f.id));
+            }
+            let across = (offset(to) - from) * side;
+            (across > 0.005 && angle < 0.95).then_some((across + to.length() * 0.004, f.id))
         })
         .min_by(|a, b| a.0.total_cmp(&b.0))
         .map(|(_, id)| id)

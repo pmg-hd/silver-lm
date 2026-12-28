@@ -24,6 +24,7 @@ pub use lessons::{LADDER, Ladder, Topic};
 use lessons::{Site, glyph, hurdles, ladder, sites};
 
 use crate::combat::PlayerActs;
+use crate::enemies::{Encounter, Status};
 use crate::level::Pickup;
 use crate::player::State;
 use crate::sim::Sim;
@@ -35,8 +36,6 @@ const REPEAT: f32 = 6.0;
 const LINGER: f32 = 1.2;
 /// Falling and coming back counts as this much hesitation.
 const FALL_PENALTY: f32 = 3.0;
-/// So does hacking at a shield that does not give.
-const BOUNCE_PENALTY: f32 = 2.0;
 /// Falls in the same stretch of the collapsing bridge before the obstacle ahead gets its glyph.
 const BRIDGE_FALLS: u32 = 3;
 /// Metres before the obstacle where that glyph appears.
@@ -69,7 +68,6 @@ struct Need {
     /// Nothing is happening: the clock runs.
     stalled: bool,
     anchor: PromptAnchor,
-    ring: Option<f32>,
     /// The glyph only makes sense in this very moment (an incoming blow).
     now: bool,
     /// Enough has gone wrong already: no waiting for the ladder.
@@ -82,7 +80,6 @@ impl Need {
             topic: topic.into(),
             stalled: true,
             anchor: PromptAnchor::BesidePlayer,
-            ring: None,
             now: true,
             at_once: false,
         }
@@ -100,7 +97,6 @@ impl Need {
 struct Shown {
     topic: Topic,
     anchor: PromptAnchor,
-    ring: Option<f32>,
     word: bool,
     alpha: f32,
 }
@@ -125,6 +121,8 @@ pub struct Director {
     attempt: Option<(Lesson, Vec3)>,
     /// Blows blocked late so far.
     blocks: u32,
+    /// Unlike the other lessons, the defence button is explained just once.
+    parry_shown: bool,
     /// Falls from the collapsing bridge in a row, and where the last one put her back.
     bridge_falls: (u32, f32),
     /// Moments for the story to comment on.
@@ -148,6 +146,7 @@ impl Default for Director {
             last_site: None,
             attempt: None,
             blocks: 0,
+            parry_shown: false,
             bridge_falls: (0, 0.0),
             cues: Vec::new(),
         }
@@ -232,31 +231,50 @@ impl Director {
         if let Some(need) = glyph {
             self.shown.retain(|s| s.topic == need.topic);
         }
+        let immediate = |topic| {
+            matches!(
+                topic,
+                Topic::Lesson(Lesson::Parry | Lesson::Dodge) | Topic::Counter
+            )
+        };
         for shown in &mut self.shown {
             let wanted = glyph.is_some_and(|n| n.topic == shown.topic);
-            shown.alpha = approach(shown.alpha, if wanted { 1.0 } else { 0.0 }, dt / 0.25);
+            let target = f32::from(u8::from(wanted));
+            shown.alpha = if immediate(shown.topic) {
+                target
+            } else {
+                approach(shown.alpha, target, dt / 0.25)
+            };
         }
         self.shown.retain(|s| s.alpha > 0.0);
         if let Some(need) = glyph {
+            self.parry_shown |= matches!(need.topic, Topic::Lesson(Lesson::Parry) | Topic::Counter);
             match self.shown.iter_mut().find(|s| s.topic == need.topic) {
                 Some(shown) => {
-                    (shown.anchor, shown.ring, shown.word) = (need.anchor, need.ring, word);
+                    (shown.anchor, shown.word) = (need.anchor, word);
                 }
                 None => self.shown.push(Shown {
                     topic: need.topic,
                     anchor: need.anchor,
-                    ring: need.ring,
                     word,
-                    alpha: dt / 0.25,
+                    alpha: if immediate(need.topic) {
+                        1.0
+                    } else {
+                        dt / 0.25
+                    },
                 }),
             }
             let clock = self.clock(need.topic, sim.player.pos.z);
-            if word && !clock.spoken {
+            if word && !clock.spoken && need.topic != Topic::Lesson(Lesson::Parry) {
                 clock.spoken = true;
                 match need.topic {
                     Topic::Lesson(lesson) => self.cues.push(Cue::Stuck(lesson)),
                     Topic::TearShield => self.cues.push(Cue::StuckOnShield),
-                    Topic::LockOn => {}
+                    Topic::LockOn
+                    | Topic::Chain
+                    | Topic::Counter
+                    | Topic::Throw
+                    | Topic::TwinAltar => {}
                 }
             }
         }
@@ -278,7 +296,30 @@ impl Director {
             }
             _ => {}
         }
+        // Crossing the yard during combat is not hesitation at the ring.
+        // Start fresh if she leaves the gate and returns after the fight.
+        if let Some(clock) = self
+            .clocks
+            .iter_mut()
+            .find(|c| c.topic == Topic::Lesson(Lesson::Pull))
+            && !self
+                .sites
+                .iter()
+                .any(|s| s.lesson == Lesson::Pull && s.zone.contains(sim.player.pos))
+        {
+            clock.time = 0.0;
+            clock.best = sim.player.pos.z;
+        }
         let acts = sim.combat.acts;
+        if matches!(sim.player.state, State::Leap(_)) {
+            self.learn(Topic::Chain, &mut sim.events);
+        }
+        if acts.contains(PlayerActs::COUNTER) {
+            self.learn(Topic::Counter, &mut sim.events);
+        }
+        if acts.contains(PlayerActs::THROW) {
+            self.learn(Topic::Throw, &mut sim.events);
+        }
         for (act, lesson) in [
             (PlayerActs::TAKE_WEAPONS, Lesson::TakeWeapons),
             (PlayerActs::PARRY_PERFECT, Lesson::Parry),
@@ -296,7 +337,7 @@ impl Director {
         let threat = sim
             .enemies
             .next_contact()
-            .is_some_and(|(_, t)| t < duel::RING);
+            .is_some_and(|(_, t)| t < duel::WINDUP);
         if acts.contains(PlayerActs::DODGE) && threat {
             done.push(Lesson::Dodge);
         }
@@ -307,9 +348,6 @@ impl Director {
             }
         }
         let z = sim.player.pos.z;
-        if acts.contains(PlayerActs::BOUNCED) && !self.knows(Topic::TearShield) {
-            self.clock(Topic::TearShield, z).time += BOUNCE_PENALTY;
-        }
         if acts.contains(PlayerActs::GUARD_FAILED) && !self.has_learnt(Lesson::Dodge) {
             // She did what she was taught and it was wrong: say so now, not at the third time.
             let clock = self.clock(Lesson::Dodge.into(), z);
@@ -334,7 +372,9 @@ impl Director {
         for event in &sim.events[first..] {
             match event {
                 GameEvent::Jump { .. } => done.push(Lesson::Jump),
-                GameEvent::SwordSwing { combo: 1.., .. } => done.push(Lesson::LightCombo),
+                GameEvent::MeleeHit { .. } | GameEvent::SwordSwing { combo: 1.., .. } => {
+                    done.push(Lesson::LightCombo)
+                }
                 GameEvent::PlayerRespawn { .. } => fell = true,
                 GameEvent::Prop {
                     sound: PropSound::GateGrind,
@@ -405,7 +445,7 @@ impl Director {
         let threat = sim
             .enemies
             .next_contact()
-            .is_some_and(|(_, t)| t < duel::RING);
+            .is_some_and(|(_, t)| t < duel::WINDUP);
         let hurt = (0.0..0.45).contains(&sim.player.health) && sim.player.vials > 0;
         if open(Lesson::Heal) && hurt && !threat {
             return Some(Need::beside(Lesson::Heal));
@@ -413,8 +453,24 @@ impl Director {
         // The way out of a fight is worth knowing in the middle of it.
         let gate = |s: &Site| s.lesson == Lesson::Pull && s.zone.contains(feet);
         let duelling = duel::opponent(sim).and_then(|foe| foe.contact_in());
-        let answering = duelling.is_some_and(|t| t < duel::RING);
+        let answering = duelling.is_some_and(|t| t < duel::WINDUP);
         let at_gate = open(Lesson::Pull) && !answering && self.sites.iter().any(gate);
+        // Keep the escape visible to somebody stuck by the door. While chaining hits,
+        // the same button is for throws and the gate's clock must not advance.
+        if [Encounter::Vanguard, Encounter::Patrol]
+            .iter()
+            .any(|&e| sim.enemies.status(e) == Status::Fighting)
+        {
+            if threat {
+                return self.relief(sim);
+            }
+            return open(Lesson::LightCombo).then(|| Need::beside(Lesson::LightCombo));
+        }
+        if sim.enemies.status(Encounter::Relief) == Status::Fighting
+            && (!at_gate || sim.player.flow.links() > 0)
+        {
+            return self.relief(sim);
+        }
         if !at_gate && let Some(need) = self.fight(sim) {
             return Some(need);
         }
@@ -444,7 +500,6 @@ impl Director {
             topic: lesson.into(),
             stalled: false,
             anchor: site.anchor,
-            ring: None,
             now: true,
             at_once: false,
         };
@@ -538,7 +593,7 @@ impl Director {
                     glyph,
                     label: shown.word.then_some(label),
                     alpha: shown.alpha,
-                    ring: shown.ring,
+                    ring: None,
                 }
             })
             .collect()

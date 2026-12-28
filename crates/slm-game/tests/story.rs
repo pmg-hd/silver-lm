@@ -1,7 +1,8 @@
 //! Rules of the story that keep a player from getting stuck or from missing a fight.
 
-use glam::Vec3;
-use slm_core::input::InputFrame;
+use glam::{Vec2, Vec3};
+use slm_core::events::GameEvent;
+use slm_core::input::{Buttons, InputFrame};
 use slm_game::Game;
 use slm_game::enemies::{Encounter, Status};
 use slm_level::{CheckpointId, DynamicId};
@@ -63,10 +64,86 @@ fn restarting_the_fight_opens_the_arena() {
 }
 
 #[test]
+fn patrols_and_reserves_already_occupy_their_posts_when_silver_wakes() {
+    let mut game = Game::new(Default::default(), Default::default());
+    game.begin();
+    let start = slm_level::layout().player_start;
+    let posts = |game: &Game| {
+        game.sim()
+            .enemies
+            .iter()
+            .filter(|e| {
+                matches!(
+                    e.encounter,
+                    Encounter::Vanguard
+                        | Encounter::Patrol
+                        | Encounter::Drones
+                        | Encounter::Relief
+                        | Encounter::Guardian
+                        | Encounter::Shield
+                )
+            })
+            .map(|e| (e.id, e.pos))
+            .collect::<Vec<_>>()
+    };
+    let initial = posts(&game);
+    assert_eq!(initial.len(), 6 + 6 + 8 + 13 + 2);
+    assert!(initial.iter().all(|(_, p)| p.distance(start) > 50.));
+    wait(&mut game, 5.);
+    assert_eq!(initial, posts(&game));
+    for (group, size) in [
+        (Encounter::Vanguard, 6),
+        (Encounter::Patrol, 6),
+        (Encounter::Drones, 8),
+    ] {
+        assert_eq!(game.sim().enemies.status(group), Status::Unaware);
+        assert_eq!(game.sim().enemies.alive(group), size);
+    }
+    game.debug_place(Vec3::new(0., 0., 61.), 0.);
+    wait(&mut game, 0.5);
+    assert_eq!(
+        game.sim().enemies.status(Encounter::Vanguard),
+        Status::Unaware
+    );
+    game.debug_place(Vec3::new(0., 0., 59.), 0.);
+    wait(&mut game, 0.1);
+    assert_eq!(
+        game.sim().enemies.status(Encounter::Vanguard),
+        Status::Fighting
+    );
+    assert_eq!(
+        game.sim().enemies.status(Encounter::Patrol),
+        Status::Unaware
+    );
+}
+
+#[test]
 fn drones_come_once_after_the_guardian() {
     let mut game = at(CheckpointId::Camp);
-    game.debug_place(slm_level::terrain::point(0.0, -136.0), 0.0);
-    wait(&mut game, 8.0);
+    assert_eq!(
+        game.sim().enemies.status(Encounter::Drones),
+        Status::Defeated
+    );
+    game = at(CheckpointId::Armoury);
+    game.debug_place(slm_level::PISTOL_ALTAR + Vec3::new(0., -0.75, 1.2), 0.);
+    wait(&mut game, 0.2);
+    game.update(
+        &InputFrame {
+            held: slm_core::input::Buttons::INTERACT,
+            ..Default::default()
+        },
+        1. / 60.,
+    );
+    wait(&mut game, 0.5);
+    assert!(!game.sim().player.arms.pistols);
+    wait(&mut game, 2.);
+    assert!(game.sim().player.arms.pistols);
+    assert_eq!(
+        game.sim().enemies.status(Encounter::Drones),
+        Status::Unaware
+    );
+    game.debug_place(slm_level::AIRFIELD - Vec3::X * 20., 0.);
+    wait(&mut game, 1.);
     assert_eq!(
         game.sim().enemies.status(Encounter::Drones),
         Status::Fighting
@@ -79,10 +156,10 @@ fn drones_come_once_after_the_guardian() {
 fn the_sword_does_not_stay_behind() {
     let mut game = Game::new(Default::default(), Default::default());
     game.begin();
-    game.debug_place(slm_level::terrain::point(0.0, -133.5), 0.0);
+    game.debug_place(slm_level::layout().guardian + Vec3::Z * 8.0, 0.0);
     wait(&mut game, 0.5);
     let sim = game.sim();
-    assert!(sim.player.arms.sword && sim.player.arms.pistols);
+    assert!(sim.player.arms.sword && !sim.player.arms.pistols);
     assert!(!sim.level.sword_in_altar);
     assert_eq!(sim.enemies.status(Encounter::Guardian), Status::Fighting);
 }
@@ -125,7 +202,7 @@ fn a_hurried_player_hears_what_matters_now() {
         said.iter().any(|(_, k)| *k == "line.shrine.blade"),
         "{said:?}"
     );
-    game.debug_place(slm_level::terrain::point(0.0, -133.5), 0.0);
+    game.debug_place(slm_level::layout().guardian + Vec3::Z * 8.0, 0.0);
     let duel = lines(&mut game, 20.0, |_| InputFrame::default());
     let at = |key: &str| duel.iter().find(|(_, k)| *k == key).map(|(t, _)| *t);
     assert!(
@@ -143,8 +220,23 @@ fn a_hurried_player_hears_what_matters_now() {
 /// Running on after the guardian brings the drones, not the soldiers.
 #[test]
 fn the_camp_stays_out_of_the_drone_fight() {
-    let mut game = at(CheckpointId::Camp);
-    game.debug_place(slm_level::terrain::point(0.0, -147.0), 0.0);
+    let mut game = at(CheckpointId::Armoury);
+    game.debug_place(slm_level::PISTOL_ALTAR + Vec3::new(0., -0.75, 1.2), 0.);
+    wait(&mut game, 0.2);
+    game.update(
+        &InputFrame {
+            held: Buttons::INTERACT,
+            ..Default::default()
+        },
+        FRAME,
+    );
+    wait(&mut game, 2.5);
+    game.debug_place(slm_level::AIRFIELD - Vec3::X * 18., 0.);
+    wait(&mut game, 0.1);
+    assert_eq!(
+        game.sim().enemies.status(Encounter::Drones),
+        Status::Fighting
+    );
     let said = lines(&mut game, 14.0, |_| InputFrame {
         held: slm_core::input::Buttons::AIM | slm_core::input::Buttons::FIRE,
         ..Default::default()
@@ -195,16 +287,167 @@ fn every_way_through_the_garden_reaches_the_camp_checkpoint() {
 fn the_camp_is_not_reached_in_the_middle_of_the_duel() {
     let mut game = at(CheckpointId::Shrine);
     game.debug_flags().immortal = true;
-    game.debug_place(slm_level::terrain::point(0.0, -136.0), 0.0);
+    game.debug_place(slm_level::layout().guardian + Vec3::Z * 6., 0.0);
     wait(&mut game, 3.0);
     assert_eq!(
         game.sim().enemies.status(Encounter::Guardian),
         Status::Fighting
     );
-    game.debug_place(slm_level::terrain::point(2.0, -144.0), 0.0);
+    game.debug_place(Vec3::new(-69., 3., -144.), 0.0);
     wait(&mut game, 0.5);
     assert_eq!(game.sim().level.checkpoint, CheckpointId::Shrine);
+    game.debug_win(Encounter::Guardian);
+    game.debug_win(Encounter::Shield);
     game.debug_place(slm_level::terrain::point(2.0, -160.0), 0.0);
     wait(&mut game, 0.5);
     assert_eq!(game.sim().level.checkpoint, CheckpointId::Camp);
+}
+
+#[test]
+fn soren_gets_to_the_charges_while_silver_can_still_move() {
+    let mut game = at(CheckpointId::Hall);
+    game.debug_win(Encounter::Warden);
+    game.debug_place(Vec3::new(0.0, 4.0, -212.0), 0.0);
+    let said = lines(&mut game, 34.0, |game| {
+        let sim = game.sim();
+        let talking = sim
+            .story
+            .subtitle()
+            .is_some_and(|s| s.key == "line.soren.thanks");
+        InputFrame {
+            move_axis: if talking && sim.player.pos.x < 1.5 {
+                Vec2::X
+            } else {
+                Vec2::ZERO
+            },
+            ..Default::default()
+        }
+    });
+    let at = |key| {
+        said.iter()
+            .find(|(_, k)| *k == key)
+            .unwrap_or_else(|| panic!("{said:?}"))
+            .0
+    };
+    let elapsed = at("line.charges") - at("line.soren.thanks");
+    assert!(elapsed < 23.0, "{said:?}");
+    assert!(at("line.soren.people") < at("line.soren.done"));
+    assert!(game.sim().player.pos.x > 1.0);
+    assert!(game.sim().level.charges_armed);
+}
+
+#[test]
+fn waiting_at_the_exit_skips_to_sorens_warning() {
+    let mut game = at(CheckpointId::Hall);
+    game.debug_win(Encounter::Warden);
+    game.debug_place(Vec3::new(0.0, 4.0, -226.0), 0.0);
+    let said = lines(&mut game, 18.0, |_| InputFrame::default());
+    let heard = |key| said.iter().any(|(_, k)| *k == key);
+    assert!(!heard("line.soren.people"), "{said:?}");
+    assert!(
+        heard("line.soren.done") && heard("line.charges"),
+        "{said:?}"
+    );
+    assert!(game.sim().level.charges_armed);
+}
+
+/// Cross the threshold during a dodge, with several simulation steps per frame.
+fn reach_balcony() -> Game {
+    let mut game = at(CheckpointId::EscapeSwing);
+    game.debug_place(Vec3::new(-5.9, 12.0, -336.5), 0.0);
+    wait(&mut game, 0.2);
+    let run = InputFrame {
+        move_axis: Vec2::Y,
+        held: Buttons::DODGE,
+        ..Default::default()
+    };
+    for _ in 0..30 {
+        if game
+            .update(&run, 2.0 * FRAME)
+            .events
+            .contains(&GameEvent::PrologueComplete)
+        {
+            return game;
+        }
+    }
+    panic!("missed the balcony at {:?}", game.sim().player.pos);
+}
+
+#[test]
+fn the_balcony_shot_owns_silver_and_the_camera_through_the_card() {
+    let mut game = reach_balcony();
+    let mut idle = reach_balcony();
+    let mut saw_title = false;
+    for i in 0..1800 {
+        let buttons = match i % 4 {
+            0 => Buttons::JUMP | Buttons::DODGE,
+            1 => Buttons::AIM | Buttons::FIRE,
+            2 => Buttons::GRAPPLE | Buttons::LIGHT,
+            _ => Buttons::CROUCH,
+        };
+        let input = InputFrame {
+            move_axis: Vec2::X,
+            look: Vec2::new(0.1, 0.02),
+            held: buttons,
+            ..Default::default()
+        };
+        let view = game.update(&input, FRAME);
+        assert!(!view.events.contains(&GameEvent::PrologueComplete));
+        assert!(
+            !view
+                .events
+                .iter()
+                .any(|e| matches!(e, GameEvent::PlayerRespawn { .. }))
+        );
+        if i < 240 {
+            let reference = idle.update(&InputFrame::default(), FRAME);
+            assert_eq!(view.camera, reference.camera);
+            assert_eq!(view.actors[0].position, reference.actors[0].position);
+            assert_eq!(view.actors[0].rotation, reference.actors[0].rotation);
+            assert_eq!(view.actors[0].body.motion, reference.actors[0].body.motion);
+        }
+        let sim = game.sim();
+        let player = &sim.player;
+        assert!(player.grounded() && slm_level::layout().finale.contains(player.pos));
+        if i >= 240 {
+            assert!(
+                player.pos.x.abs() < 1.0 && player.pos.z < -345.0,
+                "{:?}",
+                player.pos
+            );
+            assert!(player.speed() < 0.01);
+            let city = (slm_level::layout().aurelia - player.pos).normalize();
+            assert!(player.facing().dot(city) > 0.999);
+        }
+        saw_title |= sim
+            .story
+            .card()
+            .is_some_and(|c| c.title_key == "card.final");
+        if game.finished() {
+            break;
+        }
+    }
+    assert!(saw_title && game.finished());
+}
+
+#[test]
+fn restarting_during_the_shot_restores_control_and_rearms_the_finale() {
+    let mut game = reach_balcony();
+    wait(&mut game, 2.0);
+    game.restart_checkpoint();
+    assert!(game.sim().finale.is_none());
+    let start = game.sim().player.pos;
+    let run = InputFrame {
+        move_axis: Vec2::Y,
+        ..Default::default()
+    };
+    for _ in 0..24 {
+        game.update(&run, FRAME);
+    }
+    assert!(game.sim().player.pos.z < start.z - 1.0);
+    game.debug_place(Vec3::new(4.0, 12.0, -338.0), 0.0);
+    wait(&mut game, 5.0);
+    assert!(game.sim().finale.is_some());
+    assert!(game.sim().player.pos.x.abs() < 1.0);
+    assert!(game.sim().story.subtitle().is_some());
 }

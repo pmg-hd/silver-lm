@@ -1,10 +1,13 @@
-//! Health, aether, vials and oxygen.
+//! Health, aether, vials, combat style and oxygen.
 
 use glam::Vec2;
+use slm_core::input::InputDevice;
+use slm_core::view::CombatStyle;
 
 use super::HudCx;
 use crate::anim::{Feel, Spring, lerp, smooth};
 use crate::draw::{Align, Ink, Rect, Shape};
+use crate::glyphs::{self, Glyph};
 use crate::theme::*;
 
 /// A value that shows itself only when it matters.
@@ -81,6 +84,8 @@ pub struct Vitals {
     vial_flash: f32,
     oxygen: Spring,
     last_oxygen: f32,
+    style: Option<CombatStyle>,
+    style_linger: f32,
     /// Hidden by a cinematic moment.
     hidden: Spring,
 }
@@ -117,6 +122,27 @@ impl Vitals {
         // Wide screens keep the bars near the action instead of in a far corner.
         let left = 76.0 + ((cx.canvas.size.x - 2200.0) * 0.5).max(0.0);
         let bottom = cx.canvas.size.y - 74.0;
+
+        // Changing style gives immediate feedback even when the meters are hidden.
+        if model.style != self.style || model.in_combat {
+            self.style = model.style;
+            self.style_linger = LINGER;
+        } else {
+            self.style_linger = (self.style_linger - cx.dt).max(0.0);
+        }
+        if let Some(style) = self.style
+            && self.style_linger > 0.0
+            && model.letterbox == 0.0
+            && model.card.is_none()
+            && model.subtitle.is_none()
+        {
+            let saved = cx.canvas.push(
+                Vec2::new(left, bottom - 66.0),
+                smooth(0.0, 0.35, self.style_linger),
+            );
+            draw_style(cx, style);
+            cx.canvas.pop(saved);
+        }
 
         if shown > 0.01 {
             let saved = cx
@@ -222,6 +248,44 @@ impl Vitals {
             .add(Shape::circle(at + Vec2::new(6.0, -5.5), 3.0).border(1.4, color));
         cx.canvas.pop(saved);
     }
+}
+
+/// The three hotkeys double as a selector. On a pad, either horizontal arm cycles.
+fn draw_style(cx: &mut HudCx<'_>, selected: CombatStyle) {
+    use CombatStyle::{Pistols, Sword, Unarmed};
+    let label = cx.text.get(match selected {
+        Unarmed => "combat.unarmed",
+        Sword => "combat.sword",
+        Pistols => "combat.pistols",
+    });
+    let glyph = Glyph::Styles(
+        Some(selected),
+        if cx.model.styles_unlocked == 0 {
+            3
+        } else {
+            cx.model.styles_unlocked
+        },
+    );
+    let h = if cx.device == InputDevice::KeyboardMouse {
+        36.0
+    } else {
+        40.0
+    };
+    let w = glyphs::width(cx.canvas, glyph, cx.device, h);
+    glyphs::draw(cx.canvas, glyph, cx.device, Vec2::X * (w * 0.5), h);
+    let at = Vec2::X * (w + 14.0);
+    let width = cx.canvas.measure(label, VALUE).min(HEALTH_WIDTH - at.x);
+    let shade = Rect::centered(at + Vec2::X * width * 0.5, Vec2::new(width + 14.0, 26.0));
+    cx.canvas
+        .add(Shape::round(shade, 12.0).soft(16.0).fill(INK.fade(0.56)));
+    cx.canvas.text_fit(
+        label,
+        VALUE,
+        at,
+        Align::Left,
+        Ink::from(PEARL).halo(0.9),
+        width,
+    );
 }
 
 type Fill = (crate::draw::Color, crate::draw::Color);

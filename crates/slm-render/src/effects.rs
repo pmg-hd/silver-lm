@@ -683,18 +683,19 @@ impl Effects {
                 } else {
                     Vec3::new(4.2, 3.3, 1.7)
                 };
-                let mut star = Particle::new(Shape::Star, at, 0.42)
+                // A brief flash at the opening of the parry window. It must
+                // clear before the hit so there is no second timing signal.
+                let mut star = Particle::new(Shape::Star, at, 0.23)
                     .glowing(color)
                     .sized(0.55, 0.55);
                 // Shape::Star swells and shrinks by itself; a quarter turn sells the twinkle.
                 (star.pull, star.spin, star.stretch) = (0.6, 1.1, 1.0);
                 list.push(star);
-                let mut small = Particle::new(Shape::Star, at, 0.30)
+                let mut small = Particle::new(Shape::Star, at, 0.16)
                     .glowing(color * 0.7)
                     .sized(0.20, 0.20);
                 (small.pull, small.rotation) = (0.6, std::f32::consts::FRAC_PI_4);
                 list.push(small);
-                list.push(ring(at, None, 0.05, 0.36, color * 0.30, 0.34));
             }
             FxKind::MuzzleFlashBlue | FxKind::MuzzleFlashRed => {
                 let blue = kind == FxKind::MuzzleFlashBlue;

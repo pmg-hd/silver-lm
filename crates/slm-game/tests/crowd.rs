@@ -73,7 +73,8 @@ fn answer(pad: &Pad, id: ActorId, rng: &mut Rng, beat: u32, seed: u64) -> (Butto
     let to = flat(foe.pos - sim.player.pos);
     let gap = to.length();
     let ahead = wrap_angle(yaw_of(to) - sim.player.yaw).abs() < 0.6;
-    let lead = if seed == 1 { 0.34 } else { 0.12 };
+    // Seed 1 presses before the glint, outside the perfect window but inside a tap guard.
+    let lead = if seed == 1 { 0.40 } else { 0.12 };
     let careless = seed == 2 && beat % 400 < 200;
     if let Some(left) = foe.contact_in().filter(|s| *s < 0.45 && !careless) {
         let unblockable = matches!(foe.act, Act::Swing(s) if s.unblockable);

@@ -5,7 +5,7 @@ use rapier3d::prelude::Ball;
 use slm_core::events::{GameEvent, Rub, Slider};
 use slm_core::input::{Buttons, InputFrame};
 use slm_core::math::Rng;
-use slm_core::view::Motion;
+use slm_core::view::{ActorKind, Motion};
 use slm_game::Game;
 use slm_game::bot::{self, Bot, Section};
 use slm_game::enemies::Encounter;
@@ -85,12 +85,30 @@ fn play(game: &mut Game, route: Vec<Section>, limit: f32) -> Run {
 fn ruins_from_the_pod_to_the_garden() {
     let mut game = new_game();
     game.begin();
-    let run = play(&mut game, bot::ruins(), 60.0);
+    let run = play(&mut game, bot::ruins(), 145.0);
     assert_eq!(run.bot.falls, 0);
     assert!(
-        run.saw(|m| *m == Motion::Vault),
-        "corridor rubble is vaulted"
+        !run.saw(|m| *m == Motion::Vault),
+        "the central aisle should not require a vault"
     );
+    assert!(run.saw(|m| matches!(m, Motion::Melee { .. })));
+    assert_eq!(
+        run.events
+            .iter()
+            .filter(|(_, e)| matches!(
+                e,
+                GameEvent::EnemyDeath {
+                    kind: ActorKind::Trooper,
+                    ..
+                }
+            ))
+            .count(),
+        12
+    );
+    assert!(!run.events.iter().any(|(_, e)| matches!(
+        e,
+        GameEvent::SwordSwing { .. } | GameEvent::SwordDraw { .. } | GameEvent::PistolShot { .. }
+    )));
     assert!(run.saw(|m| *m == Motion::Slide), "slides under the slab");
     // Boots scrape along the ground and her hand along the wall, and only then.
     for what in [Slider::Boots, Slider::Hand] {
@@ -119,6 +137,29 @@ fn garden_and_gate() {
     let run = play(&mut game, bot::garden(false), 240.0);
     assert_eq!(run.bot.falls, 0);
     assert!(run.saw(|m| *m == Motion::Pull));
+    let mut knights = 0;
+    let mut fired = false;
+    let mut drones = 0;
+    for (_, e) in &run.events {
+        match e {
+            GameEvent::EnemyDeath {
+                kind: ActorKind::Guardian,
+                ..
+            } => knights += 1,
+            GameEvent::PistolShot { .. } | GameEvent::PistolDraw { .. } => {
+                assert_eq!(knights, 2);
+                fired |= matches!(e, GameEvent::PistolShot { .. });
+            }
+            GameEvent::EnemyDeath {
+                kind: ActorKind::Drone,
+                ..
+            } => drones += 1,
+            _ => {}
+        }
+    }
+    assert!(run.saw(|m| *m == Motion::TakePistols));
+    assert!(fired);
+    assert_eq!(drones, 3);
     assert_eq!(game.sim().level.gate_opening(), 1.0);
 }
 
@@ -215,7 +256,7 @@ fn frame_rate_does_not_matter() {
             let mut game = new_game();
             game.debug_teleport(start);
             let mut bot = Bot::with_route(route);
-            while !bot.done && bot.time < 60.0 && bot.stuck.is_none() {
+            while !bot.done && bot.time < 145.0 && bot.stuck.is_none() {
                 let input = bot.input(&game, 1.0 / rate);
                 game.update(&input, 1.0 / rate);
             }
@@ -306,6 +347,9 @@ fn fuzz(seed: u64) {
                 about()
             );
 
+            if game.finished() || game.sim().finale.is_some() {
+                break;
+            }
             let sim = game.sim();
             let player = &sim.player;
             let moving_freely = !matches!(

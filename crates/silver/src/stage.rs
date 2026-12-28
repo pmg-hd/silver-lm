@@ -61,6 +61,7 @@ impl Content {
                     .map(|(kind, path)| Ok((*kind, CharacterAsset::load(path)?)))
                     .collect::<Result<Vec<_>>>()?;
                 let mut weapons = HashMap::new();
+                weapons.insert("holster".to_owned(), slm_world::pistol_holster());
                 for file in ["models/weapons.glb", "models/enemy_weapons.glb"] {
                     for model in slm_anim::load_rigid(file)? {
                         weapons.insert(model.name.clone(), model);
@@ -236,6 +237,15 @@ impl Stage {
         for prop in &view.props {
             self.push_prop(prop, time);
         }
+        if let Some(at) = game.sim().pistol_cache()
+            && let Some(&model) = self.weapons.get("pistol")
+        {
+            for side in [-1.0, 1.0] {
+                let center = at + Vec3::new(side * 0.23, 0., 0.);
+                let transform = Mat4::from_translation(center) * Mat4::from_rotation_y(-side * 0.95);
+                self.frame.rigid.push(RigidInstance { model, transform, fx: Fx { glow: 3., ..Default::default() } });
+            }
+        }
         for beam in &view.beams {
             self.push_beam(beam, bracer, time);
         }
@@ -390,6 +400,17 @@ impl Stage {
         let load = &actor.loadout;
         match actor.kind {
             ActorKind::Silver | ActorKind::Echo => {
+                if load.has_sword && load.sword_out < 0.99 && actor.kind == ActorKind::Silver && actor.body.motion != Motion::TakeSword {
+                    // Slide the hilt inwards as she draws so it clears the aiming reticle.
+                    let draw = load.pistols_out;
+                    let offset = Vec3::new(0.29, 0.21, 0.34)
+                        .lerp(Vec3::new(0.05, 0.10, 0.34), draw);
+                    let back = sockets.chest * Mat4::from_translation(offset)
+                        * Mat4::from_rotation_z(-0.65 + 0.29 * draw)
+                        * Mat4::from_rotation_x(-std::f32::consts::FRAC_PI_2)
+                        * Mat4::from_rotation_z(std::f32::consts::FRAC_PI_2);
+                    attach("sword", back, Fx { dissolve: actor.fx.dissolve.max(load.sword_out), ..actor.fx });
+                }
                 if load.has_sword && load.sword_out > 0.01 {
                     let dissolve = actor.fx.dissolve.max(1.0 - load.sword_out);
                     let fx = Fx { dissolve, glow: actor.fx.glow * (1.0 + 2.5 * load.blade_charge), ..actor.fx };
@@ -399,6 +420,7 @@ impl Stage {
                     for (hand, holster) in
                         [(sockets.hand_right, sockets.holster_right), (sockets.hand_left, sockets.holster_left)]
                     {
+                        attach("holster", holster, actor.fx);
                         attach("pistol", mix_rigid(holster, hand, load.pistols_out), actor.fx);
                     }
                 }
@@ -406,7 +428,12 @@ impl Stage {
             ActorKind::Trooper if load.disarmed => {}
             ActorKind::Trooper => attach("rifle", sockets.hand_right, actor.fx),
             ActorKind::Soren => attach("rifle_lance", sockets.hand_right, actor.fx),
-            ActorKind::Guardian => attach("guardian_blade", sockets.hand_right, actor.fx),
+            ActorKind::Guardian => {
+                attach("guardian_blade", sockets.hand_right, actor.fx);
+                if load.shield {
+                    attach("warden_shield", sockets.forearm_left * Mat4::from_scale(Vec3::splat(0.72)), actor.fx);
+                }
+            }
             ActorKind::Warden => {
                 attach("warden_mace", sockets.hand_right, actor.fx);
                 if load.shield {

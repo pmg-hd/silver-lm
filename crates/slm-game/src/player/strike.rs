@@ -9,7 +9,7 @@ use glam::Vec3;
 use slm_core::events::{GameEvent, PropSound};
 use slm_core::input::Buttons;
 use slm_core::math::{damp, damp_vec3, flat, yaw_of};
-use slm_core::view::ActorId;
+use slm_core::view::{ActorId, CombatStyle};
 use slm_level::metrics;
 
 use super::{Air, Ctx, Grip, Player, State};
@@ -46,6 +46,8 @@ const TAKEDOWN_CUT: Cut = Cut {
 
 #[derive(Clone, Copy, Debug)]
 pub struct Attack {
+    /// Chosen at the press, even if the player switches style before impact.
+    pub unarmed: bool,
     pub kind: StrikeKind,
     pub cut: &'static Cut,
     pub dir: Vec3,
@@ -54,6 +56,47 @@ pub struct Attack {
     pub bonus: f32,
     /// Seconds the wind-up was held to reach a distant target.
     dash: f32,
+    pub(crate) charge: f32,
+}
+
+impl Attack {
+    pub fn is_riposte(&self) -> bool {
+        matches!(self.kind, StrikeKind::Counter(_))
+    }
+
+    /// A spinning kick can graze a circle, but only the intended target
+    /// takes the weight of the kick and can bowl over the next soldier.
+    pub(crate) fn launches(&self, id: ActorId) -> bool {
+        self.target == Some(id)
+            && match self.kind {
+                StrikeKind::Light(3) => true,
+                StrikeKind::Light(2) | StrikeKind::Counter(_) => self.unarmed,
+                _ => false,
+            }
+    }
+
+    /// The short return from a hand parry. The back counter has its own paired motion.
+    pub(super) fn riposte(owner: ActorId, dir: Vec3) -> Self {
+        const RETURN: Cut = Cut {
+            duration: 0.40,
+            contact: 0.12,
+            chain: 0.18,
+            free: 0.22,
+            reach: 1.05,
+            hitstop: 0.055,
+            ..t::COUNTER
+        };
+        Self {
+            kind: StrikeKind::Counter(owner),
+            cut: &RETURN,
+            dir,
+            target: Some(owner),
+            unarmed: true,
+            bonus: 1.0,
+            dash: 0.0,
+            charge: 0.0,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -84,6 +127,15 @@ pub struct Combo {
 }
 
 impl Combo {
+    /// Commit at the press so a long flight cannot run out the riposte timer.
+    pub(super) fn take_riposte(&mut self) -> f32 {
+        if std::mem::take(&mut self.riposte) > 0.0 {
+            t::RIPOSTE_BONUS
+        } else {
+            1.0
+        }
+    }
+
     pub(super) fn step(&mut self, attacking: bool, grounded: bool, dt: f32) {
         self.riposte = (self.riposte - dt).max(0.0);
         self.rest = if attacking { 0.0 } else { self.rest + dt };
@@ -108,7 +160,7 @@ impl Player {
         if self.try_altar(ctx) {
             return true;
         }
-        if !self.arms.sword || self.depth > 0.9 || !self.frees_hands(ctx) {
+        if !(self.arms.sword || self.arms.fists) || self.depth > 0.9 || !self.frees_hands(ctx) {
             return false;
         }
         if !self.grounded() {
@@ -116,7 +168,8 @@ impl Player {
         }
         let light = ctx.controls.peek(Buttons::LIGHT, t::ATTACK_BUFFER);
         let use_it = ctx.controls.peek(Buttons::INTERACT, t::ATTACK_BUFFER);
-        if (light || use_it)
+        if self.arms.sword
+            && (light || use_it)
             && let Some(foe) = self.takedown_target(ctx)
         {
             ctx.controls.take_within(Buttons::LIGHT, t::ATTACK_BUFFER);
@@ -128,7 +181,7 @@ impl Player {
         if light && self.try_leap(ctx) {
             return true;
         }
-        if ctx.controls.take_within(Buttons::HEAVY, t::ATTACK_BUFFER) {
+        if self.arms.sword && ctx.controls.take_within(Buttons::HEAVY, t::ATTACK_BUFFER) {
             self.begin(ctx, StrikeKind::Launcher, &t::LAUNCHER);
             *ctx.acts |= PlayerActs::LAUNCHER;
             self.combo.next = 0;
@@ -136,17 +189,28 @@ impl Player {
         }
         if ctx.controls.take_within(Buttons::LIGHT, t::ATTACK_BUFFER) {
             // A riposte goes straight to the strongest cut.
-            let step = if self.combo.riposte > 0.0 {
+            let step = if !self.arms.sword {
+                if self.combo.riposte > 0.0 {
+                    2
+                } else {
+                    self.combo.next % 3
+                }
+            } else if self.combo.riposte > 0.0 {
                 3
             } else {
                 self.combo.next
             };
-            self.begin(ctx, StrikeKind::Light(step), &t::LIGHT[step as usize]);
+            let cut = if self.style == CombatStyle::Unarmed && step < 3 {
+                &t::MELEE[step as usize]
+            } else {
+                &t::LIGHT[step as usize]
+            };
+            self.begin(ctx, StrikeKind::Light(step), cut);
             *ctx.acts |= PlayerActs::LIGHT;
-            if step == 3 {
+            if step == 3 || (!self.arms.sword && step == 2) {
                 *ctx.acts |= PlayerActs::COMBO;
             }
-            self.combo.next = (step + 1) % 4;
+            self.combo.next = (step + 1) % if self.arms.sword { 4 } else { 3 };
             return true;
         }
         false
@@ -212,24 +276,26 @@ impl Player {
         self.stance = Stance::STAND;
         self.combo.serial += 1;
         self.combo.launched = false;
-        let bonus = if self.combo.riposte > 0.0 {
-            t::RIPOSTE_BONUS
-        } else {
-            1.0
-        };
-        self.combo.riposte = 0.0;
+        let bonus = self.combo.take_riposte();
+        let unarmed =
+            self.style == CombatStyle::Unarmed && matches!(kind, StrikeKind::Light(0..=2));
         self.enter(State::Attack(Attack {
+            unarmed,
             kind,
             cut,
             dir,
             target: foe.map(|f| f.id),
             bonus,
             dash: 0.0,
+            charge: 0.0,
         }));
         let combo = match kind {
             StrikeKind::Light(step) | StrikeKind::Air(step) => step,
             _ => 0,
         };
+        if unarmed {
+            return;
+        }
         ctx.events.push(GameEvent::SwordSwing {
             pos: self.center() + dir * 0.6,
             dir,
@@ -239,12 +305,11 @@ impl Player {
     }
 
     pub(super) fn attack_step(&mut self, ctx: &mut Ctx, mut attack: Attack) {
-        let cut = attack.cut;
         if self.crowded {
             // No press of a dance gets lost, however early it comes.
             ctx.controls.keep(self.time);
         }
-        if self.combo.launched && self.time > cut.contact + 0.05 {
+        if self.combo.launched && self.time > attack.cut.contact + 0.05 {
             let follow = ctx.controls.held(Buttons::HEAVY)
                 || ctx.controls.peek(Buttons::JUMP, crate::input::BUFFER);
             if follow && self.grounded() {
@@ -255,6 +320,36 @@ impl Player {
         if self.try_actions(ctx) {
             return;
         }
+        // Only the original press can hold an opener. A buffered second tap is a combo.
+        if matches!(attack.kind, StrikeKind::Light(0))
+            && !attack.unarmed
+            && self.style == CombatStyle::Sword
+            && self.time >= 0.10
+            && self.time - ctx.dt < 0.10
+            && ctx.controls.held(Buttons::LIGHT)
+            && !ctx.controls.peek(Buttons::LIGHT, crate::input::BUFFER)
+        {
+            attack.charge += ctx.dt;
+            if attack.charge < t::SWORD_CHARGE {
+                self.time -= ctx.dt;
+                self.state = State::Attack(attack);
+                self.vel = Vec3::ZERO;
+                self.walk(ctx);
+                return;
+            }
+            self.combo.next = 0;
+            attack.kind = StrikeKind::Light(3);
+            attack.cut = &t::CHARGED;
+            ctx.events.push(GameEvent::SwordSwing {
+                pos: self.center(),
+                dir: attack.dir,
+                combo: 3,
+                heavy: true,
+            });
+        } else if matches!(attack.kind, StrikeKind::Light(0)) {
+            attack.charge = 0.0;
+        }
+        let cut = attack.cut;
         if self.guns.raised && self.time > cut.contact + t::CUT_WINDOW {
             return self.resume();
         }
@@ -282,7 +377,9 @@ impl Player {
         if !matches!(self.state, State::Attack(_)) {
             return;
         }
-        if (cut.contact..cut.contact + t::CUT_WINDOW).contains(&self.time) {
+        if (cut.contact..cut.contact + t::CUT_WINDOW).contains(&self.time)
+            && (!attack.is_riposte() || self.riposte_reaches(ctx, attack, foe))
+        {
             self.strike = Some(Strike {
                 kind: attack.kind,
                 cut,
@@ -304,7 +401,8 @@ impl Player {
         if left > 0.0 {
             let speed = match foe {
                 Some(foe) => {
-                    let gap = (foe.gap(self.pos) - t::STANDOFF).max(0.0);
+                    let standoff = if attack.unarmed { 0.40 } else { t::STANDOFF };
+                    let gap = (foe.gap(self.pos) - standoff).max(0.0);
                     (gap / (left + 0.02)).min(t::LUNGE_SPEED)
                 }
                 None if ctx.controls.wish.length() > 0.3 => 4.6,
@@ -365,12 +463,6 @@ impl Player {
     /// The launcher threw somebody into the air.
     pub fn launched(&mut self) {
         self.combo.launched = true;
-    }
-
-    /// The blade met a shield: this combo ends here.
-    pub fn bounce(&mut self) {
-        self.vel = -self.facing() * 3.0;
-        self.combo.next = 0;
     }
 
     // --- Plunge -------------------------------------------------------------------------------
@@ -562,10 +654,15 @@ impl Player {
 
     /// Takes the weapons out of the altar. Reaching for them with the attack button works too.
     fn try_altar(&mut self, ctx: &mut Ctx) -> bool {
-        if self.arms.sword || !ctx.level.sword_in_altar || !self.grounded() {
+        let twins = self.arms.sword && !self.arms.pistols;
+        if (!twins && !ctx.level.sword_in_altar) || !self.grounded() {
             return false;
         }
-        let altar = slm_level::layout().altar;
+        let altar = if twins {
+            slm_level::PISTOL_ALTAR
+        } else {
+            slm_level::layout().altar
+        };
         let to = flat(altar - self.pos);
         let asked = ctx.controls.peek(Buttons::INTERACT, crate::input::BUFFER)
             || ctx.controls.peek(Buttons::LIGHT, crate::input::BUFFER);
@@ -577,16 +674,28 @@ impl Player {
         self.face_now(to);
         self.vel = Vec3::ZERO;
         self.stance = Stance::STAND;
-        self.enter(State::TakeSword);
+        self.enter(if twins {
+            State::TakePistols
+        } else {
+            State::TakeSword
+        });
         true
     }
 
     pub(super) fn take_sword_step(&mut self, ctx: &mut Ctx) {
         let before = self.time - ctx.dt;
-        if before < TAKE_SWORD_GRAB && self.time >= TAKE_SWORD_GRAB {
-            let altar = slm_level::layout().altar;
-            self.arms.sword = true;
+        let twins = matches!(self.state, State::TakePistols);
+        if twins && before < TAKE_SWORD_GRAB && self.time >= TAKE_SWORD_GRAB {
             self.arms.pistols = true;
+            ctx.events.push(GameEvent::Prop {
+                pos: slm_level::PISTOL_ALTAR,
+                sound: PropSound::AltarRelease,
+            });
+            ctx.events
+                .push(GameEvent::PistolDraw { pos: self.center() });
+        } else if before < TAKE_SWORD_GRAB && self.time >= TAKE_SWORD_GRAB {
+            let altar = slm_level::layout().altar;
+            self.equip_sword();
             ctx.level.sword_in_altar = false;
             *ctx.acts |= PlayerActs::TAKE_WEAPONS;
             ctx.events.push(GameEvent::Prop {
@@ -598,12 +707,17 @@ impl Player {
         if self.try_actions(ctx) {
             return;
         }
-        let moving = ctx.controls.wish != Vec3::ZERO && self.time >= TAKE_SWORD_CUT;
+        let moving = !twins && ctx.controls.wish != Vec3::ZERO && self.time >= TAKE_SWORD_CUT;
         if self.time >= TAKE_SWORD_TIME || moving {
             return self.resume();
         }
         // Whoever asked from further away steps up while reaching out.
-        let to = flat(slm_level::layout().altar - self.pos);
+        let altar = if twins {
+            slm_level::PISTOL_ALTAR
+        } else {
+            slm_level::layout().altar
+        };
+        let to = flat(altar - self.pos);
         let missing = (to.length() - ALTAR_ARM).max(0.0);
         self.vel = if self.time < TAKE_SWORD_GRAB {
             to.normalize_or_zero() * (missing * 9.0).min(3.2)

@@ -67,6 +67,8 @@ pub struct Leap {
     blind: bool,
     /// The feet are down again.
     landed: bool,
+    /// A perfect parry may be answered across the circle.
+    pub(super) bonus: f32,
 }
 
 impl Leap {
@@ -104,12 +106,12 @@ impl Player {
             return false;
         }
         let stick = self.lit_towards(ctx);
-        let Some(leap) = self.choose_leap(ctx, stick) else {
+        let Some(mut leap) = self.choose_leap(ctx, stick) else {
             return false;
         };
         ctx.controls.take_within(Buttons::LIGHT, t::ATTACK_BUFFER);
         ctx.controls.stand_up();
-        self.combo.riposte = 0.0;
+        leap.bonus = self.combo.take_riposte();
         self.combo.launched = false;
         self.stance = Stance::STAND;
         *ctx.acts |= PlayerActs::LIGHT;
@@ -197,6 +199,7 @@ impl Player {
                 first: to,
                 blind: false,
                 landed: false,
+                bonus: 1.0,
             });
         }
         Err(self.blocker(ctx, foe, there + back * ring, world))
@@ -259,7 +262,10 @@ impl Player {
         if leap.blind && self.time <= LATE_STICK && late.length() > aim::STEERED {
             leap.blind = false;
             if let Some(better) = self.choose_leap(ctx, late) {
-                leap = better;
+                leap = Leap {
+                    bonus: leap.bonus,
+                    ..better
+                };
             }
         }
         let foe = ctx.foes.iter().find(|f| f.id == leap.target).copied();
@@ -290,7 +296,7 @@ impl Player {
                 });
             }
             let swish = leap.contact() - SWISH;
-            if self.time >= swish && self.time - ctx.dt < swish {
+            if self.arms.sword && self.time >= swish && self.time - ctx.dt < swish {
                 let dir = self.facing();
                 ctx.events.push(GameEvent::SwordSwing {
                     pos: self.center() + dir * 0.6,
@@ -428,7 +434,7 @@ impl Player {
                 feet: self.pos,
                 dir: self.facing(),
                 serial: self.combo.serial,
-                bonus: 1.0,
+                bonus: leap.bonus,
             });
         }
         let moving = ctx.controls.wish.length() > aim::STEERED && since >= t::LEAP_FREE;

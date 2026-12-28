@@ -5,7 +5,7 @@ use slm_core::duet::{Mark, duet};
 use slm_core::events::GameEvent;
 use slm_core::input::Buttons;
 use slm_core::math::{approach, damp_vec3, flat};
-use slm_core::view::{ActorId, Quarter};
+use slm_core::view::{ActorId, CombatStyle, Quarter};
 use slm_level::metrics;
 
 use super::{Air, Ctx, Player, State, Threat};
@@ -66,7 +66,7 @@ impl Player {
     pub fn receive(&mut self, hit: &Incoming, assist: f32, immortal: bool) -> Answer {
         self.timing_assist = assist;
         match self.state {
-            State::Wake { .. } | State::Fallen | State::Takedown(_) | State::TakeSword => {
+            State::Wake { .. } | State::Fallen | State::Takedown(_) | State::TakeSword | State::TakePistols => {
                 return Answer::Ignored;
             }
             State::Dodge(_) if self.invulnerable > 0.0 => {
@@ -77,6 +77,14 @@ impl Player {
             _ => {}
         }
         if !hit.unblockable {
+            // A second blow or bullet glances off on the way out. It neither
+            // starts another counter nor extends this one.
+            if let State::Attack(a) = self.state
+                && a.is_riposte()
+                && self.time <= t::DEFLECT_GRACE
+            {
+                return Answer::Deflected;
+            }
             let raised = match self.state {
                 State::Guard { fresh, .. } => fresh && self.time <= t::PARRY_WINDOW * assist,
                 State::Deflect => self.time <= t::DEFLECT_GRACE,
@@ -108,7 +116,13 @@ impl Player {
                 self.face_now(-hit.dir);
                 self.unhurt = 0.0;
                 // A block never kills.
-                self.health = (self.health - hit.damage * t::BLOCK_LEAK).max(0.02);
+                let covered = self.style == CombatStyle::Sword && hit.striker.is_some();
+                let leak = if covered {
+                    t::BLOCK_LEAK * 0.5
+                } else {
+                    t::BLOCK_LEAK
+                };
+                self.health = (self.health - hit.damage * leak).max(0.02);
                 self.vel = hit.dir * 4.5 + Vec3::Y * self.vel.y.max(0.0);
                 return Answer::Blocked;
             }
@@ -163,7 +177,11 @@ impl Player {
     // --- Guard --------------------------------------------------------------------------------
 
     pub(super) fn try_guard(&mut self, ctx: &mut Ctx) -> bool {
-        if !self.arms.sword || !ctx.controls.take(Buttons::PARRY) {
+        if !(self.arms.sword || self.arms.fists) || !ctx.controls.take(Buttons::PARRY) {
+            return false;
+        }
+        if matches!(self.state, State::Attack(a) if a.is_riposte() && self.time < a.cut.contact) {
+            // A second tap on the same cue must not cancel the return.
             return false;
         }
         let again = matches!(self.state, State::Guard { .. });
@@ -190,13 +208,21 @@ impl Player {
         true
     }
 
+    fn guard_recovery(&self) -> f32 {
+        if self.style == CombatStyle::Sword {
+            t::PARRY_REST * 0.65
+        } else {
+            t::PARRY_REST
+        }
+    }
+
     pub(super) fn guard_step(&mut self, ctx: &mut Ctx) {
         if self.time > ctx.dt * 1.5 && self.try_actions(ctx) {
-            self.guard_rest = t::PARRY_REST;
+            self.guard_rest = self.guard_recovery();
             return;
         }
         if self.time >= t::GUARD_MIN && !ctx.controls.held(Buttons::PARRY) {
-            self.guard_rest = t::PARRY_REST;
+            self.guard_rest = self.guard_recovery();
             return self.resume();
         }
         self.face_threat(ctx, 16.0);
@@ -204,8 +230,23 @@ impl Player {
     }
 
     pub(super) fn deflect_step(&mut self, ctx: &mut Ctx) {
-        if self.try_actions(ctx) || self.time >= t::DEFLECT_TIME {
-            if matches!(self.state, State::Deflect) {
+        if self.try_actions(ctx) {
+            return;
+        }
+        if self.time >= t::DEFLECT_TIME {
+            if self.style == CombatStyle::Sword
+                && self.arms.sword
+                && ctx.controls.held(Buttons::PARRY)
+            {
+                // Continue the same press. It can be released immediately and
+                // cannot grant another perfect parry.
+                self.enter(State::Guard {
+                    fresh: false,
+                    met: true,
+                    against: None,
+                });
+                self.time = t::GUARD_MIN;
+            } else {
                 self.resume();
             }
             return;
@@ -263,7 +304,7 @@ impl Player {
         });
     }
 
-    /// Turns to the closest enemy that is after her.
+    /// Watch the incoming blow, then the sword's locked target or the closest threat.
     fn face_threat(&mut self, ctx: &Ctx, rate: f32) {
         // The blow she raised the guard against comes first, whoever is closer.
         let coming = match self.state {
@@ -277,12 +318,18 @@ impl Player {
                 .find(|f| f.id == threat.owner && f.contact.is_some()),
             _ => None,
         };
-        let threat = coming.or_else(|| {
-            ctx.foes
-                .iter()
-                .filter(|f| f.alert && f.gap(self.pos) < 9.0)
-                .min_by(|a, b| a.gap(self.pos).total_cmp(&b.gap(self.pos)))
-        });
+        let threat = coming
+            .or_else(|| {
+                ctx.foes
+                    .iter()
+                    .find(|f| f.locked && self.style == CombatStyle::Sword)
+            })
+            .or_else(|| {
+                ctx.foes
+                    .iter()
+                    .filter(|f| f.alert && f.gap(self.pos) < 9.0)
+                    .min_by(|a, b| a.gap(self.pos).total_cmp(&b.gap(self.pos)))
+            });
         if let Some(foe) = threat {
             self.face(flat(foe.center - self.pos), rate, ctx.dt);
         }

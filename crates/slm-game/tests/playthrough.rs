@@ -2,6 +2,8 @@
 
 use glam::Vec3;
 use slm_core::events::GameEvent;
+use slm_core::input::Buttons;
+use slm_core::ui_model::PromptGlyph;
 use slm_game::Game;
 use slm_game::bot::{Bot, Style};
 use slm_game::enemies::{Encounter, Status};
@@ -17,7 +19,7 @@ struct Run {
     /// Whether the camp ever noticed her.
     noticed: bool,
     relic: bool,
-    /// Whether the tutorial ever had to draw a button.
+    /// Adaptive prompts, apart from the one-time introduction to the glint.
     glyphs: u32,
     /// Steps of the route that ran out of time.
     stuck: u32,
@@ -46,6 +48,8 @@ fn play(seed: u64, style: Style) -> Run {
     let mut laps = 0;
     let slow: f32 = std::env::var("SLOW").map_or(8.0, |s| s.parse().unwrap());
     let mut forward = game.view().camera.rotation * Vec3::NEG_Z;
+    let mut intro_frames = 0;
+    let mut introducing = false;
     while !game.finished() {
         let input = bot.input(&game, FRAME);
         game.update(&input, FRAME);
@@ -53,7 +57,15 @@ fn play(seed: u64, style: Style) -> Run {
         let view = game.view();
         let feet = view.actors[0].position;
         assert!(feet.is_finite(), "seed {seed}: Silver left the world");
-        if let Some(prompt) = view.hud.prompts.first() {
+        let parry = PromptGlyph::Press(Buttons::PARRY);
+        let teaching = view.hud.prompts.iter().any(|p| p.glyph == parry);
+        if teaching {
+            assert!(introducing || intro_frames == 0, "parry prompt repeated");
+            intro_frames += 1;
+            assert!(intro_frames as f32 * FRAME <= 0.36, "parry prompt lingered");
+        }
+        introducing = teaching;
+        if let Some(prompt) = view.hud.prompts.iter().find(|p| p.glyph != parry) {
             if run.glyphs == 0 {
                 trail += &format!(
                     "{:.1}s glyph {:?} at {feet:.1}\n",

@@ -46,6 +46,8 @@ enum Moment {
     GuardianFalls,
     DronesFall,
     CampFalls,
+    ReliefArrives,
+    ReliefFalls,
     Gate,
     Hall,
     WardenFalls,
@@ -56,7 +58,7 @@ enum Moment {
 }
 
 impl Moment {
-    const ALL: [Moment; 17] = [
+    const ALL: [Moment; 19] = [
         Moment::Wake,
         Moment::Sanctum,
         Moment::Vista,
@@ -67,6 +69,8 @@ impl Moment {
         Moment::GuardianFalls,
         Moment::DronesFall,
         Moment::CampFalls,
+        Moment::ReliefArrives,
+        Moment::ReliefFalls,
         Moment::Gate,
         Moment::Hall,
         Moment::WardenFalls,
@@ -81,10 +85,10 @@ impl Moment {
 fn first_after(id: CheckpointId) -> Moment {
     match id {
         CheckpointId::Pod => Moment::Sanctum,
-        CheckpointId::Causeway | CheckpointId::SlideSlab => Moment::Vista,
+        CheckpointId::Arcade | CheckpointId::Causeway | CheckpointId::SlideSlab => Moment::Vista,
         CheckpointId::WallRunExit | CheckpointId::UpperTerrace => Moment::Chasm,
         CheckpointId::GardenEdge => Moment::Garden,
-        CheckpointId::Shrine => Moment::Shrine,
+        CheckpointId::Rampart | CheckpointId::Armoury | CheckpointId::Shrine => Moment::Shrine,
         CheckpointId::Camp => Moment::CampFalls,
         CheckpointId::Hall => Moment::Hall,
         CheckpointId::EscapeStart | CheckpointId::EscapeMiddle => Moment::BridgeSwing,
@@ -270,16 +274,13 @@ impl Story {
             self.shake(0.5, 1.9, &mut sim.events);
             self.voice.cue(Cue::Flicker);
         }
-        if feet.z < -68.5 && self.once(Moment::Chasm) {
+        if feet.z < slm_level::causeway::LEDGE - 2.5 && self.once(Moment::Chasm) {
             self.voice.cue(Cue::Chasm);
         }
         if feet.z < -105.0 && sim.player.grounded() && self.once(Moment::Garden) {
             self.voice.cue(Cue::Garden);
         }
-        if feet.z < -166.0 && sim.level.gate_opening() == 0.0 && self.once(Moment::Gate) {
-            self.voice.cue(Cue::GateSeen);
-        }
-        if feet.z < -186.0 && self.once(Moment::Hall) {
+        if feet.x.abs() < 18. && feet.z < -186.0 && self.once(Moment::Hall) {
             self.voice.cue(Cue::Hall);
         }
     }
@@ -378,6 +379,9 @@ impl Story {
 
     // --- The end ------------------------------------------------------------------------------
 
+    /// Silver's mark between the echoes, clear of the balustrade.
+    pub(crate) const BALCONY_MARK: Vec3 = Vec3::new(0.4, 12.0, -345.8);
+
     fn finale(&mut self, sim: &mut Sim) {
         let Some(time) = sim.finale else {
             return;
@@ -386,7 +390,7 @@ impl Story {
         if self.once(Moment::Finale) {
             self.voice.cue(Cue::Finale);
             let floor = layout.finale.min.y + 1.0;
-            for (x, z) in [(-4.3, -345.9), (-2.9, -346.4), (3.7, -346.2)] {
+            for (x, z) in [(-3.7, -345.9), (-1.9, -346.4), (3.2, -346.2)] {
                 let spot = Vec3::new(x, floor, z);
                 self.remember(
                     Pose::Wait(layout.aurelia),

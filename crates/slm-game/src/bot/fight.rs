@@ -90,7 +90,7 @@ impl Fighter {
             self.turn_side = self.rng.range(1.6, 3.4);
         }
         // Duels are framed by the lock; it would only get in the way against a group.
-        let duel = matches!(encounter, Encounter::Guardian | Encounter::Warden);
+        let duel = matches!(encounter, Encounter::Guardian | Encounter::Shield | Encounter::Warden);
         if duel && sim.combat.lock.is_none() && foe.hostile() && gap < 14.0 && self.beam <= 0.0 {
             self.taps.tap(Buttons::LOCK_ON);
             self.beam = 0.5;
@@ -145,7 +145,12 @@ impl Fighter {
             return order;
         }
 
-        if foe.shield && self.beam <= 0.0 && gap < 12.0 && !matches!(foe.act, Act::Reel { .. }) {
+        if foe.kind == ActorKind::Warden
+            && foe.shield
+            && self.beam <= 0.0
+            && gap < 12.0
+            && !matches!(foe.act, Act::Reel { .. })
+        {
             // The shield comes off with the beam, and the beam needs some room.
             order.look = Look::Aim(foe.center());
             if gap > BEAM_ROOM {
@@ -170,7 +175,7 @@ impl Fighter {
             return order;
         }
         let far = gap > 6.5 && !foe.is_open();
-        if far && self.holster <= 0.0 && !foe.is_juggled() {
+        if far && sim.player.arms.pistols && self.holster <= 0.0 && !foe.is_juggled() {
             self.shooting = self.rng.range(0.7, 1.5);
             self.holster = self.shooting + self.rng.range(3.5, 7.0);
         }
@@ -263,7 +268,13 @@ impl Fighter {
 fn target(sim: &Sim, encounter: Encounter) -> Option<&Enemy> {
     let feet = sim.player.pos;
     let worth = |e: &Enemy| {
-        let bonus = if e.is_open() { 6.0 } else { 0.0 };
+        let bonus = if encounter == Encounter::Drones && e.kind == ActorKind::Drone {
+            12.0
+        } else if e.is_open() {
+            6.0
+        } else {
+            0.0
+        };
         flat(e.pos - feet).length() - bonus
     };
     let expected = sim.enemies.of(encounter).filter(|e| e.alive());
@@ -294,12 +305,16 @@ fn endangers(sim: &Sim, foe: &Enemy) -> bool {
 }
 
 /// Where to wait for the enemies of an encounter.
-fn meeting(encounter: Encounter) -> Vec3 {
+pub(super) fn meeting(encounter: Encounter) -> Vec3 {
     let layout = slm_level::layout();
     match encounter {
+        Encounter::Vanguard => Vec3::new(0., 0., 46.),
+        Encounter::Patrol => Vec3::new(0.,0.,4.),
+        Encounter::Shield => slm_level::KNIGHT,
         Encounter::Guardian => layout.guardian,
-        Encounter::Drones => slm_level::terrain::point(0.0, -140.0),
+        Encounter::Drones => slm_level::AIRFIELD,
         Encounter::Camp => layout.drill,
+        Encounter::Relief => slm_level::forecourt::center(),
         Encounter::Warden | Encounter::Arena => layout.arena_center,
     }
 }

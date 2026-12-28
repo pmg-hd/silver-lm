@@ -33,7 +33,8 @@ room for them, so encounters are short, distinct and spaced.
 `sg/` is `crates/slm-game/src/`; other paths are relative to `crates/`. Line numbers were read on
 2026-12-27 and drift; names do not. Numbers marked (t) are starting values to tune by eye and belong in
 `sg/combat/tuning.rs`. **M1 has been built** (sections 2 to 10); section 10 ends with what differs and what is still
-weak. M2 and M3 have not been started.
+weak. The prologue now uses these moves in the temple forecourt (M3, section 12).
+Directional dodges with a locked target are in place. The rest of M2 remains a plan.
 
 | Milestone | Content | Ends with |
 | --- | --- | --- |
@@ -75,7 +76,7 @@ that `State::Deflect` gives today (`DEFLECT_GRACE` 0.38, `sg/player/guard.rs:73`
 | State | From | Phases (s) | Cancels | To |
 | --- | --- | --- | --- | --- |
 | `Leap(Leap)` | Light, in a crowd, gap > 2.4 m | drive, flight, contact, settle 0.22 | dodge, parry in the drive; all from 0.12 after contact | `Attack` chain step or another leap |
-| `Counter(Counter)` | `Guard`, light melee owner, `Quarter::Back`, perfect timing (0.22 s x `timing_assist`) | contact 0, answer 0.16, end 0.55 | all from 0.28 | `Ground` |
+| `Counter(Counter)` | `Guard`, light melee owner, `Quarter::Back`, perfect timing (0.34 s x `timing_assist`) | contact 0, answer 0.16, end 0.55 | all from 0.28 | `Ground` |
 | `Hold(Hold)` | F close, or the end of a yank with F held | reach, step past, whirl, recover 0.25 | dodge, parry in the reach; all from 0.10 after release | `Ground` |
 
 **Leap.** The direction is latched in world space *at the press*, in `sg/input.rs`; today `wish` is only
@@ -110,17 +111,33 @@ the live stick. Styles by gap between bodies:
 returns only the earliest blow, gunshots included, so a bullet would hide the club. `Foe::contact` (section 3) is
 used instead. Two cases:
 
-* Contact within `PARRY_WINDOW * timing_assist` (0.22 s) and the guard fresh: this press will be perfect. She
+* A fresh press within `PARRY_WINDOW * timing_assist` (0.34 s) gives a perfect parry. She
   keeps her heading, `face_threat` is skipped (`sg/player/guard.rs:161`) and the duet starts at once.
-* Earlier than that, for instance right on the glint (0.42 s): it will only be a block, as today. She turns towards
-  `against` rather than to the closest foe, and no duet starts, or she would block with her back turned.
+* An earlier press can still block. She turns towards `against` and stays in guard.
 
 The result is still judged at contact in `receive` (`guard.rs:58`), so windows and timing tests do not change.
 There, a counter must not run `face_now(-hit.dir)` (`:77`) nor enter `Deflect`: her heading comes from
 `Duet::root`, whose turning side is authored, because at half a turn the shortest side is arbitrary. The duet's
 clock maps the 0.22 s authored before contact onto the time really left, at most 2x faster; a later press ends
 the turn within 0.08 s after contact. If the blow never arrives, she eases back to `Guard`. The attacker is never
-slowed to fit. Heavies keep deflect and riposte; bullets reflect as today.
+slowed to fit. Heavies keep deflect and riposte. A fresh timed guard reflects a bullet at the
+shooter. In sword style a sustained guard also stops subsequent rounds from the front. Each
+produces a metal impact without granting a new riposte or restarting hit stop.
+
+The entry gallery unlocks fists before the first of two six-soldier patrols. Two punches lead into a spinning kick, repeating until
+the altar unlocks the blade. From then on the fourth hit is a sword finisher and the heavy
+attack can launch. The twin altar beyond the shield bearer enables aimed fire in all styles. A perfect unarmed
+guard against a brawler in front or to the side starts a short counterattack. Kicks, counters
+and finishers can throw a body into others. In pistol style the primary button shoots too,
+with a buffered first round while the pistols come up. Choosing a style resets the next combo
+step and preserves the attack already in flight.
+
+In sword style, holding an opening light cut pauses its wind-up after 0.10 s. Release early
+to finish the original slash. After another 0.56 s the blade automatically delivers a
+64-damage swing before resistance. It breaks the second knight's shield on a direct hit.
+Guard and dodge still cancel the wind-up. Sword guard halves melee chip damage and reduces
+the delay before another perfect parry. Unarmed strikes lose half their force against
+armoured knights. The Warden retains the beam and damage thresholds for its own shield.
 
 **Grab.** One pure function decides what F does and also feeds the marker on the HUD, so what is shown is
 what happens:
@@ -347,20 +364,27 @@ the brain has to be passed to `Enemy::new`, and `max_health` has to ask it.
   1.05 s that can leave 0.35 s.
   Nobody starts a blow that would land between her take-off and landing or while she holds somebody
   (`Prey.committed`); a blow already under way continues.
-* **From behind.** At most one attacker off screen, never unblockable, announced 0.77 s ahead by an arc at
-  the edge of the HUD and a low breath. For the breath and for this limit, whoever stands between her and
-  the camera counts as off screen too. **The glint and its sound stay exactly `PARRY_LEAD` = 0.42 s before
-  contact** (`sg/enemies/melee.rs:24`): it is the promise of the whole parry.
+* **From behind.** At most one attacker off screen, never unblockable. A low breath can
+  precede the swing. Whoever stands between her and the camera counts as off screen too.
+  The glint, its sound and the arc cue the parry at `PARRY_LEAD` = 0.32 s before contact.
 * **Waves** (`sg/enemies/waves.rs`): the next comes when at most 1 is left, within 2 s. `status()`
   (`sg/enemies/mod.rs:276`) counts bodies as a victory the moment the last one falls, so it must answer
   `Fighting` while waves are pending. Arena: 3, 5, 7; at most 8 alive.
 
 ## 7. Camera, HUD, feel
 
-* **Framing.** `group` is set with at least 2 hostile foes within 9 m and cleared 1.2 s after. Distance 4.2 +
-  0.28 (r - 2), at most 5.8; height 1.9; pitch -0.24; shoulder 0.35; field of view at most +0.05 rad.
-  Opens in 0.6 s, closes in 1.5 s. Pivot 25 % towards the group, at most 1.2 m. It replaces `fighting`
-  (`sg/camera.rs:331`); lock-on keeps priority (`:326`).
+* **Framing.** At least two hostile ground enemies within 9 m open the view over 0.45 s. The arm
+  extends from 4.7 to 5.8 m with group radius. The pivot starts at 1.8 m high and moves 20 % towards
+  the group, capped at 0.85 m. Resting pitch is −0.36 rad and shoulder offset is 0.35 m.
+  The field of view widens by up to 0.08 rad. The camera checks both its arm and the line from Silver's
+  chest to the eye so that a column near the edge of the ring cannot hide her behind the moving pivot.
+* **Lock-on.** Keep the wide view but follow the chosen target. A horizontal flick moves to its
+  neighbour on screen. Rest or reverse to switch again. A locked walk or dodge keeps Silver facing
+  the target, with a separate backstep and a bank into the sidestep. Sprint lets her turn away.
+* **Reading attacks.** In a crowd, a fixed mark above the attacker's bar means the player can
+  answer immediately. An unblockable attack has a red cross. Attacks out
+  of sight keep the directional arcs. A perfect parry's damage and stagger bonus carries through
+  a leaping reply, even if the window would expire before she lands.
 * **It never fights the player.** Added yaw at most 0.6 rad/s, and 0 while he looks and 0.8 s after. No roll.
   It follows at most 0.25 m of a leap's height. Enemies fade only as
   today, within 0.85 m of the camera; nobody winding up a blow may fade more. A wider fade is M2, if videos ask.
@@ -411,7 +435,7 @@ clock, F held, counter contact), `brawl.rs` (turns, glint, same seed), `eye.rs` 
 | Test | Limit |
 | --- | --- |
 | The enemy meant by the stick is the one hit | 95 % within 35°, over 10 000 random set-ups |
-| Attackers at once; glint before contact | at most 2; 0.42 s, always |
+| Attackers at once; glint before contact | at most 2; 0.32 s, always |
 | Off-screen blows announced | 100 %, at least 0.75 s ahead |
 | Silver's travel in 1/60 s | under 0.5 m, no teleports (times `haste` after a perfect dodge) |
 | Share of a fight spent in hitstop | at most 12 % |
@@ -497,6 +521,25 @@ at half speed. Ask the author three things: does it feel like her, is anything s
 * Options, in three languages: *Combat camera* (Full, Gentle, Off), *Attack warnings* (Off screen, Always, Off).
 
 ## 12. M3: "the relief", a new beat in the prologue
+
+### Playable version
+
+`Encounter::Relief` brings three, four and six brawlers into the forecourt between the camp and
+the gate. The drill ring, tents and crates give each approach a different line. The first patrol
+can be surprised after a silent camp. All thirteen soldiers have an actor ID and a post from
+level load. The wave counter issues orders to the next squad on the flanks as each group thins
+out. Only the practice arena creates new actors between waves.
+The hook above the gate remains usable, and crossing into the hall ends the pursuit.
+
+The director uses the same grab choice as the HUD and only suggests a throw when the player can
+actually grab someone. It can also suggest aiming a light attack at the next soldier or answering a
+blow from behind. The fight runs at normal speed while these hints appear. The prologue bot uses
+ordinary controls. `tests/relief.rs` exercises the encounter separately from the practice drills.
+
+### Original design proposal
+
+The following notes record the original plan, including the carrier drones and the smaller waves
+that were considered during design. See the playable version above and `docs/PROLOGUE.md` for current behaviour.
 
 **Where.** At the camp, after it falls and before the gate. The camp itself stays: going through unseen must keep
 its meaning (`stealthy_is_never_noticed`, `tests/playthrough.rs:165`). Hence `Encounter::Relief`, and not more

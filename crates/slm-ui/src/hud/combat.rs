@@ -56,28 +56,21 @@ pub struct Combat {
     boss: Fade<slm_core::ui_model::BossBar>,
     boss_fill: Spring,
     boss_trail: f32,
+    boss_hit: f32,
     reticle: Fade<slm_core::ui_model::Reticle>,
     on_enemy: Spring,
     grapple: Fade<slm_core::ui_model::GrappleMarker>,
     ready: Spring,
     lock: Fade<Vec3>,
-    alarms: Vec<Alarm>,
     pain: f32,
-}
-
-/// A blow from out of sight, kept while it fades.
-struct Alarm {
-    warning: Warning,
-    shown: Spring,
-    present: bool,
 }
 
 /// Enemy health is warm, everything that belongs to Silver is cold.
 const ENEMY: Color = Color::hex(0xFF9C85);
 const ENEMY_DEEP: Color = Color::hex(0xEE5B4E);
 
-/// Seconds in which the arcs of a blow from out of sight close.
-const ALARM_TIME: f32 = 0.8;
+/// Shared with the button shown during the parry lesson.
+pub(super) const PARRY: Color = Color::hex(0xFFDC66);
 
 impl Combat {
     pub fn low_health(&mut self, cx: &mut HudCx<'_>) {
@@ -105,37 +98,20 @@ impl Combat {
         self.draw_lock(cx);
         self.draw_reticle(cx);
         draw_threats(cx);
-        self.draw_alarms(cx);
-    }
-
-    fn draw_alarms(&mut self, cx: &mut HudCx<'_>) {
-        for alarm in &mut self.alarms {
-            alarm.present = false;
+        // These are live input cues. Never animate them with the health bars.
+        for bar in &cx.model.enemies {
+            if let Some(warning) = bar.attack {
+                let place = cx.view.project(bar.position);
+                if place.visible {
+                    draw_cue(cx, place.at - Vec2::Y * 43.0, warning.unblockable);
+                } else {
+                    draw_alarm(cx, &warning);
+                }
+            }
         }
         for warning in &cx.model.warnings {
-            // They have no name; whoever strikes moves little from one picture to the next.
-            let near = |a: &&mut Alarm| !a.present && a.warning.pos.distance(warning.pos) < 1.2;
-            match self.alarms.iter_mut().find(near) {
-                Some(alarm) => {
-                    alarm.warning = *warning;
-                    alarm.present = true;
-                }
-                None => self.alarms.push(Alarm {
-                    warning: *warning,
-                    shown: Spring::default(),
-                    present: true,
-                }),
-            }
+            draw_alarm(cx, warning);
         }
-        for alarm in &mut self.alarms {
-            if !alarm.present {
-                alarm.warning.left -= cx.dt;
-            }
-            let on = f32::from(u8::from(alarm.present));
-            let shown = alarm.shown.step(on, Feel::SNAP, cx.dt);
-            draw_alarm(cx, &alarm.warning, shown.clamp(0.0, 1.0));
-        }
-        self.alarms.retain(|a| a.present || a.shown.value > 0.02);
     }
 
     fn draw_enemies(&mut self, cx: &mut HudCx<'_>) {
@@ -299,12 +275,18 @@ impl Combat {
     }
 
     pub fn boss(&mut self, cx: &mut HudCx<'_>) {
-        if self.boss.shown.value < 0.02
-            && let Some(boss) = cx.model.boss
-        {
+        if self.boss.shown.value < 0.02 && cx.model.boss.is_some() {
             // The bar fills up as it enters.
             self.boss_fill = Spring::at(0.0);
-            self.boss_trail = boss.health;
+            self.boss_trail = 0.0;
+            self.boss_hit = 0.0;
+        } else if let (Some(last), Some(now)) = (self.boss.value, cx.model.boss)
+            && now.health < last.health
+        {
+            // Keep the lost segment bright through the hitstop and between successive cuts.
+            self.boss_hit = 0.32;
+            self.boss_trail = self.boss_trail.max(last.health);
+            self.boss_fill = Spring::at(now.health);
         }
         let Some((boss, shown)) = self.boss.step(
             cx.model.boss,
@@ -324,7 +306,10 @@ impl Combat {
             },
             cx.dt,
         );
-        self.boss_trail = (self.boss_trail - cx.dt * 0.22).max(fill);
+        self.boss_hit = (self.boss_hit - cx.dt).max(0.0);
+        if self.boss_hit == 0.0 {
+            self.boss_trail = (self.boss_trail - cx.dt * 0.22).max(fill);
+        }
         let center = Vec2::new(cx.canvas.size.x * 0.5, 66.0 + super::bar_height(cx));
         let saved = cx
             .canvas
@@ -353,7 +338,7 @@ impl Combat {
                 .border(1.2, SILVER.fade(0.55)),
         );
         let part = |t: f32| Rect::new(bar.min.x, bar.min.y, width * t.clamp(0.0, 1.0), 9.0);
-        if self.boss_trail > fill + 0.003 {
+        if self.boss_trail > fill + 0.0005 {
             cx.canvas
                 .add(shape(part(self.boss_trail)).fill(PEARL.fade(0.8)));
         }
@@ -436,6 +421,33 @@ fn draw_enemy(
     cx.canvas.pop(saved);
 }
 
+/// The same mark above an attacker and on a directional arrow. The cross
+/// distinguishes an unblockable attack even without colour.
+fn draw_cue(cx: &mut HudCx<'_>, center: Vec2, unblockable: bool) {
+    let half = Vec2::new(18.0, 22.0);
+    let color = if unblockable { CORAL } else { PARRY };
+    cx.canvas.add(
+        Shape::diamond(center, half + Vec2::splat(7.0))
+            .soft(8.0)
+            .fill(color.fade(0.6))
+            .glow(),
+    );
+    cx.canvas
+        .add(Shape::diamond(center, half + Vec2::splat(3.0)).fill(INK));
+    cx.canvas
+        .add(Shape::diamond(center, half).fill(INK).border(2.8, color));
+    if unblockable {
+        for s in [-1.0, 1.0] {
+            let d = Vec2::new(5.0, s * 6.0);
+            cx.canvas
+                .add(Shape::line(center - d, center + d, 4.0).fill(color));
+        }
+    } else {
+        cx.canvas
+            .add(Shape::diamond(center, half * 0.58).gradient(PEARL, color, Vec2::Y));
+    }
+}
+
 /// An eye that opens and fills as an enemy grows suspicious.
 fn draw_eye(cx: &mut HudCx<'_>, at: Vec2, awareness: f32, shown: f32) {
     let awareness = awareness.clamp(0.0, 1.0);
@@ -502,46 +514,19 @@ fn draw_threats(cx: &mut HudCx<'_>) {
     }
 }
 
-/// Two arcs that close on the direction of a blow and meet when it lands: where from, and when.
-fn draw_alarm(cx: &mut HudCx<'_>, warning: &Warning, shown: f32) {
+/// Point at the attacker, outside the pain arcs and above subtitles.
+fn draw_alarm(cx: &mut HudCx<'_>, warning: &Warning) {
     let mut direction = warning.pos - cx.model.player_anchor;
     direction.y = 0.0;
-    if shown < 0.02 || direction.length_squared() < 1e-4 {
+    if direction.length_squared() < 1e-4 {
         return;
     }
-    let center = cx.canvas.size * 0.5;
     let bearing = cx.view.bearing(direction);
-    let left = (warning.left / ALARM_TIME).clamp(0.0, 1.0);
-    // From the glint on it is brighter: now is the time to answer.
-    let now = smooth(0.46, 0.38, warning.left);
-    let color = if warning.unblockable {
-        ENEMY_DEEP
-    } else {
-        GOLD.mix(PEARL, now)
-    };
-    // Outside the arcs of pain, above the subtitles.
-    let radius = 300.0;
-    let thick = lerp(6.0, 9.0, now);
-    let open = 0.03 + 0.46 * left;
-    let length = lerp(0.26, 0.32, now);
-    for side in [-1.0, 1.0] {
-        let near = bearing + side * open;
-        let start = near.min(near + side * length).rem_euclid(TAU);
-        cx.canvas.add(
-            Shape::arc(center, radius + 2.0, thick + 8.0, start, length)
-                .soft(7.0)
-                .fill(BLACK.fade(0.4 * shown)),
-        );
-        cx.canvas
-            .add(Shape::arc(center, radius, thick, start, length).fill(color.fade(0.95 * shown)));
-    }
     let out = Vec2::new(bearing.sin(), -bearing.cos());
-    let tip = |half| Shape::triangle(center + out * (radius + 20.0), half).rotate(bearing);
-    let size = Vec2::new(11.0, 16.0) * lerp(0.85, 1.25, now) * lerp(1.5, 1.0, shown);
-    cx.canvas.add(
-        tip(size + Vec2::splat(4.0))
-            .soft(6.0)
-            .fill(BLACK.fade(0.4 * shown)),
-    );
-    cx.canvas.add(tip(size).fill(color.fade(0.95 * shown)));
+    let center = cx.canvas.size * 0.5 + out * 290.0;
+    let tip = |half| Shape::triangle(center + out * 36.0, half).rotate(bearing);
+    let color = if warning.unblockable { CORAL } else { PARRY };
+    cx.canvas.add(tip(Vec2::new(17.0, 15.0)).fill(INK));
+    cx.canvas.add(tip(Vec2::new(12.0, 10.0)).fill(color));
+    draw_cue(cx, center, warning.unblockable);
 }

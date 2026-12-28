@@ -4,11 +4,11 @@ use std::collections::BTreeMap;
 use std::f32::consts::TAU;
 
 use glam::Vec2;
-use slm_core::input::InputDevice;
+use slm_core::input::{Buttons, InputDevice};
 use slm_core::ui_model::{Prompt, PromptAnchor, PromptGlyph};
 
 use super::HudCx;
-use crate::anim::{Feel, Spring, Spring2, lerp, smooth};
+use crate::anim::{Feel, Spring, Spring2, lerp};
 use crate::draw::{Align, Ink, Rect, Shape};
 use crate::glyphs::{self, Glyph};
 use crate::text::{Family, Style};
@@ -20,8 +20,6 @@ struct Live {
     label: Spring,
     /// Smoothed place for prompts beside Silver, which would otherwise shake with her steps.
     place: Option<Spring2>,
-    /// Brief flash when a timing ring closes.
-    flash: f32,
     present: bool,
 }
 
@@ -34,6 +32,21 @@ const SIZE: f32 = 46.0;
 
 impl Prompts {
     pub fn run(&mut self, cx: &mut HudCx<'_>) {
+        // The simulation only sends a defence button when pressing it works.
+        // Give it the whole window and never leave it on screen after contact.
+        for prompt in &cx.model.prompts {
+            if let PromptGlyph::Press(Buttons::PARRY | Buttons::DODGE) = prompt.glyph {
+                self.live.clear();
+                let (at, towards) = match prompt.anchor {
+                    PromptAnchor::World(world) => cx
+                        .view
+                        .clamp(cx.view.project(world), Vec2::new(130.0, 110.0)),
+                    PromptAnchor::BesidePlayer => (beside(cx, 0.0), Vec2::ZERO),
+                };
+                draw(cx, *prompt, at, towards, 1.0, 1.0);
+                return;
+            }
+        }
         for live in self.live.values_mut() {
             live.present = false;
         }
@@ -43,14 +56,9 @@ impl Prompts {
                 grow: Spring::at(0.0),
                 label: Spring::at(0.0),
                 place: None,
-                flash: 0.0,
                 present: true,
             });
             live.present = true;
-            let closed = |r: Option<f32>| r.is_some_and(|r| r >= 0.97);
-            if closed(prompt.ring) && !closed(live.prompt.ring) {
-                live.flash = 1.0;
-            }
             // Keep the label while it fades out.
             let label = prompt.label.or(live.prompt.label);
             live.prompt = Prompt { label, ..*prompt };
@@ -77,7 +85,6 @@ impl Prompts {
                 .label
                 .step(f32::from(u8::from(shown)), Feel::ENTER, cx.dt)
                 .max(0.0);
-            live.flash = (live.flash - cx.dt * 3.0).max(0.0);
             if grow < 0.01 {
                 continue;
             }
@@ -86,11 +93,7 @@ impl Prompts {
                     .view
                     .clamp(cx.view.project(world), Vec2::new(130.0, 110.0)),
                 PromptAnchor::BesidePlayer => {
-                    let anchor = cx
-                        .view
-                        .project(cx.model.player_anchor + glam::Vec3::Y * 0.55);
-                    let target = cx.view.clamp(anchor, Vec2::new(260.0, 200.0)).0
-                        + Vec2::new(150.0, -40.0 + stack);
+                    let target = beside(cx, stack);
                     stack += SIZE + 26.0;
                     let place = live.place.get_or_insert(Spring2::at(target));
                     place.step(
@@ -104,17 +107,32 @@ impl Prompts {
                     (place.value(), Vec2::ZERO)
                 }
             };
-            draw(cx, live, at, towards, grow, label);
+            draw(cx, live.prompt, at, towards, grow, label);
         }
         self.live
             .retain(|_, live| live.present || live.grow.value > 0.01);
     }
 }
 
-fn draw(cx: &mut HudCx<'_>, live: &Live, at: Vec2, towards: Vec2, grow: f32, label: f32) {
-    let prompt = live.prompt;
+fn beside(cx: &HudCx<'_>, stack: f32) -> Vec2 {
+    let anchor = cx
+        .view
+        .project(cx.model.player_anchor + glam::Vec3::Y * 0.55);
+    cx.view.clamp(anchor, Vec2::new(260.0, 200.0)).0 + Vec2::new(150.0, -40.0 + stack)
+}
+
+fn draw(cx: &mut HudCx<'_>, prompt: Prompt, at: Vec2, towards: Vec2, grow: f32, label: f32) {
     let device = cx.device;
-    let h = SIZE * lerp(0.55, 1.0, grow);
+    let accent = match prompt.glyph {
+        PromptGlyph::Press(Buttons::PARRY) => Some(super::combat::PARRY),
+        PromptGlyph::Press(Buttons::DODGE) => Some(CORAL),
+        _ => None,
+    };
+    let h = if accent.is_some() {
+        56.0
+    } else {
+        SIZE * lerp(0.55, 1.0, grow)
+    };
     let parts: Vec<Glyph> = match prompt.glyph {
         PromptGlyph::Move => vec![Glyph::Move],
         PromptGlyph::Look => vec![Glyph::Look],
@@ -140,9 +158,23 @@ fn draw(cx: &mut HudCx<'_>, live: &Live, at: Vec2, towards: Vec2, grow: f32, lab
     );
 
     // Breathes a little so it is noticed at the edge of the eye, never enough to nag.
-    let float = Vec2::new(0.0, (cx.time * 2.4).sin() * 2.5);
+    let float = if accent.is_some() {
+        Vec2::ZERO
+    } else {
+        Vec2::new(0.0, (cx.time * 2.4).sin() * 2.5)
+    };
     let saved = cx.canvas.push(at + float, grow);
-    if parts[0] == Glyph::Move && device == InputDevice::KeyboardMouse {
+    if let Some(color) = accent {
+        let badge = Rect::centered(Vec2::ZERO, Vec2::new(total, h)).grow(5.0);
+        cx.canvas.add(
+            Shape::round(badge.grow(4.0), 18.0)
+                .soft(15.0)
+                .fill(color.fade(0.65))
+                .glow(),
+        );
+        cx.canvas
+            .add(Shape::round(badge, 15.0).fill(INK).border(3.5, color));
+    } else if parts[0] == Glyph::Move && device == InputDevice::KeyboardMouse {
         // The keys form a pyramid; a box behind them would show in the empty corners.
         let key = h * 0.86;
         for (y, width) in [(-0.5, key), (0.5, total)] {
@@ -157,37 +189,12 @@ fn draw(cx: &mut HudCx<'_>, live: &Live, at: Vec2, towards: Vec2, grow: f32, lab
     }
 
     let base = total.max(h) * 0.5 + 9.0;
-    if let Some(ring) = prompt.ring {
+    if let (PromptGlyph::Hold(_), Some(ring)) = (prompt.glyph, prompt.ring) {
         let ring = ring.clamp(0.0, 1.0);
-        if matches!(prompt.glyph, PromptGlyph::Hold(_)) {
-            cx.canvas
-                .add(Shape::ring(Vec2::ZERO, base + 3.0, 3.6).fill(INK.fade(0.45)));
-            cx.canvas
-                .add(Shape::arc(Vec2::ZERO, base + 3.0, 3.6, 0.0, TAU * ring).fill(AETHER_PALE));
-        } else {
-            // Closes on the glyph and touches it exactly when the button should go down.
-            let radius = lerp(base * 2.7, base, ring);
-            let ready = smooth(0.8, 1.0, ring);
-            let color = PEARL.mix(GOLD, ready);
-            cx.canvas
-                .add(Shape::ring(Vec2::ZERO, base + 1.0, 2.0).fill(PEARL.fade(0.35)));
-            cx.canvas.add(
-                Shape::ring(Vec2::ZERO, radius + 1.5, 7.0)
-                    .fill(INK.fade(0.28 * smooth(0.0, 0.25, ring))),
-            );
-            cx.canvas.add(
-                Shape::ring(Vec2::ZERO, radius, 3.2 + ready)
-                    .fill(color.fade(smooth(0.0, 0.25, ring))),
-            );
-            if live.flash > 0.0 {
-                let burst = base + (1.0 - live.flash) * 26.0;
-                cx.canvas.add(
-                    Shape::ring(Vec2::ZERO, burst, 3.0)
-                        .fill(GOLD.fade(live.flash))
-                        .glow(),
-                );
-            }
-        }
+        cx.canvas
+            .add(Shape::ring(Vec2::ZERO, base + 3.0, 3.6).fill(INK.fade(0.45)));
+        cx.canvas
+            .add(Shape::arc(Vec2::ZERO, base + 3.0, 3.6, 0.0, TAU * ring).fill(AETHER_PALE));
     }
 
     let mut x = -total * 0.5;

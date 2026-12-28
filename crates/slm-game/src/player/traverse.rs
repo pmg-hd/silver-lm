@@ -444,11 +444,14 @@ mod tests {
     #[test]
     fn terrace_ledge_is_found_from_a_jump() {
         let physics = Physics::new();
-        // Upper terrace: top 2.9 at z = -66; feet at the apex of a jump.
-        let feet = Vec3::new(1.0, 1.2, -65.5);
+        // Upper terrace: top 2.9; feet at the apex of a jump.
+        let feet = Vec3::new(1.0, 1.2, slm_level::causeway::LEDGE + 0.5);
         let ledge = find_ledge(&physics, feet, Vec3::NEG_Z, 0.45, HAND_REACH, 0.34).unwrap();
         assert!(
-            ledge.edge.distance(Vec3::new(1.0, 2.9, -66.0)) < 0.02,
+            ledge
+                .edge
+                .distance(Vec3::new(1.0, 2.9, slm_level::causeway::LEDGE))
+                < 0.02,
             "{ledge:?}"
         );
         assert!(ledge.normal.distance(Vec3::Z) < 0.01);
@@ -458,7 +461,7 @@ mod tests {
     #[test]
     fn corridor_rubble_is_a_vault() {
         let physics = Physics::new();
-        let feet = Vec3::new(0.5, 0.0, -13.7);
+        let feet = Vec3::new(-1.8, 0.0, -13.7);
         let o = find_obstacle(&physics, feet, Vec3::NEG_Z, 0.5).unwrap();
         let (to, lands) = o.far.unwrap();
         assert!(

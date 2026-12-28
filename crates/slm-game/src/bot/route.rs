@@ -6,7 +6,10 @@
 use glam::Vec3;
 use slm_core::input::Buttons;
 use slm_core::view::Motion as Pose;
-use slm_level::terrain;
+use slm_level::{
+    causeway::{LANDING, LEDGE, TAKEOFF},
+    terrain,
+};
 
 use super::{Gait, Section, Step, Until};
 use crate::Game;
@@ -30,12 +33,25 @@ pub fn ruins() -> Vec<Section> {
     vec![
         Section {
             name: "sanctum",
-            from_z: 20.0,
+            from_z: 120.,
             steps: vec![
-                Step::to("wake", [0.0, 0.0, -8.0], Motion(|m| m != Pose::Wake)),
-                Step::listen("come to", [0.4, 0.0, -7.0], [0.7, 1.6, -20.0]),
-                Step::to("leave the sanctum", [0.7, 0.0, -11.0], PastZ(-10.0)),
-                Step::to("vault", [0.7, 0.0, -20.0], LandedPastZ(-16.5)),
+                Step::to("wake", [0., 0., 92.], Motion(|m| m != Pose::Wake)),
+                Step::listen("come to", [0.4, 0., 93.], [0.7, 1.6, 80.]),
+                Step::to("leave the sanctum", [0.5, 0., 87.], PastZ(90.)),
+                Step::to("walk through the arcade", [0., 0., 68.], PastZ(72.)).gait(Walk),
+                Step::to("approach the watch", [0., 0., 54.], PastZ(59.)),
+                Step::fight(Encounter::Vanguard),
+                Step::to("processional walk", [0., 0., 34.], Near(1.)),
+            ],
+        },
+        Section {
+            name: "lower court",
+            from_z: 32.,
+            steps: vec![
+                Step::to("through the colonnade", [0., 0., 14.], PastZ(17.)),
+                Step::fight(Encounter::Patrol),
+                Step::to("leave the court", [0., 0., -8.], Near(1.)),
+                Step::to("walk to the vista", [0., 0., -20.], PastZ(-16.5)),
             ],
         },
         Section {
@@ -47,7 +63,8 @@ pub fn ruins() -> Vec<Section> {
                     .gait(Walk)
                     .look([9.0, 13.0, -90.0]),
                 Step::listen("under the Meridian", [1.2, 0.0, -24.0], [9.0, 13.0, -90.0]),
-                Step::to("terrace", [1.4, 0.0, -34.0], PastZ(-29.0)),
+                Step::to("step into the court", [0.0, 0.0, -28.0], PastZ(-26.0)).gait(Walk),
+                Step::to("line up", [1.4, 0.0, -29.5], Near(0.65)),
                 Step::to("run-up", [1.4, 0.0, -40.0], PastZ(-33.4)),
                 Step::to("jump", [1.4, -0.3, -42.0], LandedPastZ(-37.2))
                     .tap(Buttons::JUMP)
@@ -60,27 +77,47 @@ pub fn ruins() -> Vec<Section> {
             steps: vec![
                 Step::to("sprint", [1.2, -0.3, -46.0], PastZ(-40.2)).gait(Sprint),
                 Step::to("slide", [1.2, -0.3, -46.0], PastZ(-43.3)).tap(Buttons::CROUCH),
-                Step::to("to the wall", [1.9, -0.3, -47.0], PastZ(-45.2)),
-                Step::to("jump to the wall", [2.0, -0.3, -58.0], Motion(is_wall_run))
-                    .hold(Buttons::JUMP)
-                    .timeout(2.0),
-                Step::to("wall run", [1.6, -0.3, -64.0], LandedPastZ(-57.2)),
+                Step::to(
+                    "to the wall",
+                    [1.9, -0.3, TAKEOFF - 1.0],
+                    PastZ(TAKEOFF + 0.8),
+                ),
+                Step::to(
+                    "jump to the wall",
+                    [2.0, -0.3, LANDING - 0.6],
+                    Motion(is_wall_run),
+                )
+                .hold(Buttons::JUMP)
+                .timeout(2.0),
+                Step::to(
+                    "wall run",
+                    [1.6, -0.3, LEDGE + 2.0],
+                    LandedPastZ(LANDING + 0.2),
+                ),
             ],
         },
         Section {
             name: "climb",
-            from_z: -57.2,
+            from_z: LANDING + 0.2,
             steps: vec![
-                Step::to("to the ledge", [1.4, -0.3, -67.0], PastZ(-64.3)),
-                Step::to("jump and climb", [1.4, 2.9, -70.0], LandedPastZ(-66.2))
-                    .hold(Buttons::JUMP),
+                Step::to("to the ledge", [1.4, -0.3, LEDGE - 1.0], PastZ(LEDGE + 1.7)),
+                Step::to(
+                    "jump and climb",
+                    [1.4, 2.9, LEDGE - 4.0],
+                    LandedPastZ(LEDGE - 0.2),
+                )
+                .hold(Buttons::JUMP),
             ],
         },
         Section {
             name: "chasm",
-            from_z: -66.2,
+            from_z: LEDGE - 0.2,
             steps: vec![
-                Step::listen("the first vista", [0.6, 2.9, -69.0], [6.0, 6.0, -130.0]),
+                Step::listen(
+                    "the first vista",
+                    [0.6, 2.9, LEDGE - 3.0],
+                    [6.0, 6.0, -130.0],
+                ),
                 Step::to("to the edge", [0.4, 2.9, -84.0], PastZ(-79.3)).gait(Sprint),
                 Step::to("leap", [0.0, 2.9, -94.0], Time(0.25)).hold(Buttons::JUMP),
                 Step::to("aim", [0.0, 2.9, -94.0], HookReady).look(anchor),
@@ -134,13 +171,44 @@ pub fn garden(with_lake: bool) -> Vec<Section> {
     let altar = layout.altar;
     let on = |x: f32, z: f32| terrain::point(x, z).to_array();
     let mut duel = vec![
-        Step::to("walk up to the statue", on(0.0, -134.0), Near(1.0))
-            .gait(Walk)
+        Step::to("cross the western gallery", [-62., 3., -123.5], Near(1.))
+            .timeout(25.)
+            .unless(|g| g.sim().player.pos.x < -67.),
+        Step::to("enter the dawn court", [-63., 3., -136.], Near(2.))
             .unless(|g| won(g, Encounter::Guardian)),
         Step::fight(Encounter::Guardian),
-        Step::listen("breathe", on(0.5, -136.0), on(-3.0, -150.0))
-            .unless(|g| won(g, Encounter::Drones)),
+        Step::to("take the rampart", [-72., 3., -141.5], Near(1.))
+            .unless(|g| won(g, Encounter::Shield)),
+        Step::to("approach the shield bearer", [-95., 3., -141.5], Near(1.))
+            .unless(|g| won(g, Encounter::Shield)),
+        Step::fight(Encounter::Shield),
+        Step::to("leave the shield court", [-118., 3., -141.5], Near(1.))
+            .unless(|g| g.sim().player.pos.x < -135. || g.sim().player.arms.pistols),
+        Step::to("enter the armoury", [-146., 3., -141.5], Near(1.))
+            .unless(|g| g.sim().player.arms.pistols),
+        Step::to("approach the twin altar", [-146., 3.3, -158.7], Near(0.45))
+            .unless(|g| g.sim().player.arms.pistols),
+        Step::to(
+            "lift the pistols",
+            [-146., 3.3, -159.],
+            Check(|g| g.sim().player.arms.pistols),
+        )
+        .gait(Still)
+        .tap(Buttons::INTERACT),
+        Step::to(
+            "holster the pair",
+            [-146., 3.3, -159.],
+            Motion(|m| m != Pose::TakePistols),
+        )
+        .gait(Still),
+        Step::to("round the altar", [-143., 3., -158.], Near(0.7)),
+        Step::to("south gallery", [-143., 3., -180.], Near(1.)),
+        Step::to("to the flight deck", [-113., 3., -180.], Near(1.)),
         Step::fight(Encounter::Drones),
+        Step::to("leave the flight deck", [-70., 3., -180.], Near(1.)),
+        Step::to("east bridge", [-44., 3., -180.], Near(1.)),
+        Step::to("return to the gardens", [-44., 3., -140.], Near(1.)),
+        Step::to("cross the garden rim", [-14., 3., -140.], Near(1.)),
         Step::listen(
             "nothing else in the sky",
             on(1.5, -138.0),
@@ -185,7 +253,7 @@ pub fn garden(with_lake: bool) -> Vec<Section> {
                 Step::to("past the altar", [2.4, 3.0, -124.5], Near(1.0)),
                 Step::listen("weigh the sword", [2.0, 3.0, -124.8], layout.guardian)
                     .unless(|g| won(g, Encounter::Guardian)),
-                Step::to("out of the shrine", on(0.6, -129.0), Near(1.5)),
+                Step::to("out of the shrine", [-3.5, 3., -124.], Near(0.7)),
             ],
         },
         Section {
@@ -195,7 +263,7 @@ pub fn garden(with_lake: bool) -> Vec<Section> {
         },
         Section {
             name: "camp",
-            from_z: -143.5,
+            from_z: -142.8,
             steps: vec![
                 // Out of their sight until she is in the grass.
                 Step::to("keep away", on(-1.0, -132.5), Near(2.0)).unless(camp_met),
@@ -220,6 +288,7 @@ pub fn garden(with_lake: bool) -> Vec<Section> {
             name: "gate",
             from_z: -167.5,
             steps: vec![
+                Step::fight(Encounter::Relief).unless(gate_open),
                 Step::listen("read the gate", on(-7.0, -169.2), ring).unless(gate_open),
                 Step::to("take a stand", [2.4, 4.0, -175.0], Near(0.8)).unless(gate_open),
                 Step::to("look at the ring", [2.4, 4.0, -175.0], HookReady)

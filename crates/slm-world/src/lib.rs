@@ -15,6 +15,7 @@ mod masonry;
 mod organic;
 mod ornament;
 mod props;
+pub use props::pistol_holster;
 mod sanctum;
 mod scene;
 mod skyline;

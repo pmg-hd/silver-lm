@@ -117,6 +117,10 @@ fn acting(kind: ActorKind, motion: Motion, t: f32) -> ActorView {
     a.loadout.sword_out = 1.0;
     a.loadout.shield = kind == ActorKind::Warden;
     match motion {
+        Motion::Melee { .. } => {
+            a.loadout.unarmed = true;
+            a.loadout.sword_out = 0.0;
+        }
         Motion::LedgeHang | Motion::LedgeClimb | Motion::Vault => {
             a.body.hand_holds = Some([Vec3::new(-0.2, 2.0, -0.35), Vec3::new(0.2, 2.0, -0.35)]);
         }
@@ -184,6 +188,68 @@ fn invalid_input_never_reaches_the_picture() {
             }
             stage.step(&a, dt);
             stage.assert_finite(&(motion, i));
+        }
+    }
+}
+
+/// The strikes land on the combat clock. Silver can turn on the ball of her foot without
+/// dragging it, including during the launch and recovery of the spinning kick.
+#[test]
+fn melee_contact_and_support_foot() {
+    for (step, limb, duration, hit) in [
+        (0, "hand_l", 0.38, 0.11),
+        (1, "hand_r", 0.41, 0.13),
+        (2, "foot_r", 0.56, 0.22),
+    ] {
+        let mut a = actor(ActorKind::Silver);
+        a.loadout.unarmed = true;
+        let mut stage = Stage::new();
+        let dt = 0.01;
+        for _ in 0..40 {
+            stage.step(&a, dt);
+        }
+        let plant = stage.joint("ball_l");
+        let mut drift = 0.0_f32;
+        let mut reach = Vec3::ZERO;
+        a.body.motion = Motion::Melee { step };
+        for frame in 0..=(duration / dt).round() as usize {
+            a.body.time = dt * frame as f32;
+            a.body.progress = a.body.time / duration;
+            stage.step(&a, dt);
+            let foot = stage.joint("ball_l");
+            drift = drift.max((foot - plant).with_y(0.0).length());
+            if (a.body.time - hit).abs() < dt * 0.5 {
+                reach = stage.joint(limb);
+            }
+        }
+        println!("{limb} at contact {reach:.3}, lead foot drift {drift:.3} m");
+        assert!(drift < 0.03, "step {step} slid by {drift} m");
+        let distance = if step == 2 { 0.95 } else { 0.70 };
+        assert!(reach.z < -distance && reach.y > 1.0 && reach.x.abs() < 0.33);
+    }
+}
+
+#[test]
+fn sword_guard_covers_the_chest() {
+    let mut stage = Stage::new();
+    let mut a = actor(ActorKind::Silver);
+    a.loadout.sword_out = 1.0;
+    for _ in 0..20 {
+        stage.step(&a, 1.0 / 60.0);
+    }
+    a.body.motion = Motion::ParryStance;
+    for _ in 0..30 {
+        a.body.time += 1.0 / 60.0;
+        stage.step(&a, 1.0 / 60.0);
+        if a.body.time >= 0.15 {
+            let grip = stage.animator.sockets().hand_right;
+            let hilt = grip.transform_point3(Vec3::ZERO);
+            let blade = grip.transform_vector3(Vec3::NEG_Z);
+            assert!(hilt.z < -0.35, "hilt {hilt} behind guard");
+            assert!(
+                blade.x < -0.45 && blade.y > 0.45 && blade.z < 0.0,
+                "blade {blade}"
+            );
         }
     }
 }

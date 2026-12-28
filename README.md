@@ -26,21 +26,41 @@ The full design is in [docs/PROLOGUE.md](docs/PROLOGUE.md).
 | Jump, climb | Space | A / ✕ |
 | Dodge (tap), sprint (hold) | Shift | B / ○ |
 | Crouch, slide, dive | C | L3 |
-| Light attack | Left mouse | X / □ |
+| Fists and kicks / sword / pistols | 1 / 2 / 3 | D-pad left / right to cycle |
+| Primary attack | Left mouse | X / □ |
 | Heavy attack: launcher, plunge | R | Y / △ |
-| Parry | Q | LB / L1 |
+| Parry / hold sword guard | Q | LB / L1 |
 | Aim pistols / fire | Right mouse / left mouse while aiming | LT / RT |
 | Energy grapple | F | RB / R1 |
 | Interact | E | D-pad down |
 | Healing vial | V | D-pad up |
-| Lock on | Middle mouse | R3 |
+| Lock on | Middle mouse or Tab | R3 |
+| Change locked target | Flick mouse left or right | Flick right stick left or right |
 | Pause | Esc | Start / Options |
 
 Vaulting, wall running, ledge grabbing and landing rolls are contextual and need no button.
 
-Among several enemies the stick or WASD says who and the button says what: a light attack leaps to the enemy in that
-direction, a parry at the last moment turns a blow from behind against its owner, and the grapple close to a soldier
-seizes him and throws him where you point. `silver --arena` opens a hall to practise.
+Walk down the middle of the corridor or vault the rubble on the left. The long gallery leads to two courts
+with six soldiers apiece before the first jump. Chain two punches into a spinning kick. Once
+Silver takes the sword at the shrine she can finish that combo with the blade.
+
+In sword style, hold the first light attack until the blade flashes to break the second
+knight's shield. Release early for a normal cut or cancel into a dodge or guard. The heavy
+attack launches an enemy. Follow the gilt arrows west to two separate knight courts. At the
+armoury, press E at the crystal arch to take both pistols. Turn east to face three drones
+and five soldiers on the flight deck before returning to the camp.
+Tap the primary attack in pistol style to fire from the hip or hold it to alternate both guns.
+Aiming works in every style once the pistols are unlocked. The D-pad cycles only through
+available styles. The practice arena starts with all three.
+
+In a crowd, point with WASD or the left stick and attack to leap between enemies. Use the grapple
+up close to throw one soldier into another. The gate stays accessible throughout the fight.
+`silver --arena` opens a hall to practise.
+
+Lock on to circle or sidestep a target. Tap parry as soon as the weapon flashes or the attack
+mark appears. An arc warns of a blow from outside the view. Dodge a red cross. With fists,
+a perfect parry counters a soldier automatically. With the sword, hold guard to deflect incoming
+fire from the front or time a fresh press to send a shot back.
 
 ## Download
 

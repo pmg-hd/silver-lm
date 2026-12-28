@@ -173,4 +173,119 @@ mod tests {
         let (at, push) = view.clamp(view.project(Vec3::ZERO), margin);
         assert_eq!((at.round(), push), (Vec2::new(960.0, 540.0), Vec2::ZERO));
     }
+
+    #[test]
+    fn style_selector_clears_during_story_scenes() {
+        use crate::text::FontSet;
+        use slm_core::i18n::Language;
+        use slm_core::ui_model::{Card, Speaker, Subtitle};
+        use slm_core::view::CombatStyle;
+
+        let mut vitals = vitals::Vitals::default();
+        let mut canvas = Canvas::new(FontSet::load().unwrap());
+        let text = Localizer::load(Language::Spanish).unwrap();
+        let mut visible = |model: &HudModel| {
+            canvas.begin((1280, 720));
+            vitals.run(&mut HudCx {
+                canvas: &mut canvas,
+                text: &text,
+                model,
+                view: camera(),
+                device: InputDevice::KeyboardMouse,
+                subtitles: true,
+                subtitle_size: 1.0,
+                subtitle_background: false,
+                time: 0.0,
+                dt: 1.0 / 60.0,
+                logo_aspect: 1.0,
+            });
+            !canvas.instances.is_empty()
+        };
+        let mut model = HudModel {
+            health: 1.0,
+            style: Some(CombatStyle::Sword),
+            ..Default::default()
+        };
+        assert!(visible(&model));
+        model.subtitle = Some(Subtitle {
+            speaker: Speaker::Soren,
+            key: "speaker.soren",
+            time: 0.5,
+            duration: 2.0,
+        });
+        assert!(!visible(&model));
+        model.subtitle = None;
+        model.letterbox = 0.5;
+        assert!(!visible(&model));
+        model.letterbox = 0.0;
+        model.card = Some(Card {
+            title_key: "speaker.soren",
+            subtitle_key: None,
+            time: 1.0,
+            duration: 2.0,
+        });
+        assert!(!visible(&model));
+        model.card = None;
+        assert!(visible(&model));
+        model.style = None;
+        assert!(!visible(&model));
+    }
+
+    #[test]
+    fn defence_cues_have_no_lead_in_or_tail() {
+        use crate::text::FontSet;
+        use slm_core::i18n::Language;
+        use slm_core::input::Buttons;
+        use slm_core::ui_model::{Prompt, PromptAnchor, PromptGlyph, Warning};
+
+        let mut hud = Hud::default();
+        let mut canvas = Canvas::new(FontSet::load().unwrap());
+        let text = Localizer::load(Language::Spanish).unwrap();
+        let mut frame = |model: &HudModel, time| {
+            canvas.begin((1920, 1080));
+            let mut cx = HudCx {
+                canvas: &mut canvas,
+                text: &text,
+                model,
+                view: camera(),
+                device: InputDevice::KeyboardMouse,
+                subtitles: false,
+                subtitle_size: 1.0,
+                subtitle_background: false,
+                time,
+                dt: 1.0 / 60.0,
+                logo_aspect: 1.0,
+            };
+            hud.combat.world_markers(&mut cx);
+            hud.prompts.run(&mut cx);
+            bytemuck::cast_slice::<_, u8>(&canvas.instances).to_vec()
+        };
+        let mut model = HudModel::default();
+        for action in [Buttons::PARRY, Buttons::DODGE] {
+            model.prompts.push(Prompt {
+                id: 1,
+                glyph: PromptGlyph::Press(action),
+                anchor: PromptAnchor::BesidePlayer,
+                label: None,
+                alpha: 1.0,
+                ring: None,
+            });
+            let first = frame(&model, 0.0);
+            assert!(!first.is_empty());
+            assert_eq!(first, frame(&model, 0.2));
+            model.prompts.clear();
+            assert!(frame(&model, 0.22).is_empty());
+        }
+        model.warnings.push(Warning {
+            pos: Vec3::X,
+            left: 0.17,
+            unblockable: false,
+        });
+        let first = frame(&model, 1.0);
+        assert!(!first.is_empty());
+        model.warnings[0].left = 0.01;
+        assert_eq!(first, frame(&model, 1.16));
+        model.warnings.clear();
+        assert!(frame(&model, 1.18).is_empty());
+    }
 }

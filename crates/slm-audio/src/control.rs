@@ -315,6 +315,15 @@ impl AudioControl {
                     });
                 }
             }
+            GameEvent::MeleeHit { pos, heavy, .. } => {
+                // Keep the transient of the gauntlet short through rapid combinations.
+                self.play(at(Sfx::HitBody, pos).gain(1.2));
+                self.play(at(Sfx::Cloth, pos).after(0.025));
+                if heavy {
+                    self.play(at(Sfx::HitWeight, pos));
+                    self.send(Command::Duck { depth: 0.45, secs: 0.10 });
+                }
+            }
             GameEvent::PistolDraw { pos } => self.play(at(Sfx::PistolDraw, pos)),
             GameEvent::PistolShot {
                 muzzle, left_hand, ..

@@ -8,12 +8,12 @@ use std::f32::consts::{FRAC_PI_2, PI};
 
 /// From the glint of an attack to the moment it connects, for every attack of the game. Time to
 /// notice, decide and press with the perfect window still open.
-pub const PARRY_LEAD: f32 = 0.42;
+pub const PARRY_LEAD: f32 = 0.32;
 /// Raising the guard this long before contact is a perfect parry. Scaled by the timing assist.
-pub const PARRY_WINDOW: f32 = 0.22;
+pub const PARRY_WINDOW: f32 = 0.34;
 /// A second tap within this time of lowering the guard only blocks: mashing is not reading.
 pub const PARRY_REST: f32 = 0.16;
-/// A tap keeps the guard up at least this long: answering the very glint is always a block.
+/// A tap outside the perfect window can still block.
 pub const GUARD_MIN: f32 = 0.45;
 /// After a perfect parry everything else arriving within this time is deflected too (bursts).
 pub const DEFLECT_GRACE: f32 = 0.38;
@@ -75,8 +75,28 @@ pub struct Cut {
     pub push: f32,
 }
 
+/// Hold the opening cut at the top of its wind-up, then release automatically.
+pub const SWORD_CHARGE: f32 = 0.56;
+pub const CHARGED: Cut = Cut {
+    damage: 64.0,
+    stagger: 0.85,
+    reach: 2.6,
+    half_arc: 1.55,
+    push: 9.0,
+    hitstop: 0.13,
+    ..LIGHT[3]
+};
+
 /// Seconds the blade stays dangerous.
 pub const CUT_WINDOW: f32 = 0.07;
+
+/// Jab, cross and spinning kick. Close fast enough to reach the opponent with a fist.
+#[rustfmt::skip]
+pub const MELEE: [Cut; 3] = [
+    Cut { duration: 0.38, contact: 0.11, chain: 0.19, free: 0.23, damage: 9.0, stagger: 0.12, reach: 0.95, half_arc: 0.80, hitstop: 0.035, push: 1.0 },
+    Cut { duration: 0.41, contact: 0.13, chain: 0.21, free: 0.26, damage: 11.0, stagger: 0.15, reach: 1.04, half_arc: 0.95, hitstop: 0.045, push: 1.4 },
+    Cut { duration: 0.56, contact: 0.22, chain: 0.34, free: 0.39, damage: 14.0, stagger: 0.24, reach: 1.47, half_arc: PI, hitstop: 0.065, push: 6.0 },
+];
 
 #[rustfmt::skip]
 pub const LIGHT: [Cut; 4] = [
@@ -231,8 +251,7 @@ pub const JUGGLE_CUT_LIFT: f32 = 2.6;
 /// Nobody floats for ever.
 pub const JUGGLE_LIMIT: f32 = 5.0;
 pub const SLAM_SPEED: f32 = 16.0;
-/// Share of a blade's damage that gets through the guard of stone and armour. Openings are made:
-/// by a parry, a dodge past an attack, or a broken guard.
+/// Share of blade damage through the shrine guardian's guard.
 pub const GUARDED: f32 = 0.3;
 /// Extra damage while an enemy cannot defend itself.
 pub const OPEN_BONUS: f32 = 1.4;
@@ -301,9 +320,11 @@ pub const GUARDIAN_SWINGS: [Swing; 3] = [
     Swing { variant: 2, contact: 1.2, recovery: 1.35, damage: 0.2, reach: 3.2, half_arc: 1.0, lunge: 5.0, unblockable: true, knocks: true, ..SWING },
 ];
 
-pub const WARDEN_HEALTH: f32 = 2200.0;
+pub const WARDEN_HEALTH: f32 = 2800.0;
 /// Health fractions at which the second and the third phase begin.
-pub const WARDEN_PHASES: [f32; 2] = [0.72, 0.36];
+pub const WARDEN_PHASES: [f32; 2] = [0.80, 0.40];
+/// A cut through the shield deals base damage. Getting around it or tearing it off pays more.
+pub const WARDEN_UNSHIELDED: f32 = 1.2;
 pub const WARDEN_POISE: f32 = 0.13;
 pub const WARDEN_PARRIED: f32 = 0.2;
 /// A takedown on the boss is worth this many ordinary ones: few of them, and each one counts.
@@ -312,7 +333,7 @@ pub const WARDEN_STAGGER_TIME: f32 = 3.0;
 pub const WARDEN_WALK: [f32; 3] = [1.7, 2.3, 3.1];
 pub const WARDEN_PATIENCE: [[f32; 2]; 3] = [[1.0, 1.7], [0.9, 1.5], [0.45, 0.9]];
 /// Bullets on armour and on the exposed core.
-pub const WARDEN_BULLETS: f32 = 0.5;
+pub const WARDEN_BULLETS: f32 = 1.0;
 pub const WARDEN_CORE_BONUS: f32 = 2.2;
 /// Pulls of the beam that tear the shield off, and how long it stumbles after the others.
 pub const WARDEN_GRIP: u8 = 2;

@@ -14,6 +14,7 @@ const MOUSE_RADIANS_PER_PIXEL: f32 = 0.0022;
 const STICK_SPEED: Vec2 = Vec2::new(3.4, 2.2);
 const STICK_DEAD_ZONE: f32 = 0.16;
 const TRIGGER_THRESHOLD: f32 = 0.35;
+const TRIGGER_RELEASE: f32 = 0.24;
 
 /// Keyboard bindings. `slm_core::settings::binding` documents the same layout for prompts.
 const KEYS: &[(Scancode, Buttons)] = &[
@@ -23,6 +24,9 @@ const KEYS: &[(Scancode, Buttons)] = &[
     (Scancode::LCtrl, Buttons::CROUCH),
     (Scancode::R, Buttons::HEAVY),
     (Scancode::Q, Buttons::PARRY),
+    (Scancode::_1, Buttons::UNARMED),
+    (Scancode::_2, Buttons::SWORD),
+    (Scancode::_3, Buttons::PISTOLS),
     (Scancode::F, Buttons::GRAPPLE),
     (Scancode::E, Buttons::INTERACT),
     (Scancode::V, Buttons::HEAL),
@@ -53,8 +57,8 @@ const PAD: &[(Button, Buttons)] = &[
     (Button::Start, Buttons::PAUSE),
     (Button::DPadUp, Buttons::HEAL.union(Buttons::UI_UP)),
     (Button::DPadDown, Buttons::INTERACT.union(Buttons::UI_DOWN)),
-    (Button::DPadLeft, Buttons::UI_LEFT),
-    (Button::DPadRight, Buttons::UI_RIGHT),
+    (Button::DPadLeft, Buttons::STYLE_PREV.union(Buttons::UI_LEFT)),
+    (Button::DPadRight, Buttons::STYLE_NEXT.union(Buttons::UI_RIGHT)),
 ];
 
 /// Keys that belong to the system: pressing them is not an answer to "press any key".
@@ -194,6 +198,10 @@ impl InputMapper {
         self.mouse_left = false;
         self.mouse_right = false;
         self.mouse_middle = false;
+        self.mouse_motion = Vec2::ZERO;
+        self.pointer = Pointer { position: self.pointer.position, ..Pointer::default() };
+        self.tapped = Buttons::empty();
+        self.any = false;
     }
 
     /// Consumes the events gathered since the previous call.
@@ -215,7 +223,7 @@ impl InputMapper {
         let mut move_axis = Vec2::new(axis(Scancode::D, Scancode::A), axis(Scancode::W, Scancode::S));
         if key(Scancode::LAlt) {
             // Walk modifier for keyboards, which have no analogue range.
-            move_axis *= 0.4;
+            move_axis = move_axis.clamp_length_max(1.0) * 0.4;
         }
         let mut look = self.mouse_motion * Vec2::new(1.0, -1.0) * MOUSE_RADIANS_PER_PIXEL * controls.mouse_sensitivity;
         for pad in &self.pads {
@@ -229,10 +237,10 @@ impl InputMapper {
                     held |= *mapped;
                 }
             }
-            if pad_axis(pad, Axis::TriggerLeft) > TRIGGER_THRESHOLD {
+            if trigger(pad_axis(pad, Axis::TriggerLeft), self.held.contains(Buttons::AIM)) {
                 held |= Buttons::AIM;
             }
-            if pad_axis(pad, Axis::TriggerRight) > TRIGGER_THRESHOLD {
+            if trigger(pad_axis(pad, Axis::TriggerRight), self.held.contains(Buttons::FIRE)) {
                 held |= Buttons::FIRE;
             }
         }
@@ -275,10 +283,13 @@ impl InputMapper {
     }
 }
 
-/// What this keyboard has printed on the keys that prompts mention, by their QWERTY letter.
+/// What this keyboard has printed on the keys that prompts mention, by their QWERTY label.
 /// Input goes by position, so on an AZERTY keyboard the key of `Q` says `A`.
 pub fn key_names() -> impl Iterator<Item = (&'static str, String)> {
-    const LETTERS: [(Scancode, &str); 10] = [
+    const LABELS: [(Scancode, &str); 13] = [
+        (Scancode::_1, "1"),
+        (Scancode::_2, "2"),
+        (Scancode::_3, "3"),
         (Scancode::Q, "Q"),
         (Scancode::W, "W"),
         (Scancode::E, "E"),
@@ -290,10 +301,10 @@ pub fn key_names() -> impl Iterator<Item = (&'static str, String)> {
         (Scancode::C, "C"),
         (Scancode::V, "V"),
     ];
-    LETTERS.into_iter().filter_map(|(code, letter)| {
+    LABELS.into_iter().filter_map(|(code, label)| {
         // As for a key event: layouts without Latin letters, which print both, count as QWERTY.
         let name = Keycode::from_scancode(code, Mod::NOMOD, true)?.name();
-        Some((letter, name))
+        Some((label, name))
     })
 }
 
@@ -309,6 +320,11 @@ fn pad_axis(pad: &Gamepad, axis: Axis) -> f32 {
     (f32::from(pad.axis(axis)) / 32767.0).clamp(-1.0, 1.0)
 }
 
+/// A finger resting around the threshold should not fire twice or pump the zoom.
+fn trigger(value: f32, held: bool) -> bool {
+    value > if held { TRIGGER_RELEASE } else { TRIGGER_THRESHOLD }
+}
+
 /// Radial dead zone rescaled so the output still covers 0..1.
 fn dead_zone(v: Vec2) -> Vec2 {
     let length = v.length();
@@ -321,6 +337,38 @@ fn dead_zone(v: Vec2) -> Vec2 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_trigger_has_to_come_back_before_it_can_fire_again() {
+        let mut down = false;
+        for (value, expected) in [(0.32, false), (0.36, true), (0.31, true), (0.20, false)] {
+            down = trigger(value, down);
+            assert_eq!(down, expected);
+        }
+    }
+
+    #[test]
+    fn walking_diagonally_is_still_walking() {
+        let mut m = InputMapper::new();
+        m.keys.extend([Scancode::LAlt, Scancode::W, Scancode::A]);
+        let (frame, _) = m.frame(&ControlSettings::default(), 0.016);
+        assert!((frame.move_axis.length() - 0.4).abs() < 1e-6);
+    }
+
+    #[test]
+    fn losing_focus_discards_an_unsent_click_and_look() {
+        let mut m = InputMapper::new();
+        m.tapped = Buttons::LIGHT;
+        m.mouse_left = true;
+        m.any = true;
+        m.mouse_motion = Vec2::splat(60.0);
+        m.pointer.pressed = true;
+        m.release_all();
+        let (frame, pointer) = m.frame(&ControlSettings::default(), 0.016);
+        assert!(!m.take_any() && !pointer.pressed && !pointer.down);
+        assert!(frame.pressed.is_empty() && frame.held.is_empty());
+        assert_eq!(frame.look, Vec2::ZERO);
+    }
 
     #[test]
     fn dead_zone_is_continuous() {

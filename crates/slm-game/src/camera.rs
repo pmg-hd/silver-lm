@@ -29,7 +29,7 @@ const CEILING_GAP: f32 = 0.05;
 /// How fast the view dips under a low ceiling (m/s).
 const DIP_SPEED: f32 = 3.6;
 
-/// A camera position chosen by the story. The player keeps control of Silver underneath.
+/// A camera position chosen by the story. The simulation decides who controls Silver.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shot {
     pub eye: Vec3,
@@ -140,7 +140,9 @@ pub struct Camera {
     /// A target is locked: the look input switches targets instead of turning the view.
     locked: bool,
     flick: f32,
-    flick_rest: f32,
+    /// Direction already acted on, until the hand rests or reverses.
+    flick_used: f32,
+    flick_idle: f32,
     /// 0..1, how much the group decides about the picture.
     crowd: f32,
     /// Yaw per second added for the group.
@@ -153,9 +155,9 @@ pub struct Camera {
 /// Far enough to the side that Silver does not hide whoever is in front of her.
 const FIGHT_SHOULDER: f32 = 0.95;
 /// Among several the view is higher and more central: whoever is on either side has to fit.
-const GROUP_HEIGHT: f32 = 1.9;
+const GROUP_HEIGHT: f32 = 1.8;
 const GROUP_SHOULDER: f32 = 0.35;
-const GROUP_PITCH: f32 = -0.24;
+const GROUP_PITCH: f32 = -0.36;
 /// Fastest turn towards a group, in radians per second, and how long the hand has to rest before.
 const GROUP_TURN: f32 = 0.6;
 const GROUP_PATIENCE: f32 = 0.8;
@@ -211,7 +213,8 @@ impl Camera {
             shot: None,
             locked: false,
             flick: 0.0,
-            flick_rest: 0.0,
+            flick_used: 0.0,
+            flick_idle: 0.0,
             crowd: 0.0,
             crowd_turn: 0.0,
             facing,
@@ -249,7 +252,19 @@ impl Camera {
             self.now.pitch = 0.0;
         }
         self.lead = Vec3::ZERO;
+        self.aside = Vec3::ZERO;
+        self.now.duck = 0.0;
+        self.now.shake = Vec3::ZERO;
+        self.trauma = 0.0;
+        self.rumble_time = 0.0;
+        self.rumble = 0.0;
+        self.crowd = 0.0;
         self.crowd_turn = 0.0;
+        self.locked = false;
+        self.flick = 0.0;
+        self.flick_used = 0.0;
+        self.facing = self.look_yaw + self.now.yaw;
+        self.spin = 0.0;
         let (roof, _) = headroom(physics, feet, Vec3::ZERO);
         self.now.pivot = feet + Vec3::Y * self.height.value.min(roof);
         self.now.clear = self.now.distance;
@@ -262,7 +277,15 @@ impl Camera {
             return;
         }
         if self.locked && self.shot.is_none() {
-            self.flick += x;
+            if x != 0.0 {
+                self.flick_idle = 0.0;
+                if x * self.flick_used < 0.0 {
+                    self.flick_used = 0.0;
+                }
+                if self.flick_used == 0.0 {
+                    self.flick += x;
+                }
+            }
             return;
         }
         if x != 0.0 || y != 0.0 {
@@ -279,11 +302,11 @@ impl Camera {
 
     /// Direction (-1 left, 1 right) in which the player wants another target, once per flick.
     pub fn take_flick(&mut self) -> f32 {
-        if self.flick.abs() < FLICK || self.flick_rest > 0.0 {
+        if self.flick.abs() < FLICK {
             return 0.0;
         }
-        self.flick_rest = 0.35;
-        std::mem::take(&mut self.flick).signum()
+        self.flick_used = std::mem::take(&mut self.flick).signum();
+        self.flick_used
     }
 
     pub fn play_shot(&mut self, shot: Shot) {
@@ -352,8 +375,12 @@ impl Camera {
         self.clock += dt;
         self.idle += dt;
         self.locked = ask.lock_on.is_some();
+        self.flick_idle += dt;
+        if !self.locked || self.flick_idle > 0.09 {
+            self.flick_used = 0.0;
+            self.flick = 0.0;
+        }
         self.flick = damp(self.flick, 0.0, 6.0, dt);
-        self.flick_rest = (self.flick_rest - dt).max(0.0);
         match &mut self.mode {
             Mode::Title => self.title_time += dt,
             Mode::Flight(t) => {
@@ -373,7 +400,7 @@ impl Camera {
         }
 
         let mut frame = framing(cue);
-        let group = ask.group.filter(|_| ask.lock_on.is_none() && !ask.aiming);
+        let group = ask.group.filter(|_| !ask.aiming);
         let (into, pace) = if group.is_some() {
             (1.0, 0.45)
         } else {
@@ -418,9 +445,11 @@ impl Camera {
             3.2,
             dt,
         );
-        let aside = group.map_or(Vec3::ZERO, |g| {
-            (flat(g.center - cue.feet) * 0.25).clamp_length_max(1.2) * crowd
-        });
+        let aside = group
+            .filter(|_| ask.lock_on.is_none())
+            .map_or(Vec3::ZERO, |g| {
+                (flat(g.center - cue.feet) * 0.2).clamp_length_max(0.85) * crowd
+            });
         self.aside = damp_vec3(self.aside, aside, 2.5, dt);
         let goal = cue.feet + Vec3::Y * height + self.lead + self.aside;
         let lag = goal - self.now.pivot;
@@ -470,6 +499,14 @@ impl Camera {
             let to = target - self.now.pivot;
             let delta = wrap_angle(yaw_of(to) - yaw);
             let slope = (to.y / flat(to).length().max(1.5)).atan() * 0.6 - 0.1;
+            // Keep the floor visible around a locked melee target. Let elevated targets
+            // and the pistol sights take precedence.
+            let slope = if ask.aiming || ask.group.is_none() {
+                slope
+            } else {
+                let level = 1.0 - smoothstep(0.0, 2.0, to.y);
+                slope + (GROUP_PITCH - slope) * level * self.crowd
+            };
             // Right over her head a target has no direction: wait until it comes down on one side.
             let clear = smoothstep(0.5, 2.4, flat(to).length());
             let turn = delta * (1.0 - (-7.0 * dt).exp()) * clear;
@@ -598,19 +635,43 @@ impl Camera {
         self.now.aside = wide.min(damp(self.now.aside, wide, 6.0, dt));
         let (shoulder, distance) = (self.now.side(), self.now.distance);
         // The orbit point follows jumps lazily, so only part of the climb will show by then.
-        let climb = cue.velocity.y.clamp(0.0, 8.0) * 0.5 * ANTICIPATION;
-        let there = here + flat(cue.velocity) * ANTICIPATION;
+        let orbit_lead = ANTICIPATION + 0.08 * self.crowd;
+        let climb = cue.velocity.y.clamp(0.0, 8.0) * 0.5 * orbit_lead;
+        let there = here + flat(cue.velocity) * orbit_lead;
         let there = there.with_y((here.y + climb).min(roof));
         let ahead = if physics.clear(here, there, group::OPAQUE) {
             there
         } else {
             here
         };
-        let free_at =
-            |pivot, yaw, duck| free_distance(physics, pivot, yaw, pitch + duck, shoulder, distance);
+        // The group can move the pivot past a column while Silver herself is still
+        // behind it. Predict obstructions along her sight line as well as the arm.
+        let chest = cue.feet + Vec3::Y * 1.2;
+        let free_at = |pivot, yaw, duck| {
+            let arm = pitch + duck;
+            let free = free_distance(physics, pivot, yaw, arm, shoulder, distance);
+            if self.crowd <= 0.0 {
+                return free;
+            }
+            let from = chest + (pivot - here);
+            let right = yaw_forward(yaw - std::f32::consts::FRAC_PI_2);
+            let eye = pivot + right * shoulder - look_dir(yaw, arm) * free;
+            let sight = eye - from;
+            let length = sight.length().max(0.01);
+            physics
+                .sweep(
+                    &Ball::new(PROBE_RADIUS),
+                    from,
+                    sight / length,
+                    length,
+                    0.05,
+                    group::OPAQUE,
+                )
+                .map_or(free, |hit| free * (hit.distance / length))
+        };
         let free_from = |pivot, duck| free_at(pivot, yaw, duck);
         // Around a group the view keeps turning: it knows which column comes next.
-        let swept = self.spin * ANTICIPATION;
+        let swept = self.spin * orbit_lead;
         let turning = self.crowd > 0.0 && swept.abs() > 0.01;
         let room = |duck: f32| {
             let free = free_from(here, duck).min(free_from(ahead, duck));
@@ -668,8 +729,9 @@ impl Camera {
             free.min(along(0.4)).min(along(0.7)).min(along(1.0))
         });
         self.now.clear = if free < self.now.clear {
-            // Steady, and just fast enough to be done when the obstacle arrives.
-            approach(self.now.clear, free, distance / ANTICIPATION * dt)
+            // The wider group shot anticipates the landing, so it has more time
+            // to retract around a column. The final sight test still wins.
+            approach(self.now.clear, free, distance / orbit_lead * dt)
         } else if far < self.now.clear {
             approach(self.now.clear, far, distance / FLIGHT * dt)
         } else {
@@ -814,11 +876,11 @@ impl Framing {
 /// The more room they take, the further back.
 fn group_framing(group: &Group) -> Framing {
     Framing {
-        distance: (4.2 + 0.28 * (group.radius - 2.0)).clamp(4.2, 5.8),
+        distance: (4.7 + 0.22 * (group.radius - 2.0)).clamp(4.7, 5.8),
         // Over the shoulders of whoever stands between her and the camera.
         height: GROUP_HEIGHT + 0.06 * (group.count as f32 - 3.0).clamp(0.0, 4.0),
         shoulder: GROUP_SHOULDER,
-        fov: BASE_FOV + 0.05 * smoothstep(3.0, 7.0, group.radius),
+        fov: BASE_FOV + 0.04 + 0.04 * smoothstep(3.0, 7.0, group.radius),
         roll: 0.0,
     }
 }
@@ -998,7 +1060,7 @@ mod tests {
         let mut camera = Camera::title(0.0, Vec3::ZERO);
         camera.cut_to_play();
         // Back against the west wall of the corridor, spinning fast.
-        let feet = Vec3::new(-2.2, 0.0, -12.0);
+        let feet = Vec3::new(-2.2, 0.0, 88.0);
         camera.snap(&physics, feet, Some(0.0));
         for i in 0..600 {
             camera.look(0.11, 0.02 * (i as f32 * 0.05).sin());
@@ -1031,6 +1093,41 @@ mod tests {
             }),
             ..CameraAsk::default()
         }
+    }
+
+    #[test]
+    fn holding_the_stick_changes_target_once_and_keeps_the_wide_view() {
+        let physics = Physics::new();
+        let feet = slm_level::layout().arena_center;
+        let mut camera = Camera::title(0.0, feet);
+        camera.cut_to_play();
+        let ask = CameraAsk {
+            lock_on: Some(feet + Vec3::new(0.0, 1.0, -2.5)),
+            ..crowd(feet)
+        };
+        let step = |camera: &mut Camera, x| {
+            camera.look(x, 0.0);
+            camera.step(
+                &cue(feet),
+                ask,
+                InputDevice::default(),
+                &physics,
+                crate::STEP,
+            );
+            camera.take_flick()
+        };
+        step(&mut camera, 0.0);
+        let changes: f32 = (0..240).map(|_| step(&mut camera, 3.4 * crate::STEP)).sum();
+        assert_eq!(changes, 1.0);
+        assert!(camera.now.distance > 5.3 && camera.direction().pitch < -0.34);
+        for _ in 0..15 {
+            assert_eq!(step(&mut camera, 0.0), 0.0);
+        }
+        assert_eq!(step(&mut camera, 0.3), 1.0);
+        assert_eq!(step(&mut camera, -0.3), -1.0);
+        camera.snap(&physics, feet, Some(0.0));
+        camera.look(0.3, 0.0);
+        assert_eq!(camera.take_flick(), 0.0);
     }
 
     #[test]

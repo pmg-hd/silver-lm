@@ -16,6 +16,7 @@ use slm_core::i18n::{Language, Localizer};
 use slm_core::input::{Buttons, InputDevice, InputFrame, Pointer};
 use slm_core::settings::{Settings, SubtitleSize};
 use slm_core::ui_model::*;
+use slm_core::view::CombatStyle;
 use slm_ui::{Screen, Ui, UiPaint, UiUpdate};
 use wgpu::util::DeviceExt;
 
@@ -370,9 +371,12 @@ fn menus(stage: &mut Stage, tag: &str, full: bool) -> Result<()> {
     stage.press(next);
     stage.wait(0.8);
     stage.shot(&format!("{tag}_options_controls"))?;
-    stage.times(down, 13);
+    stage.times(down, 11);
     stage.wait(0.8);
     stage.shot(&format!("{tag}_options_bindings"))?;
+    stage.times(down, 3);
+    stage.wait(0.8);
+    stage.shot(&format!("{tag}_options_bindings_guard"))?;
     stage.press(next);
     stage.wait(0.8);
     stage.shot(&format!("{tag}_options_gameplay"))?;
@@ -494,6 +498,7 @@ fn hud(stage: &mut Stage, tag: &str) -> Result<()> {
             health: 0.62,
             stagger: 0.7,
             targeted: true,
+            attack: None,
             awareness: None,
         },
         EnemyBar {
@@ -502,6 +507,11 @@ fn hud(stage: &mut Stage, tag: &str) -> Result<()> {
             health: 0.9,
             stagger: 0.2,
             targeted: false,
+            attack: Some(Warning {
+                pos: stage.world_at(Vec2::new(0.24, 0.46), 9.0),
+                left: 0.15,
+                unblockable: false,
+            }),
             awareness: None,
         },
         EnemyBar {
@@ -510,6 +520,7 @@ fn hud(stage: &mut Stage, tag: &str) -> Result<()> {
             health: 1.0,
             stagger: 0.0,
             targeted: false,
+            attack: None,
             awareness: Some(0.55),
         },
         EnemyBar {
@@ -518,21 +529,20 @@ fn hud(stage: &mut Stage, tag: &str) -> Result<()> {
             health: 1.0,
             stagger: 0.0,
             targeted: false,
+            attack: None,
             awareness: Some(0.12),
         },
     ];
     stage.hud = HudModel {
         in_combat: true,
+        style: Some(CombatStyle::Sword),
         enemies: enemies.clone(),
         lock_on: Some(stage.world_at(Vec2::new(0.60, 0.50), 7.0)),
-        prompts: vec![Prompt {
-            ring: Some(0.55),
-            ..prompt(
-                9,
-                PromptAnchor::World(stage.world_at(Vec2::new(0.68, 0.50), 7.0)),
-                PromptGlyph::Press(Buttons::PARRY),
-            )
-        }],
+        prompts: vec![prompt(
+            9,
+            PromptAnchor::World(stage.world_at(Vec2::new(0.68, 0.50), 7.0)),
+            PromptGlyph::Press(Buttons::PARRY),
+        )],
         threats: vec![
             (player + Vec3::new(-4.0, 0.0, 3.0), 0.9),
             (player + Vec3::new(1.0, 0.0, -5.0), 0.6),
@@ -540,13 +550,13 @@ fn hud(stage: &mut Stage, tag: &str) -> Result<()> {
         warnings: vec![
             Warning {
                 pos: player + Vec3::new(1.5, 0.0, 4.0),
-                left: 0.62,
+                left: 0.16,
                 unblockable: false,
             },
             Warning {
                 pos: player + Vec3::new(5.0, 0.0, 1.0),
-                left: 0.3,
-                unblockable: false,
+                left: 0.1,
+                unblockable: true,
             },
         ],
         subtitle: line(Speaker::Silver, "options.hints.help", 1.0),
@@ -561,10 +571,14 @@ fn hud(stage: &mut Stage, tag: &str) -> Result<()> {
     stage.hud.aether = 0.45;
     stage.wait(0.35);
     stage.shot(&format!("{tag}_hud_combat"))?;
+    stage.hud.subtitle = None;
+    stage.wait(0.15);
+    stage.shot(&format!("{tag}_hud_combat_style"))?;
 
     // Boss, low health, aiming.
     stage.hud = HudModel {
         in_combat: true,
+        style: Some(CombatStyle::Pistols),
         health: 0.18,
         aether: 0.9,
         vials: 1,

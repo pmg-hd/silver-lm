@@ -109,8 +109,10 @@ impl Mounts {
             let down = (knee - hip).normalize_or(Vec3::NEG_Y);
             let out = if side == RIGHT { Vec3::X } else { Vec3::NEG_X };
             let out = (out - down * out.dot(down)).normalize();
-            let position =
-                hip.lerp(knee, 0.30) + out * (radius(h.thigh[side], 0.085) + 0.018 * scale);
+            // Centre the barrel over the armour band, leaving the grip behind the hip.
+            let position = hip.lerp(knee, 0.12)
+                + out * (radius(h.thigh[side], 0.085) + 0.033 * scale)
+                + Vec3::Z * (0.054 * scale);
             fixed(h.thigh[side], position, facing(down, Vec3::NEG_Z))
         });
         let pelvis = at(h.pelvis);

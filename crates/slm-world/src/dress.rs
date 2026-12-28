@@ -113,6 +113,19 @@ fn floor(canvas: &mut Canvas, solid: &Solid, h: Vec3, r: &mut Rng) {
         Vec2::new(c.x + h.x, c.z + h.z),
     );
     deck(canvas, min, max, top, h.y * 2.0, r);
+    if solid.name == "slab_slide" {
+        // Seen almost end-on after the slide, the wall borrows the paving for its first signs.
+        let frame = at(Vec3::new(c.x, top + 0.012, min.y)) * Mat4::from_rotation_x(-FRAC_PI_2);
+        let mesh = canvas.on(Mat::Glyph);
+        for (x, z) in [(-0.2, -6.8), (0.6, -4.1), (1.45, -1.6)] {
+            for (offset, size) in [(0.0, 0.70), (0.44, 0.48)] {
+                let tip = Vec2::new(x, z + offset);
+                let left = tip - Vec2::new(1.1, 0.44) * size;
+                let right = tip + Vec2::new(0.84, -0.9) * size;
+                stroke(mesh, frame, &[left, tip, right], 0.11, false);
+            }
+        }
+    }
     match solid.name {
         "soren_balcony" | "hall_floor" | "tower_balcony" => {}
         "corridor_floor" | "upper_terrace" => {
@@ -1183,6 +1196,14 @@ fn low_wall(canvas: &mut Canvas, solid: &Solid, h: Vec3, r: &mut Rng) {
 
 fn railing(canvas: &mut Canvas, solid: &Solid, h: Vec3, r: &mut Rng) {
     let c = solid.position;
+    let (h, frame) = if h.z > h.x {
+        (
+            Vec3::new(h.z, h.y, h.x),
+            at(c) * Mat4::from_rotation_y(std::f32::consts::FRAC_PI_2) * at(-c),
+        )
+    } else {
+        (h, Mat4::IDENTITY)
+    };
     let (y0, y1) = (c.y - h.y, c.y + h.y);
     let skin = |r: &mut Rng| Skin::tinted(stone_tint(r) * 1.02, 0.025).shuffled(r);
     for (y, tall, deep) in [(y0, 0.16, 1.0), (y1 - 0.17, 0.17, 1.0)] {
@@ -1194,7 +1215,7 @@ fn railing(canvas: &mut Canvas, solid: &Solid, h: Vec3, r: &mut Rng) {
                 Vec3::new(x(i + 1) - 0.005, y + tall, c.z + h.z * deep),
             );
             p.chip((r.unit() < 0.4) as usize, 0.06, r);
-            p.emit(canvas.on(Mat::Stone), Mat4::IDENTITY, &skin(r));
+            p.emit(canvas.on(Mat::Stone), frame, &skin(r));
         }
     }
     let (b0, b1) = (y0 + 0.16, y1 - 0.17);
@@ -1206,7 +1227,7 @@ fn railing(canvas: &mut Canvas, solid: &Solid, h: Vec3, r: &mut Rng) {
             Vec3::new(x - 0.19, b0, c.z - h.z * 0.95),
             Vec3::new(x + 0.19, b1, c.z + h.z * 0.95),
         );
-        p.emit(canvas.on(Mat::Stone), Mat4::IDENTITY, &skin(r));
+        p.emit(canvas.on(Mat::Stone), frame, &skin(r));
         if i == posts {
             break;
         }
@@ -1232,7 +1253,7 @@ fn railing(canvas: &mut Canvas, solid: &Solid, h: Vec3, r: &mut Rng) {
             let tint = stone_tint(r);
             lathe(
                 canvas.on(Mat::Stone),
-                at(Vec3::new(bx, b0, c.z)),
+                frame * at(Vec3::new(bx, b0, c.z)),
                 &profile,
                 8,
                 RowUv::World,

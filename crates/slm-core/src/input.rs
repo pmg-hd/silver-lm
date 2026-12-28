@@ -27,6 +27,9 @@ bitflags! {
         const HEAL      = 1 << 10;
         const LOCK_ON   = 1 << 11;
         const PAUSE     = 1 << 12;
+        const UNARMED   = 1 << 13;
+        const SWORD     = 1 << 14;
+        const PISTOLS   = 1 << 15;
 
         const UI_UP     = 1 << 16;
         const UI_DOWN   = 1 << 17;
@@ -34,6 +37,8 @@ bitflags! {
         const UI_RIGHT  = 1 << 19;
         const UI_ACCEPT = 1 << 20;
         const UI_BACK   = 1 << 21;
+        const STYLE_PREV = 1 << 22;
+        const STYLE_NEXT = 1 << 23;
     }
 }
 

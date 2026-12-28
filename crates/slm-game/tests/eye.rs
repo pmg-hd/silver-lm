@@ -3,7 +3,7 @@
 use glam::Vec3;
 use slm_core::math::{flat, wrap_angle};
 use slm_game::bot::Showcase;
-use slm_game::combat::PlayerActs;
+use slm_game::combat::{PlayerActs, tuning};
 use slm_game::enemies::Act;
 use slm_game::physics::group;
 use slm_game::scenario::{Drill, Scenario};
@@ -79,10 +79,12 @@ fn watch(drill: Drill, seed: u64, seconds: f32) -> Watch {
         w.crowded += STEP * f32::from(u8::from(sim.camera_ask.group.is_some()));
         for foe in sim.enemies.iter() {
             // A blow from too far away will not reach her.
-            let near = flat(foe.pos - sim.player.pos).length() < 4.0;
+            let near = foe
+                .blow_range()
+                .is_some_and(|reach| flat(foe.pos - sim.player.pos).length() < reach);
             let due = near
                 && matches!(foe.act, Act::Swing(_))
-                && foe.contact_in().is_some_and(|s| s < 0.4);
+                && foe.contact_in().is_some_and(|s| s <= tuning::PARRY_LEAD);
             if !due {
                 glint.retain(|id| *id != foe.id);
                 continue;
@@ -120,6 +122,7 @@ fn whoever_strikes_is_in_the_picture_or_announced() {
             let w = watch(drill, seed, 60.0);
             println!("{} {seed}: {w:?}", drill.name());
             assert_eq!(w.missed, 0, "{drill:?} {seed}");
+            assert_eq!(w.walls, 0, "Silver was hidden in {drill:?} {seed}");
             // The thumb of the bot turns at most this fast, and the camera adds its own.
             assert!(w.whip < 2.6, "{drill:?} {seed}: {}", w.whip);
             // Landing right in front of a column still makes it hurry: up to 2.3 % of a run.

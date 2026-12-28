@@ -110,9 +110,13 @@ impl Step {
 
     pub fn fight(encounter: Encounter) -> Self {
         let name = match encounter {
+            Encounter::Vanguard => "fight the first patrol",
+            Encounter::Patrol => "clear the lower court",
+            Encounter::Shield => "fight the shield bearer",
             Encounter::Guardian => "fight the guardian",
             Encounter::Drones => "fight the drones",
             Encounter::Camp => "fight the camp",
+            Encounter::Relief => "fight the relief",
             Encounter::Warden => "fight the Warden",
             Encounter::Arena => "fight in the arena",
         };
@@ -225,6 +229,7 @@ pub struct Bot {
     /// Seconds left of doing nothing, for whoever hesitates.
     pondering: f32,
     fighter: Fighter,
+    relief: Showcase,
     shadow: Shadow,
     detour: Detour,
     /// Angular speed of the right thumb.
@@ -246,6 +251,7 @@ impl Bot {
         Self {
             style,
             fighter: Fighter::new(style, rng.next_u64()),
+            relief: Showcase::relief(seed),
             shadow: Shadow::default(),
             rng,
             ..Self::with_route(route)
@@ -270,6 +276,7 @@ impl Bot {
             drift: 0.0,
             pondering: 0.0,
             fighter: Fighter::new(Style::Expert, 1),
+            relief: Showcase::relief(1),
             shadow: Shadow::default(),
             detour: Detour::default(),
             turn: Vec2::ZERO,
@@ -324,6 +331,13 @@ impl Bot {
                     && game.sim().enemies.status(Encounter::Camp) == Status::Unaware =>
             {
                 self.shadow.think(game, dt)
+            }
+            Task::Fight(Encounter::Relief)
+                if self.style != Style::Clumsy
+                    && game.sim().enemies.status(Encounter::Relief) == Status::Fighting =>
+            {
+                let input = self.relief.input(game, dt);
+                return self.frame(input, input.held);
             }
             Task::Fight(encounter) => self.fighter.think(game, encounter, dt),
         };
@@ -493,6 +507,11 @@ impl Bot {
             .iter()
             .rposition(|s| feet.z <= s.from_z)
             .unwrap_or(0);
+        if feet.x < -37. {
+            if let Some(section) = self.route.iter().position(|s| s.name == "duel") {
+                self.section = section;
+            }
+        }
         self.step = 0;
         self.step_time = 0.0;
         self.drift = 0.0;

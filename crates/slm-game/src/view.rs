@@ -61,6 +61,9 @@ impl Snapshot {
         sim.debris.props(&sim.physics, &mut props);
         let layout = slm_level::layout();
         let mut silver = player.view(camera.forward);
+        if sim.finale.is_some() {
+            silver.body.look_at = Some(layout.aurelia);
+        }
         // The blade glows with the chain, and more while a heavy cut is held.
         let charge = &mut silver.loadout.blade_charge;
         *charge = charge.max(CHAIN_GLOW * sim.combat.glow);

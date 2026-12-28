@@ -106,13 +106,15 @@ impl Game {
     /// Advances by `real_dt` seconds (any frame rate) and returns the interpolated view.
     /// `view.events` holds every event since the previous call.
     pub fn update(&mut self, input: &InputFrame, real_dt: f32) -> &GameView {
-        if real_dt > 0.0 {
+        if real_dt > 0.0 && self.sim.finale.is_none() {
             self.sim.controls.frame(input);
         } else {
             self.sim.controls.pause();
         }
-        self.sim.camera.look(input.look.x, input.look.y);
-        self.sim.director.looked(input.look);
+        if self.sim.finale.is_none() {
+            self.sim.camera.look(input.look.x, input.look.y);
+            self.sim.director.looked(input.look);
+        }
         self.accumulator += self
             .sim
             .combat

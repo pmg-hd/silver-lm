@@ -36,6 +36,8 @@ pub enum Cue {
     CampClear,
     /// The camp was cleared without a single alert.
     CampSilent,
+    ReliefArrives,
+    ReliefFalls,
     /// First time out of the water.
     Soaked,
     /// What the relic remembers, and what Silver says once she has air again.

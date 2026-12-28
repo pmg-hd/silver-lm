@@ -42,7 +42,7 @@ use slm_core::duet::{Mark, duet};
 use slm_core::events::GameEvent;
 use slm_core::input::Buttons;
 use slm_core::math::{approach, damp, damp_vec3, flat, wrap_angle, yaw_forward, yaw_of};
-use slm_core::view::Motion;
+use slm_core::view::{CombatStyle, Motion};
 
 pub use air::Air;
 pub use arms::{Arms, Guns};
@@ -128,6 +128,7 @@ pub enum State {
     /// Defeated.
     Fallen,
     TakeSword,
+    TakePistols,
     /// On her way to the next enemy.
     Leap(Leap),
     /// Turning under a blow and answering it.
@@ -218,6 +219,9 @@ pub struct Player {
     pub flow: Flow,
     /// Enough enemies around her for the moves of a crowd.
     pub crowded: bool,
+    pub style: CombatStyle,
+    /// An explicit choice always wins over the introductory group encounter.
+    style_chosen: bool,
     /// Whoever is close but behind a corner: her hand does not reach him.
     walled: Vec<slm_core::view::ActorId>,
     /// In a crowd her head stays on the threat: who strikes next, or whoever is close.
@@ -289,6 +293,8 @@ impl Player {
             grabbed: None,
             flow: Flow::default(),
             crowded: false,
+            style: CombatStyle::Sword,
+            style_chosen: false,
             walled: Vec::new(),
             watched: None,
             points: Vec3::ZERO,
@@ -369,6 +375,14 @@ impl Player {
         self.ground.is_some()
     }
 
+    pub(crate) fn can_parry(&self) -> bool {
+        (self.arms.sword || self.arms.fists)
+            && self.guard_rest == 0.0
+            && !matches!(self.state, State::Guard { .. } | State::Counter(_))
+            && !matches!(self.state, State::Attack(a) if a.is_riposte() && self.time < a.cut.contact)
+            && self.cancels().contains(Cancel::GUARD)
+    }
+
     pub fn facing(&self) -> Vec3 {
         yaw_forward(self.yaw)
     }
@@ -389,7 +403,7 @@ impl Player {
             State::Wake { .. }
             | State::Zip(_)
             | State::Takedown(_)
-            | State::TakeSword
+            | State::TakeSword | State::TakePistols
             | State::Fallen => true,
             State::Leap(leap) => leap.airborne(self.time),
             State::Hold(hold) => hold.holding(),
@@ -467,6 +481,7 @@ impl Player {
             State::Hurt => after(0.12, Cancel::DODGE | Cancel::GUARD) | after(0.24, Cancel::all()),
             State::Floored => after(0.5, Cancel::DODGE | Cancel::GUARD) | after(0.8, Cancel::all()),
             State::Takedown(_) => after(tuning::TAKEDOWN_TIME * 0.72, Cancel::all()),
+            State::TakePistols => Cancel::empty(),
             State::TakeSword => after(1.35, Cancel::all()),
             State::Fallen => Cancel::empty(),
             State::Leap(leap) if self.time < leap.drive => Cancel::DODGE | Cancel::GUARD,
@@ -501,7 +516,12 @@ impl Player {
 
     pub fn step(&mut self, ctx: &mut Ctx) {
         let dt = ctx.dt;
-        self.time += dt;
+        // Incoming attacks keep world time even when a dodge speeds Silver up.
+        self.time += if matches!(self.state, State::Guard { .. }) {
+            dt.min(crate::STEP)
+        } else {
+            dt
+        };
         self.clock += dt;
         for timer in [
             &mut self.coyote,
@@ -545,6 +565,9 @@ impl Player {
         }
         let yaw = self.yaw;
         self.step_grapple(ctx);
+        // A buffered grab uses the stick at its press. The marker previews a fresh
+        // press, including on the first frame back from a throw or a retracting beam.
+        self.points = ctx.controls.wish;
         self.guns_step(ctx);
         match self.state {
             State::Wake { awake } => self.wake_step(ctx, awake),
@@ -572,7 +595,7 @@ impl Player {
             State::Floored => self.floored_step(ctx),
             State::Takedown(takedown) => self.takedown_step(ctx, takedown),
             State::Fallen => self.fallen_step(ctx),
-            State::TakeSword => self.take_sword_step(ctx),
+            State::TakeSword | State::TakePistols => self.take_sword_step(ctx),
             State::Leap(leap) => self.leap_step(ctx, leap),
             State::Counter(counter) => self.counter_step(ctx, counter),
             State::Hold(hold) => self.hold_step(ctx, hold),
@@ -664,6 +687,13 @@ impl Player {
             return;
         }
         let delta = wrap_angle(yaw_of(dir) - self.yaw);
+        // A straight reversal can round to either side of PI on different platforms.
+        // Keep the positive half-turn convention of wrap_angle in that tie.
+        let delta = if delta < -std::f32::consts::PI + 1e-5 {
+            std::f32::consts::PI
+        } else {
+            delta
+        };
         let step = delta * (1.0 - (-rate * dt).exp());
         self.yaw = wrap_angle(self.yaw + step.clamp(-17.0 * dt, 17.0 * dt));
     }

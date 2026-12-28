@@ -119,6 +119,8 @@ pub enum Motion {
     Swim,
     /// Submerged swimming, body pitched along velocity.
     Dive,
+    /// Close combat jab, cross and spinning kick.
+    Melee { step: u8 },
     /// Light combo step, 0..=3.
     Light {
         step: u8,
@@ -156,6 +158,7 @@ pub enum Motion {
     Interact,
     /// Pulling the sword out of the altar.
     TakeSword,
+    TakePistols,
     Drink,
     // --- Enemies ---
     /// Dormant statue pose.
@@ -258,9 +261,19 @@ pub struct Expression {
     pub mouth_open: f32,
 }
 
+/// Primary combat input. Quick aim and situational finishers can still use other weapons.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CombatStyle {
+    Unarmed,
+    #[default]
+    Sword,
+    Pistols,
+}
+
 /// Which weapon models are visible and where they sit.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Loadout {
+    pub unarmed: bool,
     pub has_sword: bool,
     pub has_pistols: bool,
     /// 0 = sword stored (dissolved into aether at the hip), 1 = in the right hand.

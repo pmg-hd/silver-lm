@@ -7,7 +7,7 @@ use glam::{Mat4, Quat, Vec2, Vec3};
 use slm_core::math::Rng;
 use slm_core::scene::PointLight;
 use slm_core::view::Piece;
-use slm_level::{layout, terrain};
+use slm_level::{forecourt, layout, terrain};
 
 use crate::kit::{Canvas, Mat, Mesh, Poly, RowUv, Skin, Tag, at, basis, lathe, sweep};
 use crate::masonry::stone_tint;
@@ -685,17 +685,18 @@ pub fn build() -> Canvas {
         banner(&mut canvas, Vec3::new(x, terrain::height(x, z), z), yaw);
     }
     gratings(&mut canvas, r);
+    loading_yard(&mut canvas);
     clutter(&mut canvas, r);
     canvas
 }
 
 /// Open canopies: centre, yaw and half size. Nothing under them stops a body, so nothing is there.
 const TENTS: [([f32; 2], f32, [f32; 2]); 2] = [
-    ([-11.0, -171.6], 0.18, [2.1, 2.7]),
-    ([8.6, -177.2], -0.10, [2.0, 2.2]),
+    (forecourt::WEST, 0.18, [2.1, 2.7]),
+    (forecourt::EAST, -0.10, [2.0, 2.2]),
 ];
 
-/// Positive where the crew has worn the meadow away: in the tents and on the way to the western one.
+/// Positive where the crew has worn the meadow away: loading yard, tents and the path to the drill.
 pub fn trodden(p: Vec2) -> f32 {
     let tents = TENTS.map(|(center, yaw, half)| {
         let q = Vec2::from_angle(yaw).rotate(p - Vec2::from(center)).abs() - Vec2::from(half) * 0.8;
@@ -708,7 +709,46 @@ pub fn trodden(p: Vec2) -> f32 {
     let t = ((p - from).dot(to - from) / (to - from).length_squared()).clamp(0.0, 1.0);
     tents[0]
         .max(tents[1])
+        .max(5.8 - (p - forecourt::MARK).length())
         .max(0.85 - (p - from.lerp(to, t)).length())
+}
+
+/// Turntable rails between the two tents. The breaks leave the approach and gate open.
+fn loading_yard(canvas: &mut Canvas) {
+    use crate::garden::surface;
+    for i in 0..40 {
+        let yaw = (i as f32 + 0.5) * TAU / 40.0;
+        let out = Vec2::new(yaw.sin(), yaw.cos());
+        if out.x.abs() < 0.35 {
+            continue;
+        }
+        let p = forecourt::MARK + out * 5.1;
+        // Clear the old flagstones (28 mm) without a visible step off the dirt.
+        let top = Vec3::new(p.x, surface(p.x, p.y) + 0.022, p.y);
+        let up = terrain::normal(p.x, p.y);
+        let xf = at(top)
+            * Mat4::from_quat(Quat::from_rotation_arc(Vec3::Y, up))
+            * Mat4::from_rotation_y(yaw);
+        let mut inset = |mat, center, half| block(canvas, mat, xf, center, half, 0.004);
+        inset(Mat::Plate, -Vec3::Y * 0.014, Vec3::new(0.36, 0.026, 0.23));
+        for z in [-0.17, 0.17] {
+            inset(
+                Mat::Steel,
+                Vec3::new(0.0, 0.016, z),
+                Vec3::new(0.35, 0.006, 0.025),
+            );
+        }
+        let lamp = if i % 4 == 1 {
+            Mat::RedAether
+        } else {
+            Mat::Copper
+        };
+        inset(
+            lamp,
+            Vec3::new(0.0, 0.016, 0.0),
+            Vec3::new(0.21, 0.006, 0.046),
+        );
+    }
 }
 
 /// Ridge tent on six poles with a zigzag valance that ends above head height.

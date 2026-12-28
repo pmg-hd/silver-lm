@@ -64,6 +64,8 @@ pub struct Animator {
     springs: Springs,
     blinker: Blinker,
     motion: Option<Motion>,
+    /// Switching to fists changes her stance even if she is standing still.
+    unarmed: bool,
     motion_time: f32,
     /// Seconds since the current motion started, in animation time.
     since: f32,
@@ -165,6 +167,7 @@ impl Animator {
             springs: Springs::default(),
             blinker: Blinker::new(1),
             motion: None,
+            unarmed: false,
             motion_time: 0.0,
             since: 0.0,
             clock: 0.0,
@@ -265,7 +268,10 @@ impl Animator {
 
         // --- Motion -----------------------------------------------------------------------
         let restarted = body.time + 1e-4 < self.motion_time && body.motion != Motion::Ground;
-        let changed = !fresh && (self.motion != Some(body.motion) || restarted);
+        let swapped = self.unarmed != actor.loadout.unarmed
+            && matches!(body.motion, Motion::Ground | Motion::ParryStance);
+        self.unarmed = actor.loadout.unarmed;
+        let changed = !fresh && (self.motion != Some(body.motion) || restarted || swapped);
         if fresh || changed {
             self.performer.enter(body.motion, self.motion);
         }
@@ -632,7 +638,7 @@ impl Animator {
 
         // The bracer points at whatever the grapple is flying to.
         let owns_hand =
-            take.hands[RIGHT] > 0.0 || matches!(body.motion, Motion::TakeSword | Motion::Interact);
+            take.hands[RIGHT] > 0.0 || matches!(body.motion, Motion::TakeSword | Motion::TakePistols | Motion::Interact);
         let shoulder = rig.position(h.upperarm[RIGHT]);
         let reach = body
             .reach
@@ -846,6 +852,9 @@ fn settle(current: f32, target: f32, rate: f32, dt: f32, fresh: bool) -> f32 {
 fn transition(from: Option<Motion>, to: Motion) -> f32 {
     use Motion::*;
     match (from, to) {
+        // The first jab reaches him in about a tenth of a second.
+        (_, Melee { .. }) => 0.07,
+        (Some(Melee { .. }), Ground | Crouch) => 0.17,
         (
             Some(Light { .. } | AirLight { .. } | Launcher),
             Light { .. } | AirLight { .. } | Launcher,
@@ -870,7 +879,7 @@ fn transition(from: Option<Motion>, to: Motion) -> f32 {
         (Some(Air | JumpStart), Air) => 0.25,
         // Whoever is struck down falls at once.
         (_, Death) => 0.18,
-        (Some(Wake | Talk | Dormant | TakeSword), _) | (_, Dormant | Talk | Wake) => 0.45,
+        (Some(Wake | Talk | Dormant | TakeSword | TakePistols), _) | (_, Dormant | Talk | Wake) => 0.45,
         (_, Swim | Dive) => 0.40,
         (Some(Swim | Dive), _) => 0.35,
         _ => 0.26,

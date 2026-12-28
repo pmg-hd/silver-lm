@@ -1,11 +1,12 @@
 //! What Silver carries: sword and pistols, when they are in her hands, and shooting.
 
+use crate::input::Controls;
 use glam::Vec3;
 use slm_core::duet::{Mark, duet};
 use slm_core::events::GameEvent;
 use slm_core::input::Buttons;
 use slm_core::math::{approach, damp, flat, yaw_forward};
-use slm_core::view::{ActorId, Loadout};
+use slm_core::view::{ActorId, CombatStyle, Loadout};
 
 use super::{Ctx, Player, State};
 use crate::combat::shots::Bullet;
@@ -20,6 +21,7 @@ const GUN_LINE: f32 = 0.79;
 /// Weapons she owns and how far out they are.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Arms {
+    pub fists: bool,
     pub sword: bool,
     pub pistols: bool,
     /// Seconds the sword remains in her hand.
@@ -34,6 +36,7 @@ impl Arms {
     /// Everything from the altar.
     pub fn all() -> Self {
         Self {
+            fists: true,
             sword: true,
             pistols: true,
             ..Self::default()
@@ -42,6 +45,7 @@ impl Arms {
 
     pub(super) fn view(&self) -> Loadout {
         Loadout {
+            unarmed: false,
             has_sword: self.sword,
             has_pistols: self.pistols,
             sword_out: self.sword_out,
@@ -73,6 +77,8 @@ pub struct Guns {
     hip: f32,
     /// Seconds of this flight spent floating behind the pistols.
     floated: f32,
+    /// A quick tap must survive drawing the pistols or recovering from a cut.
+    queued: f32,
 }
 
 impl Default for Guns {
@@ -89,6 +95,7 @@ impl Default for Guns {
             rest: 0.0,
             hip: 0.0,
             floated: 0.0,
+            queued: 0.0,
         }
     }
 }
@@ -108,6 +115,59 @@ impl Guns {
 }
 
 impl Player {
+    pub(crate) fn equip_sword(&mut self) {
+        self.arms.fists = true;
+        self.arms.sword = true;
+        self.style = CombatStyle::Sword;
+        self.style_chosen = false;
+        self.combo.next = 0;
+    }
+
+    /// Introduce hand combat in the forecourt, but never override a choice by the player.
+    pub(crate) fn select_style(&mut self, controls: &mut Controls, brawl: bool) {
+        use CombatStyle::{Pistols, Sword, Unarmed};
+        if !self.arms.sword {
+            self.style = Unarmed;
+            return;
+        }
+        let chosen = if controls.pressed(Buttons::UNARMED) {
+            Some(Unarmed)
+        } else if controls.pressed(Buttons::SWORD) {
+            Some(Sword)
+        } else if self.arms.pistols && controls.pressed(Buttons::PISTOLS) {
+            Some(Pistols)
+        } else if controls.pressed(Buttons::STYLE_NEXT | Buttons::STYLE_PREV) {
+            let forward = controls.pressed(Buttons::STYLE_NEXT);
+            Some(if !self.arms.pistols {
+                if self.style == Sword { Unarmed } else { Sword }
+            } else {
+                match (self.style, forward) {
+                    (Unarmed, true) | (Pistols, false) => Sword,
+                    (Sword, true) | (Unarmed, false) => Pistols,
+                    (Pistols, true) | (Sword, false) => Unarmed,
+                }
+            })
+        } else {
+            None
+        };
+        self.style_chosen |= chosen.is_some();
+        let next = chosen.unwrap_or(if self.style_chosen {
+            self.style
+        } else if brawl {
+            Unarmed
+        } else {
+            Sword
+        });
+        if next != self.style {
+            self.style = next;
+            self.combo.next = 0;
+            self.holster();
+            if !controls.pressed(Buttons::LIGHT) {
+                controls.forget(Buttons::LIGHT);
+            }
+        }
+    }
+
     /// Whether the hands are free to hold pistols.
     fn can_shoot(&self) -> bool {
         match self.state {
@@ -127,7 +187,20 @@ impl Player {
     pub(super) fn guns_step(&mut self, ctx: &mut Ctx) {
         let dt = ctx.dt;
         let held = ctx.controls.held(Buttons::AIM);
-        let trigger = ctx.controls.held(Buttons::FIRE);
+        let selected = self.style == CombatStyle::Pistols;
+        let primary = if selected {
+            Buttons::FIRE | Buttons::LIGHT
+        } else {
+            Buttons::FIRE
+        };
+        if selected {
+            ctx.controls.forget(Buttons::LIGHT);
+        }
+        if self.arms.pistols && ctx.controls.pressed(primary) {
+            self.guns.queued = t::ATTACK_BUFFER;
+        }
+        self.guns.queued = (self.guns.queued - dt).max(0.0);
+        let trigger = ctx.controls.held(primary) || self.guns.queued > 0.0;
         let able = self.arms.pistols && self.can_shoot() && !self.is_swallowing();
         let guns = &mut self.guns;
         for recoil in &mut guns.recoil {
@@ -201,6 +274,7 @@ impl Player {
         *ctx.acts |= PlayerActs::SHOOT;
         self.guns.recoil[usize::from(!left)] = 0.0;
         self.guns.left = !left;
+        self.guns.queued = 0.0;
         self.guns.rest = t::SHOT_INTERVAL;
         self.guns.spread = (self.guns.spread + 0.16).min(1.0);
     }
@@ -225,6 +299,7 @@ impl Player {
 
     /// Lowers the pistols at once.
     pub(super) fn holster(&mut self) {
+        self.guns.queued = 0.0;
         self.guns.hip = 0.0;
         self.guns.raised = false;
         self.guns.aiming = false;
@@ -247,16 +322,12 @@ impl Player {
     /// Weapons appear and vanish by themselves.
     pub(super) fn arms_step(&mut self, ctx: &mut Ctx) {
         let dt = ctx.dt;
+        let bare = self.style == CombatStyle::Unarmed;
         let using = matches!(
             self.state,
-            State::Attack(_)
-                | State::Plunge { .. }
-                | State::Guard { .. }
-                | State::Deflect
-                | State::Takedown(_)
-                | State::Leap(_)
-                | State::Counter(_)
-        );
+            State::Plunge { .. } | State::Takedown(_) | State::Leap(_) | State::Counter(_)
+        ) || matches!(self.state, State::Attack(a) if !a.unarmed)
+            || (!bare && matches!(self.state, State::Guard { .. } | State::Deflect));
         let hands_busy = matches!(
             self.state,
             State::Swim
@@ -271,9 +342,11 @@ impl Player {
             .foes
             .iter()
             .any(|f| f.alert && flat(f.center - self.pos).length() < 14.0);
-        if using {
+        if self.style != CombatStyle::Sword {
+            self.arms.ready = 0.0;
+        } else if using || threatened {
             self.arms.ready = SHEATHE;
-        } else if !threatened {
+        } else {
             self.arms.ready = (self.arms.ready - dt).max(0.0);
         }
         let taking =
@@ -282,17 +355,24 @@ impl Player {
             && !self.guns.raised
             && !hands_busy
             && self.drinking.is_none()
-            && (self.arms.ready > 0.0 || taking);
-        if using && self.arms.sword_out < 0.1 {
+            && (using
+                || taking
+                || self.arms.ready > 0.0 && !matches!(self.state, State::Attack(a) if a.unarmed));
+        if using && out && self.arms.sword_out < 0.1 {
             ctx.events.push(GameEvent::SwordDraw { pos: self.center() });
         }
-        let speed = if using { 0.05 } else { 0.16 };
+        let speed = if using || bare { 0.05 } else { 0.16 };
         self.arms.sword_out =
             approach(self.arms.sword_out, if out { 1.0 } else { 0.0 }, dt / speed);
         let raised = if self.guns.raised { 1.0 } else { 0.0 };
-        self.arms.pistols_out = approach(self.arms.pistols_out, raised, dt / 0.09);
+        self.arms.pistols_out = if matches!(self.state, State::TakePistols) && self.arms.pistols {
+            ((2.13 - self.time) / 0.32).clamp(0., 1.)
+        } else {
+            approach(self.arms.pistols_out, raised, dt / 0.09)
+        };
 
         let cutting = match self.state {
+            State::Attack(a) if a.charge > 0.0 && a.charge < t::SWORD_CHARGE => false,
             State::Attack(a) => (a.cut.contact - 0.09..a.cut.contact + 0.13).contains(&self.time),
             State::Plunge { landed } => !landed && self.time > t::PLUNGE_HANG,
             State::Takedown(_) => {
@@ -308,15 +388,24 @@ impl Player {
             }
             _ => false,
         };
-        self.arms.trail = if cutting { 1.0 } else { 0.0 };
-        let strong = matches!(self.state, State::Attack(a)
-            if a.bonus > 1.0 || matches!(a.kind, StrikeKind::Launcher | StrikeKind::Light(3)));
+        self.arms.trail = if cutting && out { 1.0 } else { 0.0 };
+        let strong = match self.state {
+            State::Attack(a) => {
+                a.bonus > 1.0 || matches!(a.kind, StrikeKind::Launcher | StrikeKind::Light(3))
+            }
+            State::Leap(leap) => leap.bonus > 1.0,
+            _ => false,
+        };
         let glow = if strong
             || matches!(
                 self.state,
                 State::Plunge { .. } | State::Deflect | State::Counter(_)
             ) {
             1.0
+        } else if let State::Attack(a) = self.state
+            && a.charge > 0.0
+        {
+            a.charge / t::SWORD_CHARGE
         } else if self.combo.riposte > 0.0 {
             0.7
         } else {

@@ -24,6 +24,13 @@ pub fn sim_with(feet: Vec3, yaw: f32, encounters: &[Encounter]) -> Sim {
             sim.enemies.skip(encounter, &mut sim.physics);
         }
     }
+    // Single-opponent recordings use the same flat training ring as before the expansion.
+    if let Some(guard) = sim.enemies.get_mut(Encounter::Guardian.first_id()) {
+        guard.post(terrain::point(0., -141.5), std::f32::consts::PI);
+    }
+    if encounters.contains(&Encounter::Drones) {
+        sim.enemies.spawn(Encounter::Drones, &mut sim.physics);
+    }
     sim.player.arms = Arms::all();
     sim.level.sword_in_altar = false;
     sim.place(feet, yaw);

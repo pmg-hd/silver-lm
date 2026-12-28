@@ -8,7 +8,11 @@ use glam::{Quat, Vec2, Vec3};
 use slm_core::input::{Buttons, InputFrame};
 use slm_core::math::{damp_angle, flat, smoothstep, yaw_forward, yaw_of};
 use slm_core::view::{ActorKind, ActorView, BeamView, BodyState, Fx, Loadout, Motion};
-use slm_level::{Lesson, metrics};
+use slm_level::{
+    Lesson,
+    causeway::{LANDING, LEDGE, TAKEOFF},
+    metrics,
+};
 
 use crate::input::Controls;
 use crate::player::{Ctx, Player, State, ViewDir};
@@ -80,8 +84,8 @@ fn script(lesson: Lesson) -> Option<(Vec3, Vec<Act>)> {
     let running = |s: &State| matches!(s, State::WallRun(_));
     let acts = match lesson {
         Lesson::Move => {
-            let start = Vec3::new(1.7, 0.0, 0.6);
-            return Some((start, vec![go([0.4, 0.0, -14.0], PastZ(-11.0))]));
+            let start = Vec3::new(1.7, 0.0, 100.6);
+            return Some((start, vec![go([0.4, 0.0, 86.0], PastZ(89.0))]));
         }
         Lesson::Stealth => {
             // Along the western grass, out of sight of the patrol.
@@ -92,7 +96,7 @@ fn script(lesson: Lesson) -> Option<(Vec3, Vec<Act>)> {
             ];
             return Some((spot(-10.5, -143.6), acts));
         }
-        Lesson::Vault => vec![go([0.7, 0.0, -20.0], PastZ(-17.3))],
+        Lesson::Vault => vec![go([-1.8, 0.0, -20.0], PastZ(-17.3))],
         Lesson::Jump => vec![
             go([1.4, 0.0, -42.0], PastZ(-33.3)),
             go([1.4, 0.0, -42.0], Landed(-37.4)).hold(jump),
@@ -104,15 +108,15 @@ fn script(lesson: Lesson) -> Option<(Vec3, Vec<Act>)> {
             go([1.2, -0.3, -46.0], PastZ(-44.4)),
         ],
         Lesson::WallRun => vec![
-            go([1.9, -0.3, -47.0], PastZ(-45.2)),
-            go([2.0, -0.3, -58.0], Motion(running)).hold(jump),
-            go([1.6, -0.3, -64.0], Landed(-57.4)),
-            go([0.6, -0.3, -64.0], PastZ(-59.5)),
+            go([1.9, -0.3, TAKEOFF - 1.0], PastZ(TAKEOFF + 0.8)),
+            go([2.0, -0.3, LANDING - 0.6], Motion(running)).hold(jump),
+            go([1.6, -0.3, LEDGE + 2.0], Landed(LANDING)),
+            go([0.6, -0.3, LEDGE + 2.0], PastZ(LANDING - 2.1)),
         ],
         Lesson::Climb => vec![
-            go([1.4, -0.3, -67.0], PastZ(-64.3)),
-            go([1.4, 2.9, -70.0], Landed(-66.2)).hold(jump),
-            go([1.4, 2.9, -70.0], PastZ(-67.8)),
+            go([1.4, -0.3, LEDGE - 1.0], PastZ(LEDGE + 1.7)),
+            go([1.4, 2.9, LEDGE - 4.0], Landed(LEDGE - 0.2)).hold(jump),
+            go([1.4, 2.9, LEDGE - 4.0], PastZ(LEDGE - 1.8)),
         ],
         Lesson::Swing => {
             let ring = slm_level::layout().grapples[0].position;

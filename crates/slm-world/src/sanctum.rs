@@ -25,7 +25,9 @@ pub fn build() -> Canvas {
     pod_base(&mut canvas, r);
     crystals(&mut canvas, r);
     fallen_dome(&mut canvas, r);
-    canvas
+    let mut moved = Canvas::default();
+    moved.place(&canvas, at(Vec3::Z * slm_level::SANCTUM_Z));
+    moved
 }
 
 const DOME_RADIUS: f32 = 9.75;
@@ -334,7 +336,7 @@ fn corridor(canvas: &mut Canvas, r: &mut Rng) {
 /// Cradle of the stasis pod. Silver lies along Z with her feet towards the door; her back rests on
 /// the dais level, so the bed is a shallow basin.
 fn pod_base(canvas: &mut Canvas, r: &mut Rng) {
-    let c = layout().pod;
+    let c = layout().pod - Vec3::Z * slm_level::SANCTUM_Z;
     let xf = at(c);
     // Superellipse outline shared by basin and rim.
     let outline = |t: f32, w: f32, l: f32| {

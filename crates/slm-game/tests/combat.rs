@@ -52,6 +52,33 @@ fn wait_for_contact(pad: &mut Pad, lead: f32) {
 // --- Sword --------------------------------------------------------------------------------------
 
 #[test]
+fn a_held_opener_breaks_a_knights_shield_and_can_be_cancelled() {
+    let mut pad = awake_duel(1.8);
+    pad.wait(1.65);
+    let id = Encounter::Guardian.first_id();
+    pad.sim.enemies.get_mut(id).unwrap().shield = true;
+    let before = guardian(&pad.sim).health;
+    pad.hold(Buttons::LIGHT, 0.50);
+    assert_eq!(guardian(&pad.sim).health, before);
+    assert!(pad.sim.player.view(Vec3::NEG_Z).loadout.blade_charge > 0.4);
+    pad.hold(Buttons::LIGHT, 0.5);
+    assert!(before - guardian(&pad.sim).health > t::LIGHT[3].damage);
+    assert!(!guardian(&pad.sim).shield);
+
+    for button in [Buttons::PARRY, Buttons::DODGE] {
+        let mut pad = Pad::new(clear_field());
+        pad.hold(Buttons::LIGHT, 0.4);
+        pad.tap(button);
+        assert!(!matches!(pad.sim.player.state, State::Attack(_)));
+        pad.wait(0.7);
+        assert_eq!(
+            pad.count(|e| matches!(e, GameEvent::SwordSwing { heavy: true, .. })),
+            0
+        );
+    }
+}
+
+#[test]
 fn mashing_gives_the_whole_combo() {
     let mut pad = Pad::new(clear_field());
     let mut swings = Vec::new();
@@ -139,12 +166,12 @@ fn a_cut_closes_the_distance_and_connects() {
 }
 
 #[test]
-fn nothing_works_before_the_altar() {
+fn the_altar_only_grants_the_sword() {
     let mut sim = sim_with(Vec3::new(0.0, 3.0, -120.6), 0.0, &[]);
     sim.player.arms = Default::default();
     sim.level.sword_in_altar = true;
     let mut pad = Pad::new(sim);
-    for button in [Buttons::HEAVY, Buttons::PARRY, Buttons::AIM | Buttons::FIRE] {
+    for button in [Buttons::HEAVY, Buttons::AIM | Buttons::FIRE] {
         pad.hold(button, 0.2);
         assert_eq!(pad.motion(), Motion::Ground, "{button:?}");
     }
@@ -154,7 +181,7 @@ fn nothing_works_before_the_altar() {
     assert_eq!(pad.motion(), Motion::TakeSword);
     pad.wait(2.3);
     assert!(pad.acts.contains(PlayerActs::TAKE_WEAPONS));
-    assert!(pad.sim.player.arms.sword && pad.sim.player.arms.pistols);
+    assert!(pad.sim.player.arms.sword && !pad.sim.player.arms.pistols);
     assert!(!pad.sim.level.sword_in_altar);
     pad.tap(Buttons::LIGHT);
     pad.wait(0.05);
@@ -201,8 +228,10 @@ fn a_parry_is_judged_by_its_timing() {
         (0.10, true, false),
         (0.15, true, false),
         (0.20, true, false),
-        (0.25, false, true),
-        // On the very glint.
+        (0.25, true, false),
+        (t::PARRY_LEAD, true, false),
+        // An early press still catches the blow with an ordinary block.
+        (0.38, false, true),
         (0.42, false, true),
         (0.60, false, false),
     ] {
@@ -420,6 +449,51 @@ fn somebody_who_lands_on_her_slides_her_aside() {
 }
 
 #[test]
+fn locking_keeps_the_opponent_in_front_during_steps_and_dodges() {
+    for (stick, direction) in [
+        (Vec2::X, Vec3::X),
+        (Vec2::NEG_X, Vec3::NEG_X),
+        (Vec2::NEG_Y, Vec3::Z),
+        (Vec2::ZERO, Vec3::Z),
+    ] {
+        let (mut pad, id) = lone_trooper(5.0);
+        pad.tap(Buttons::LOCK_ON);
+        assert_eq!(pad.sim.combat.lock, Some(id));
+        pad.step(Buttons::DODGE, stick);
+        let State::Dodge(dodge) = pad.sim.player.state else {
+            panic!("expected a dodge");
+        };
+        assert!(dodge.dir.dot(direction) > 0.99);
+        assert!(dodge.local.dot(direction) > 0.99);
+        assert!(pad.sim.player.facing().dot(Vec3::NEG_Z) > 0.99);
+    }
+    let (mut pad, id) = lone_trooper(5.0);
+    pad.tap(Buttons::LOCK_ON);
+    for _ in 0..30 {
+        pad.step(Buttons::empty(), Vec2::X);
+    }
+    let player = &pad.sim.player;
+    let to = pad.sim.enemies.get(id).unwrap().pos - player.pos;
+    assert!(player.vel.x > 2.0 && player.facing().dot(to.normalize()) > 0.95);
+}
+
+#[test]
+fn flicks_are_relative_to_the_locked_target_while_the_camera_catches_up() {
+    use slm_game::combat::aim;
+    let (pad, _) = lone_trooper(5.0);
+    let view = pad.sim.camera.direction();
+    let template = aim::lockable(&pad.sim.enemies, None)[0];
+    let foes = [1, 2, 3, 4].map(|id| aim::Foe {
+        id,
+        center: view.eye + view.forward * 8.0 + Vec3::X * id as f32,
+        ..template
+    });
+    assert_eq!(aim::for_lock(&foes, view, Some(3), -1.0), Some(2));
+    assert_eq!(aim::for_lock(&foes, view, Some(3), 1.0), Some(4));
+    assert_eq!(aim::for_lock(&foes, view, Some(4), 1.0), None);
+}
+
+#[test]
 fn a_locked_view_does_not_whip_when_the_target_passes_overhead() {
     let (mut pad, id) = lone_trooper(3.0);
     pad.tap(Buttons::LOCK_ON);
@@ -473,24 +547,22 @@ fn arena(distance: f32) -> Pad {
 }
 
 #[test]
-fn the_shield_stops_blades_and_the_beam_tears_it_off() {
+fn the_shield_takes_damage_and_the_beam_tears_it_off_early() {
     let mut pad = arena(3.4);
     let id = Encounter::Warden.first_id();
     pad.wait(1.75);
     let health = pad.sim.enemies.get(id).unwrap().health;
     pad.tap(Buttons::LIGHT);
     pad.wait(0.3);
-    assert_eq!(
-        pad.sim.enemies.get(id).unwrap().health,
-        health,
-        "behind the shield"
-    );
+    let foe = pad.sim.enemies.get(id).unwrap();
+    assert!(foe.shield && foe.health <= health - t::LIGHT[0].damage);
+    assert!(pad.acts.contains(PlayerActs::HIT));
     assert!(pad.count(|e| matches!(e, GameEvent::SwordHit { .. })) > 0);
 
     pad.sim
         .place(slm_level::layout().warden + Vec3::Z * 11.0, 0.0);
     pad.wait(0.2);
-    // The first pull drags the shield aside, which lets a blade through for a moment.
+    // The first pull drags the shield aside, exposing it to stronger cuts.
     pad.hold(Buttons::GRAPPLE, 0.2);
     pad.until(2.0, "the shield dragged aside", |sim| {
         matches!(sim.enemies.get(id).unwrap().act, Act::Reel { .. })
@@ -525,6 +597,63 @@ fn the_shield_stops_blades_and_the_beam_tears_it_off() {
     let shields =
         |e: &GameEvent| matches!(e, GameEvent::Impact { hit, .. } if hit.thing == Thing::Shield);
     assert_eq!(pad.count(shields), 2, "it bounces once and stays");
+}
+
+#[test]
+fn cuts_break_the_shield_without_a_parry_and_keep_the_combo_going() {
+    let mut pad = arena(3.4);
+    let id = Encounter::Warden.first_id();
+    pad.wait(1.75);
+    let threshold = t::WARDEN_HEALTH * t::WARDEN_PHASES[0];
+    pad.sim.enemies.get_mut(id).unwrap().health = threshold + t::LIGHT[0].damage + 1.0;
+    pad.tap(Buttons::LIGHT);
+    pad.wait(0.2);
+    assert!(pad.sim.enemies.get(id).unwrap().shield);
+    pad.tap(Buttons::LIGHT);
+    pad.wait(0.4);
+    let foe = pad.sim.enemies.get(id).unwrap();
+    assert!(!foe.shield && foe.phase == 2 && foe.is_open());
+    assert!(foe.health < threshold, "the second cut carries through");
+    assert_eq!(
+        pad.count(|e| matches!(e, GameEvent::SwordSwing { combo: 1, .. })),
+        1
+    );
+    assert_eq!(pad.count(|e| matches!(e, GameEvent::ShieldTorn { .. })), 1);
+    let mut props = Vec::new();
+    pad.sim.combat.props(&mut props);
+    assert_eq!(props.len(), 1);
+}
+
+#[test]
+fn shots_hurt_the_warden_through_the_shield_and_during_the_last_transition() {
+    use slm_game::enemies::{Lift, Source, Wound};
+
+    let mut pad = arena(3.4);
+    pad.wait(1.75);
+    let foe = pad
+        .sim
+        .enemies
+        .get_mut(Encounter::Warden.first_id())
+        .unwrap();
+    let shot = Wound {
+        source: Source::Bullet,
+        damage: t::SHOT_DAMAGE,
+        stagger: t::SHOT_STAGGER,
+        dir: -foe.facing(),
+        push: 0.0,
+        lift: Lift::None,
+        point: foe.center(),
+    };
+    for (phase, fraction) in [2, 3].into_iter().zip(t::WARDEN_PHASES) {
+        let threshold = t::WARDEN_HEALTH * fraction;
+        foe.health = threshold + 0.5;
+        foe.take(&shot, &mut pad.sim.events);
+        assert_eq!(foe.phase, phase);
+        assert!(foe.health < threshold);
+        let before = foe.health;
+        foe.take(&shot, &mut pad.sim.events);
+        assert!(foe.health < before);
+    }
 }
 
 #[test]
@@ -1026,7 +1155,7 @@ fn a_defeat_starts_the_same_fight_again() {
     assert_eq!(pad.count(|e| matches!(e, GameEvent::PlayerDown { .. })), 1);
     let g = guardian(&pad.sim);
     assert_eq!(g.health, t::GUARDIAN_HEALTH);
-    assert!(g.pos.distance(slm_level::layout().guardian) < 6.0);
+    assert!(g.pos.distance(terrain::point(0., -141.5)) < 6.0);
     assert_eq!(
         pad.sim.enemies.status(Encounter::Guardian),
         Status::Fighting

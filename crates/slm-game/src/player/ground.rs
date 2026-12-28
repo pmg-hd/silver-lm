@@ -210,18 +210,23 @@ impl Player {
         if !ready || !ctx.controls.take(Buttons::DODGE) {
             return false;
         }
-        let wish = ctx.controls.wish;
+        // A queued sidestep keeps its direction even if the stick has since returned to centre.
+        let wish = ctx.controls.meant(Buttons::DODGE);
         self.dodge_from = self.pos;
         self.dodge_spent = false;
         *ctx.acts |= PlayerActs::DODGE;
-        let (dir, local) = if wish.length() > 0.2 {
-            let dir = wish.normalize();
-            // Without a locked target the body turns into the dash.
-            self.yaw = yaw_of(dir);
-            (dir, Vec3::NEG_Z)
+        let steered = wish.length() > 0.2;
+        if let Some(target) = ctx.foes.iter().find(|f| f.locked) {
+            self.yaw = yaw_of(target.toward(self.pos));
+        } else if steered {
+            self.yaw = yaw_of(wish);
+        }
+        let dir = if steered {
+            wish.normalize()
         } else {
-            (-self.facing(), Vec3::Z)
+            -self.facing()
         };
+        let local = Quat::from_rotation_y(-self.yaw) * dir;
         self.dodge_chain += 1;
         self.dodge_rest = DODGE_TIME + 0.45;
         self.invulnerable = DODGE_SAFE;
@@ -294,6 +299,13 @@ impl Player {
         if self.guns.raised {
             // Strafes: the feet go one way and the pistols point another.
             self.face(self.guns.direction(), 22.0, ctx.dt);
+            return self.walk(ctx);
+        }
+        // Circle a locked opponent. Sprinting still lets her break away at full speed.
+        if !ctx.controls.sprint()
+            && let Some(target) = ctx.foes.iter().find(|f| f.locked)
+        {
+            self.face(target.toward(self.pos), 16.0, ctx.dt);
             return self.walk(ctx);
         }
         // Below jogging speed the body leads with the intention, above it follows the motion.

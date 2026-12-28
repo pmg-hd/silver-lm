@@ -51,6 +51,8 @@ fn fight(who: &Fighter, encounter: Encounter, seed: u64) -> Result {
         Encounter::Guardian => terrain::point(0.0, layout.guardian.z + 6.0),
         Encounter::Drones => terrain::point(0.0, -136.0),
         Encounter::Camp => layout.troopers[0].points[0] + Vec3::Z * 12.0,
+        Encounter::Patrol | Encounter::Shield | Encounter::Vanguard => Vec3::new(0.,0.,-25.),
+        Encounter::Relief => slm_level::forecourt::center(),
         Encounter::Warden | Encounter::Arena => layout.warden + Vec3::Z * 9.0,
     };
     let mut sim = if encounter == Encounter::Arena {
@@ -202,7 +204,20 @@ fn the_guardian_teaches_to_defend() {
     );
 }
 
-/// Mashing does not get past the shield; somebody who defends half of the time usually wins.
+/// Attacking alone wears down the shield, but surviving the later phases takes defence.
+#[test]
+fn a_swordswoman_can_beat_the_warden_without_the_beam() {
+    let sword = Fighter {
+        defence: 1.0,
+        clever: false,
+    };
+    let run = fight(&sword, Encounter::Warden, 100);
+    assert!(
+        run.won && run.phases[1..].iter().all(|s| *s > 0.0),
+        "{run:?}"
+    );
+}
+
 #[test]
 fn the_warden_asks_for_everything() {
     let competent = survey(&COMPETENT, Encounter::Warden);

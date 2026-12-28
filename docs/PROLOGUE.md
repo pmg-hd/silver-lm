@@ -35,15 +35,16 @@ making progress (idle, bouncing against the obstacle, falling and retrying add e
 | 9 s | Button glyph beside the obstacle or beside Silver |
 | 18 s | Glyph plus a one or two word verb, and Silver mutters a short contextual line |
 
-Combat lessons follow the same ladder: the guardian's blade glints exactly one parry-lead before
-each swing; an echo stands beside Silver and parries in sync with it until she does it herself;
-only then a closing ring glyph appears on the attack. Three situations do not follow the ladder:
+The first reachable, parryable blow introduces the parry button in adaptive mode. Press as
+soon as it appears. Even a miss consumes the introduction. Later attacks keep the weapon
+glint, sound and directional warnings. An echo can demonstrate the timing beside Silver.
+Other combat lessons adapt to the situation.
 
 * Badly hurt with a vial at hand, the glyph of the vial comes after 2 s.
 * A blow with a red glint cannot be parried. The guardian's leaping slam is the first one; the clock
   of its hint only runs during such blows and is much shorter, above all after a failed parry.
-* While the Warden carries his shield, tearing it off comes before parrying, and every cut that
-  bounces off it counts as hesitation.
+* Between the Warden's attacks the grapple hint offers a shortcut while the shield is up.
+  Sword hits keep the combo going and do not count as hesitation.
 
 Options → Gameplay → Hints: *Adaptive* (default), *Echoes only*, *Off*.
 
@@ -53,18 +54,60 @@ Options → Gameplay → Hints: *Adaptive* (default), *Echoes only*, *Off*.
 | --- | --- | --- | --- | --- |
 | 0 | Title | Silver sleeps in the pod behind the logo | — | The title camera flies into the pod: no cut |
 | 1 | Sanctum | A tremor cracks the pod. Silver wakes alone | Look, move | One light shaft, one open door, petals flying out |
-| 2 | Corridor | Collapsed blocks | Vault | Knee-high rubble, running into it is enough |
+| 2 | Corridor | The path opens onto a colonnade before the first yard | Walking, optional vault | A clear centre aisle and rubble on the left |
+| 2b | Watch courts | Two groups of six soldiers, separated by a colonnade | Fists, kicks, counters and throws | Side rails protect the approach to the first gap |
 | 3 | Causeway | First view of Aetheris; the Meridian flickers | Jump, slide, wall run, climb | Safe gap, leaning slab, glowing glyph wall, ledge |
 | 4 | Chasm | — | Swing | A crystal ring that answers to her bracer |
-| 5 | Shrine | Silver takes back her sword and pistols; a guardian no longer recognises her | Combo, parry, dodge, launcher | One slow, honest opponent. His slam glints red: dodge it |
-| 6 | Garden | Two Syndicate drones find her | Pistols, soft lock, air combo | Enemies out of sword reach |
+| 5 | Shrine | Silver recovers her sword | Interact or light attack | Gilt arrows lead west along the gallery |
+| 5a | Dawn court | A knight wakes as Silver approaches | Combo, parry, dodge, launcher | The knight telegraphs his unblockable slam in red |
+| 5b | Western rampart | A shield bearer guards a second court 44 m beyond the first knight | Hold the opening light cut | A fully charged stroke breaks the shield |
+| 6 | Armoury | Silver takes both pistols from a second altar | Interact or light attack | She lifts them and stows them at her thighs |
+| 6b | Flight deck | A mixed patrol guards the return bridge | Pistols, soft lock, air combo | Three drones and five soldiers wait on the deck |
 | 7 | Camp | Troopers are drilling the garden | Stealth in tall grass, takedowns, cover | Tall grass flanks the camp; frontal attack is equally valid |
 | 7b | Lake (optional) | A sunken relic keeps a memory of the Order | Swim, dive, wetness | Something glows under the water |
+| 7c | Forecourt | Syndicate reinforcements take up positions by the gate | Chain attacks across targets, counter, grab and throw | Soldiers approach from both tents, with loose cargo on the flanks |
 | 8 | Gate | The counterweight still works | Pull | Same ring language as the swing |
-| 9 | Temple | The Dawn Warden guards the regulator core | Shield tear, everything in combat | Three phases, each asks for one thing learnt |
-| 10 | Temple | Soren Halberg thanks her for opening the way, takes the data and blows the supports | — | Dialogue plays while the player keeps control |
+| 9 | Temple | The Dawn Warden guards the regulator core | Shield tear, everything in combat | Wear down the shield or pull it off, aim at the core, survive the final strings |
+| 10 | Temple | Soren Halberg thanks her for opening the way, takes the data and blows the supports | — | The exchange lasts about 22 seconds. Silver stays playable. Waiting by the exit cuts it short and preserves the ten-second warning. |
 | 11 | Fracture | The bridge falls | — | Every traversal move at speed; no hints, except the glyph of an obstacle that caused three falls in a row |
-| 12 | Balcony | Aurelia on the horizon. Title card | — | — |
+| 12 | Balcony | Silver joins the echoes facing Aurelia. Title card | — | Once she steps onto the final balcony, the shot directs her last strides and the camera through the title. Restarting the checkpoint restores control. |
+
+### First wall run
+
+The first low slab opens onto 13 m of level ground. Silver can finish a full slide, stand up
+and follow the glowing chevrons towards the wall on her right. A 9 m gap still demands the wall. The escape
+keeps its shorter approach and longer crossing.
+
+### The relief
+
+All thirteen soldiers are posted around the tents at level load. Three leave their posts as
+Silver passes the drill. The first patrol faces the gate if
+the riflemen never raised the alarm. Silver can take the guards by surprise or aim high at the
+gate ring and slip through. The patrol also arrives if she bypasses the camp.
+
+Silver switches to fists here unless the player has chosen a style. Two punches lead into a
+spinning kick and a sword finisher. A perfect unarmed counter or a directed kick can send one
+soldier into another. The next four and then six soldiers run in from the flanks. Each group starts moving once
+at most one soldier remains in the previous group. Aim a light attack at another soldier to
+leap across the yard, parry an incoming blow from behind to turn and counter, or use the
+grapple button at close range and steer the throw into another soldier or a crate. Adaptive
+hints offer the relevant move when needed. The ring remains usable throughout the fight.
+
+Crossing into the hall ends the pursuit. A defeat or manual restart during the fight sends
+Silver to the camp checkpoint and restores the first patrol as she approaches. Riflemen
+already defeated stay down. The practice arena keeps its own layout and wave sizes.
+
+### Dawn Warden
+
+The Warden has 2,800 health. Once awake, he takes damage from the front throughout the fight.
+The bar drops immediately and briefly shows the health lost to a chain of hits.
+
+* The shield takes normal sword and pistol damage. At 80% health it comes off and the Warden
+  staggers. Two grapple pulls can bring him straight to that point. The first pulls him off balance.
+* Cuts around the shield or after it falls deal 20% extra damage. Shots to the revealed core
+  deal 2.2 times base damage. Perfect parries still set up a riposte and build stagger.
+* At 40% health he gathers himself for faster strings and a red slam. Hits during this transition
+  still count, including any damage that crossed the threshold.
 
 ## Controls
 
@@ -74,9 +117,10 @@ Options → Gameplay → Hints: *Adaptive* (default), *Echoes only*, *Off*.
 | Jump, climb | Space | A / ✕ |
 | Dodge (tap), sprint (hold) | Shift | B / ○ |
 | Crouch, slide, dive | C | L3 |
-| Light attack | Left mouse | X / □ |
+| Fists and kicks / sword / pistols | 1 / 2 / 3 | D-pad left / right to cycle |
+| Primary attack | Left mouse | X / □ |
 | Heavy attack (launcher, plunge) | R | Y / △ |
-| Parry | Q | LB / L1 |
+| Parry / hold sword guard against frontal fire | Q | LB / L1 |
 | Aim pistols / fire | Right mouse / left mouse while aiming | LT / RT |
 | Energy grapple | F | RB / R1 |
 | Interact | E | D-pad down |

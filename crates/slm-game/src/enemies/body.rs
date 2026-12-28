@@ -85,7 +85,8 @@ pub enum Act {
         yaw: f32,
         clock: f32,
     },
-    /// Flying out of her hands, or knocked over by somebody who does.
+    /// Flying out of her hands or bowled over. Even a lethal blow can launch
+    /// a body into another soldier before it lands.
     Thrown {
         /// Tells one throw from the next.
         serial: u32,
@@ -143,8 +144,8 @@ pub struct Wound {
 pub enum Effect {
     /// Nothing there to hurt.
     None,
-    /// Stopped by a shield.
-    Blocked,
+    /// Struck the shield, damaging its bearer without interrupting the combo.
+    ShieldHit,
     /// Mostly caught by a raised guard.
     Guarded,
     Hurt,
@@ -237,6 +238,10 @@ pub struct Enemy {
     /// Something else has its attention: deaf, and blind beyond a few steps. Set by the story.
     pub distracted: bool,
 
+    /// Visible at the tent, still waiting for the order to advance.
+    pub(super) reserve: bool,
+    /// Holds this position until the squad is alerted, including after a retry.
+    pub(super) sentry: bool,
     pub(super) home: Home,
     /// Last place where it saw or heard Silver.
     pub(super) clue: Vec3,
@@ -329,6 +334,8 @@ impl Enemy {
             searching: false,
             distracted: false,
             home,
+            reserve: false,
+            sentry: false,
             clue: Vec3::ZERO,
             clue_age: f32::MAX,
             call: None,
@@ -380,7 +387,7 @@ impl Enemy {
             Brain::Brawler(_) => Brain::Brawler(Brawler::default()),
             Brain::Drone(_) => {
                 // They do not fly in a second time.
-                if was_awake {
+                if was_awake && !self.sentry {
                     self.pos = self.home.route[1];
                 }
                 Brain::Drone(Drone::default())
@@ -399,6 +406,9 @@ impl Enemy {
         self.alert = (statue && was_awake)
             || self.kind == ActorKind::Drone
             || matches!(self.brain, Brain::Brawler(_));
+        if self.posted() {
+            self.alert = false;
+        }
         self.enter(if statue && !was_awake {
             Act::Dormant
         } else {
@@ -407,7 +417,11 @@ impl Enemy {
         self.sync(physics);
     }
 
-    /// Comes out of nowhere, softly.
+    fn posted(&self) -> bool {
+        self.reserve || self.sentry
+    }
+
+    /// Entrance effect for the practice arena.
     pub(super) fn arrive(&mut self) {
         self.arriving = ARRIVAL;
     }
@@ -446,6 +460,7 @@ impl Enemy {
         if self.alert || !self.alive() {
             return;
         }
+        self.reserve = false;
         self.alert = true;
         self.awareness = 1.0;
         self.searching = false;
@@ -458,7 +473,7 @@ impl Enemy {
     // --- Questions ----------------------------------------------------------------------------
 
     pub fn alive(&self) -> bool {
-        !matches!(self.act, Act::Dead)
+        self.health > 0.0 && !matches!(self.act, Act::Dead)
     }
 
     /// Takes part in a fight right now.
@@ -534,6 +549,7 @@ impl Enemy {
             return t::BRAWLER_HEALTH;
         }
         match self.kind {
+            ActorKind::Guardian if self.id == Encounter::Guardian.first_id() + 1 => 320.0,
             ActorKind::Guardian => t::GUARDIAN_HEALTH,
             ActorKind::Warden => t::WARDEN_HEALTH,
             ActorKind::Drone => t::DRONE_HEALTH,
@@ -620,11 +636,11 @@ impl Enemy {
     }
 
     pub(super) fn just_fell(&self) -> bool {
-        matches!(self.act, Act::Dead) && self.time <= crate::STEP
+        !self.alive() && self.time <= crate::STEP
     }
 
     pub(super) fn vanished(&self) -> bool {
-        matches!(self.act, Act::Dead) && self.time > t::CORPSE_TIME + t::DISSOLVE_TIME
+        !self.alive() && self.time > t::CORPSE_TIME + t::DISSOLVE_TIME
     }
 
     // --- Simulation ---------------------------------------------------------------------------
@@ -632,6 +648,9 @@ impl Enemy {
     pub(super) fn step(&mut self, scene: &mut Scene) {
         let dt = scene.dt;
         self.time += dt;
+        if self.posted() && !self.alert && matches!(self.act, Act::Free) {
+            return;
+        }
         self.unhurt += dt;
         self.tumble += dt;
         self.recoil += dt;
@@ -906,7 +925,12 @@ impl Enemy {
         }
         let lost = self.pos.y < kill_height(self.pos.z) || self.time > FLIGHT_LIMIT;
         if lost || drowned(self.pos) {
-            self.perish(scene.events);
+            if self.alive() {
+                self.perish(scene.events);
+            } else {
+                // Already counted at the point of impact. Keep the dissolve clock.
+                self.act = Act::Dead;
+            }
         }
     }
 
@@ -960,6 +984,8 @@ impl Enemy {
             self.enter(Act::Floored {
                 seconds: t::ENEMY_FLOORED,
             });
+        } else {
+            self.act = Act::Dead;
         }
     }
 
@@ -1056,7 +1082,7 @@ impl Enemy {
     // --- Being hit ----------------------------------------------------------------------------
 
     /// Resistances by kind: `(damage, stagger)` factors.
-    fn resistance(&self, wound: &Wound) -> (f32, f32) {
+    fn resistance(&self, wound: &Wound, shield_hit: bool) -> (f32, f32) {
         let bullet = wound.source == Source::Bullet;
         let weak = self
             .weak_point()
@@ -1065,19 +1091,18 @@ impl Enemy {
         let guard = if self.exposed() { 1.0 } else { t::GUARDED };
         match self.kind {
             ActorKind::Guardian if bullet => (t::GUARDIAN_BULLETS, t::GUARDIAN_POISE),
+            ActorKind::Guardian if shield_hit => (0.55, t::GUARDIAN_POISE),
             ActorKind::Guardian => (guard, t::GUARDIAN_POISE),
             ActorKind::Warden if weak => (t::WARDEN_CORE_BONUS, 0.6),
             ActorKind::Warden if bullet => (t::WARDEN_BULLETS, t::WARDEN_POISE),
-            ActorKind::Warden => (guard, t::WARDEN_POISE),
+            ActorKind::Warden if shield_hit => (1.0, t::WARDEN_POISE),
+            ActorKind::Warden => (t::WARDEN_UNSHIELDED, t::WARDEN_POISE),
             _ => (bonus, 1.0),
         }
     }
 
     pub fn take(&mut self, wound: &Wound, events: &mut Vec<GameEvent>) -> Effect {
-        if matches!(
-            self.act,
-            Act::Dead | Act::Dormant | Act::Rising | Act::Gather
-        ) {
+        if !self.alive() || matches!(self.act, Act::Dormant | Act::Rising) {
             return Effect::None;
         }
         if matches!(self.act, Act::Seized) && wound.source != Source::Takedown {
@@ -1103,11 +1128,9 @@ impl Enemy {
             self.alarm(events);
         }
         let front = flat(wound.dir).dot(self.facing()) < 0.25;
-        if self.shield && front && !self.exposed() && wound.source != Source::Takedown {
-            self.flash = 0.35;
-            return Effect::Blocked;
-        }
-        let (toughness, poise) = self.resistance(wound);
+        let shield_hit =
+            self.shield && front && !self.exposed() && wound.source != Source::Takedown;
+        let (toughness, poise) = self.resistance(wound, shield_hit);
         let open = self.is_open() || self.is_juggled();
         let floored = self.is_floored();
         let bonus = match open {
@@ -1130,16 +1153,21 @@ impl Enemy {
             wound.source,
             Source::Blade | Source::Launcher | Source::Plunge
         );
-        let guarded = heavy && blade && !self.exposed();
+        let guarded = self.kind == ActorKind::Guardian && blade && !self.exposed();
         self.flash = if guarded { 0.45 } else { 1.0 };
         self.health -= damage;
-        if self.shield {
-            // The first phase only ends when the shield comes off.
-            self.health = self.health.max(t::WARDEN_HEALTH * t::WARDEN_PHASES[0]);
-        }
         if self.health <= 0.0 {
             self.die(wound, events);
             return Effect::Killed;
+        }
+        let breaks_at = if self.kind == ActorKind::Guardian {
+            self.max_health() * 0.55
+        } else {
+            t::WARDEN_HEALTH * t::WARDEN_PHASES[0]
+        };
+        if self.shield && self.health <= breaks_at {
+            self.tear_shield(events);
+            return Effect::Broken;
         }
         if let Brain::Warden(_) = self.brain
             && self.change_phase(events)
@@ -1210,7 +1238,9 @@ impl Enemy {
         } else if heavy && wound.source == Source::Plunge && !was_open && !self.is_attacking() {
             self.enter(Act::Reel { seconds: 0.45 });
         }
-        if guarded {
+        if shield_hit {
+            Effect::ShieldHit
+        } else if guarded {
             Effect::Guarded
         } else {
             Effect::Hurt
@@ -1344,6 +1374,7 @@ impl Enemy {
 
     /// Hit by somebody flying: he flies too, one link further down the row.
     pub fn bowl_over(&mut self, velocity: Vec3, serial: u32, depth: u8) {
+        self.lying = !self.alive();
         self.hurl(velocity, serial);
         self.tumble = UPRIGHT;
         self.act = Act::Thrown {
@@ -1427,8 +1458,10 @@ impl Enemy {
         }
         let at = self.center() + self.facing() * 0.7;
         events.push(GameEvent::ShieldTorn { pos: at });
-        self.health = self.health.min(t::WARDEN_HEALTH * t::WARDEN_PHASES[0]);
-        self.phase = 2;
+        if self.kind == ActorKind::Warden {
+            self.health = self.health.min(t::WARDEN_HEALTH * t::WARDEN_PHASES[0]);
+            self.phase = 2;
+        }
         self.break_guard(events);
         Some(at)
     }
@@ -1495,7 +1528,6 @@ impl Enemy {
             return false;
         }
         self.phase = 3;
-        self.health = t::WARDEN_HEALTH * t::WARDEN_PHASES[1];
         self.stagger = 0.0;
         self.enter(Act::Gather);
         events.push(GameEvent::Quake {
@@ -1559,14 +1591,14 @@ impl Enemy {
             Act::Aim { .. } => 2.4,
             Act::Open => 0.45 + 0.25 * (self.time * 14.0).sin(),
             Act::Gather => 3.0,
-            Act::Dead => 0.0,
+            _ if !self.alive() => 0.0,
             _ => 1.0,
         }
     }
 
     pub fn view(&self) -> ActorView {
         let (motion, progress) = self.motion();
-        let dead = matches!(self.act, Act::Dead);
+        let dead = !self.alive();
         let dissolve = if dead {
             ((self.time - t::CORPSE_TIME) / t::DISSOLVE_TIME).clamp(0.0, 1.0)
         } else {

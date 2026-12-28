@@ -810,6 +810,17 @@ pub fn plants() -> Vec<Grove> {
     ] {
         near[kind].push(stand(Vec3::new(x, y, z), r.range(0.0, TAU), scale));
     }
+    // Keep the middle of both new walks clear, including trees on the old ledges below.
+    for grove in &mut near {
+        grove.retain(|m| {
+            let p = m.w_axis;
+            !(p.x < -7. && (-129.0..-118.).contains(&p.z)
+                || p.x < -16. && (-146.0..-135.).contains(&p.z))
+        });
+    }
+    for (kind, base, scale) in slm_level::court_trees() {
+        near[kind].push(stand(base, r.range(0., TAU), scale));
+    }
     let mut groves: Vec<Grove> = Vec::new();
     let names = [
         "tree_blossom_a",
@@ -936,7 +947,81 @@ pub fn build() -> Canvas {
     paving(&mut canvas, r);
     ledges(&mut canvas, r);
     lake_life(&mut canvas, r);
+    cloister(&mut canvas, r);
     canvas
+}
+
+/// Inlaid courts, the twin shrine and a trail of gilt feathers at the turns.
+fn cloister(canvas: &mut Canvas, r: &mut Rng) {
+    for (x, y, z, radius) in [
+        (0., 0., 46., 8.),
+        (0., 0., 4., 9.),
+        (-63., 3., -141.5, 8.5),
+        (-107., 3., -141.5, 9.),
+        (-146., 3., -160., 5.2),
+        (-89., 3., -180., 12.),
+    ] {
+        let c = Vec2::new(x, z);
+        inlay_ring(canvas, c, (radius, radius + 0.48), y + 0.024, 1);
+        inlay_ring(canvas, c, (radius - 0.42, radius - 0.26), y + 0.024, 0);
+    }
+    let center = Vec3::new(-146., 3.3, -160.);
+    for side in [-1., 1.] {
+        let p = center + Vec3::new(2.28 * side, 0., -0.72);
+        for (dx, dz, h) in [(0., 0., 2.7), (-0.48, 0.2, 1.28), (0.36, 0.35, 1.65)] {
+            crystal(
+                canvas,
+                p + Vec3::new(dx * side, 0., dz),
+                Vec3::new(dx * side * 0.55, 1., 0.),
+                h,
+                h * 0.14,
+                r,
+            );
+        }
+    }
+    let halo = at(center + Vec3::new(0., 2.24, -1.45)) * Mat4::from_rotation_x(PI / 2.);
+    for (radius, thickness, mat) in [
+        (2.51, 0.075, Mat::Gold),
+        (2.34, 0.028, Mat::Aether),
+        (2.88, 0.042, Mat::Gold),
+    ] {
+        crate::ornament::hoop(canvas.on(mat), halo, radius, Vec2::splat(thickness), 80);
+    }
+    for (x, z, dir) in [
+        (-8.5, -123.5, Vec3::NEG_X),
+        (-15., -123.5, Vec3::NEG_X),
+        (-63., -124., Vec3::NEG_Z),
+        (-74., -141.5, Vec3::NEG_X),
+        (-119., -141.5, Vec3::NEG_X),
+        (-146., -141.5, Vec3::NEG_Z),
+        (-146., -179.5, Vec3::X),
+        (-69., -180., Vec3::X),
+        (-44., -180., Vec3::Z),
+        (-44., -141., Vec3::X),
+    ] {
+        let p = Vec3::new(x, 3.035, z);
+        let frame = Mat4::from_cols(
+            dir.cross(Vec3::Y).extend(0.),
+            dir.extend(0.),
+            Vec3::Y.extend(0.),
+            p.extend(1.),
+        );
+        for i in 0..3 {
+            let y = i as f32 * 0.72;
+            let mat = if i == 1 { Mat::Aether } else { Mat::Gold };
+            stroke(
+                canvas.on(mat),
+                frame,
+                &[
+                    Vec2::new(-0.86, y),
+                    Vec2::new(0., y + 0.56),
+                    Vec2::new(0.86, y),
+                ],
+                0.105,
+                false,
+            );
+        }
+    }
 }
 
 /// Separate from [`build`] only so both can run in parallel.

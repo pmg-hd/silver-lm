@@ -87,9 +87,11 @@ impl Player {
             State::Pull(_) => Motion::Pull,
             State::Swim => Motion::Swim,
             State::Dive { .. } => Motion::Dive,
+            State::Attack(a) if a.is_riposte() => Motion::Melee { step: 1 },
             State::Attack(a) => match a.kind {
                 StrikeKind::Air(step) => Motion::AirLight { step },
                 StrikeKind::Launcher => Motion::Launcher,
+                StrikeKind::Light(step) if a.unarmed => Motion::Melee { step },
                 StrikeKind::Light(step) => Motion::Light { step },
                 // These have states of their own.
                 StrikeKind::Plunge
@@ -105,6 +107,7 @@ impl Player {
             State::Takedown(_) => Motion::Takedown,
             State::Fallen => Motion::Death,
             State::TakeSword => Motion::TakeSword,
+            State::TakePistols => Motion::TakePistols,
             State::Leap(leap) => Motion::Leap { style: leap.style },
             State::Counter(c) => lead(c.duet),
             State::Hold(hold) => lead(hold.duet),
@@ -151,7 +154,7 @@ impl Player {
             State::Hurt => (self.time / tuning::HURT_TIME).min(1.0),
             State::Floored => (self.time / tuning::FLOORED_TIME).min(1.0),
             State::Takedown(_) => (self.time / tuning::TAKEDOWN_TIME).min(1.0),
-            State::TakeSword => (self.time / TAKE_SWORD_TIME).min(1.0),
+            State::TakeSword | State::TakePistols => (self.time / TAKE_SWORD_TIME).min(1.0),
             State::Leap(leap) => leap.progress(self.time),
             State::Counter(c) => (c.clock / duet(c.duet).length).min(1.0),
             State::Hold(h) => (h.clock / duet(h.duet).length).clamp(0.0, 1.0),
@@ -208,6 +211,7 @@ impl Player {
             State::Vault(v) if (0.12..0.72).contains(&(self.time / v.duration)) => {
                 (Some(v.hands), None)
             }
+            State::TakePistols => (None, Some(slm_level::PISTOL_ALTAR + Vec3::Y * 0.15)),
             State::TakeSword => (None, Some(super::strike::altar_grip())),
             State::Swing(_) => (None, Some(feet + up * RAISED_HAND)),
             _ => (None, self.beam_target().map(|to| self.arm_towards(to))),
@@ -236,7 +240,12 @@ impl Player {
             position: feet,
             rotation,
             body,
-            loadout: self.arms.view(),
+            loadout: slm_core::view::Loadout {
+                unarmed: self.arms.fists
+                    && self.style == slm_core::view::CombatStyle::Unarmed
+                    && !self.guns.raised,
+                ..self.arms.view()
+            },
             fx: Fx {
                 wetness: self.wetness,
                 hero: 1.0,
@@ -383,7 +392,8 @@ impl Player {
             | State::Floored
             | State::Takedown(_)
             | State::Fallen
-            | State::TakeSword => (Pace::Calm, None),
+            | State::TakeSword
+            | State::TakePistols => (Pace::Calm, None),
         };
         CameraCue {
             feet: self.drawn_feet(),

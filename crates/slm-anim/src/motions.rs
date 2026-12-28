@@ -18,6 +18,8 @@ use crate::ik::{self, Reach, hand_rotation, hand_with_palm};
 use crate::layers::{self, ArmPose, Grip, mirrored, sign};
 use crate::skeleton::{Humanoid, LEFT, Pose, RIGHT, Rig, Skeleton, nlerp};
 
+mod melee;
+
 /// How a kind of actor carries itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Bearing {
@@ -383,12 +385,13 @@ impl Performer {
             Motion::Pull => pull(shot, t, p),
             Motion::Swim => swim(shot),
             Motion::Dive => dive(shot),
+            Motion::Melee { step } => melee::strike(shot, step, p),
             Motion::Light { step } => light(shot, step, p),
             Motion::Launcher => launcher(shot, p),
             Motion::AirLight { step } => air_light(shot, step, p),
             Motion::Plunge => plunge(shot, t),
-            Motion::ParryStance => parry_stance(shot, t),
-            Motion::ParryDeflect => parry_deflect(shot, t),
+            Motion::ParryStance => melee::guard(shot, None),
+            Motion::ParryDeflect => melee::guard(shot, Some(t)),
             Motion::Dodge { dir } => dodge(shot, dir, p),
             Motion::Takedown => Take::action(shot.rig(shot.cuts(TAKEDOWN, p)), Footing::Clip),
             Motion::Hurt => hurt(shot, t, self.reaction),
@@ -396,6 +399,7 @@ impl Performer {
             Motion::Death => death(shot, t),
             Motion::Wake => wake(shot, p),
             Motion::Interact => interact(shot, t),
+            Motion::TakePistols => take_pistols(shot,p),
             Motion::TakeSword => take_sword(shot, p),
             Motion::Drink => self.drink(shot, t, p),
             Motion::Dormant => dormant(shot),
@@ -551,6 +555,9 @@ impl Performer {
 
     fn idle_rig<'a>(&self, shot: &'a Shot<'a>) -> Rig<'a> {
         match shot.bearing {
+            Bearing::Heroine if shot.actor.loadout.unarmed && shot.body().aim.is_none() => {
+                melee::ready(shot)
+            }
             Bearing::Heroine => heroine_idle(shot, self.idle, self.ready),
             Bearing::Colossus => colossus_idle(shot),
             Bearing::Soldier => {
@@ -1803,40 +1810,6 @@ fn plunge<'a>(shot: &'a Shot<'a>, t: f32) -> Take<'a> {
     }
 }
 
-fn parry_stance<'a>(shot: &'a Shot<'a>, t: f32) -> Take<'a> {
-    let mut rig = shot.rig(shot.clip(ClipId::SwordBlock, (0.10 + t * 1.2).min(0.45)));
-    refine(shot, &mut rig);
-    Take {
-        look: 0.6,
-        breath: 0.4,
-        ..Take::action(rig, Footing::Clip)
-    }
-}
-
-/// The guard gives in to the blow for an instant and throws it aside.
-fn parry_deflect<'a>(shot: &'a Shot<'a>, t: f32) -> Take<'a> {
-    let h = shot.h;
-    let mut rig = shot.rig(shot.clip(ClipId::SwordBlock, 0.30 + (t * 0.8).min(0.55)));
-    let hit = (-t * 26.0).exp();
-    let sweep = smoothstep(0.03, 0.13, t) * (1.0 - smoothstep(0.22, 0.60, t));
-    layers::bend_spine(
-        &mut rig,
-        h,
-        Quat::from_rotation_x(0.16 * hit) * Quat::from_rotation_y(0.18 * hit - 0.55 * sweep),
-    );
-    rig.turn(
-        h.upperarm[RIGHT],
-        Quat::from_rotation_z(0.75 * sweep) * Quat::from_rotation_y(-0.35 * sweep),
-    );
-    rig.turn(h.lowerarm[RIGHT], Quat::from_rotation_y(-0.45 * sweep));
-    rig.shift(Vec3::new(0.0, 0.03 * sweep, 0.05 * hit) * shot.scale());
-    refine(shot, &mut rig);
-    Take {
-        look: 0.6,
-        ..Take::action(rig, Footing::Clip)
-    }
-}
-
 /// Evasive dash: a low lunge that skims the floor. Backwards she hops away facing the danger.
 fn dodge<'a>(shot: &'a Shot<'a>, dir: Vec3, p: f32) -> Take<'a> {
     let (h, scale) = (shot.h, shot.scale());
@@ -1872,11 +1845,18 @@ fn dodge<'a>(shot: &'a Shot<'a>, dir: Vec3, p: f32) -> Take<'a> {
         ClipId::SwordDash,
         0.30 + 0.16 * smoothstep(0.0, 0.4, p) + 0.55 * out,
     ));
-    let hips = yaw * 0.75;
+    // A sidestep pushes off the trailing leg, then braces over the leading foot.
+    // Unwind before returning to the facing used by the locked walk.
+    let hips = yaw * 0.75 * (1.0 - 0.7 * out);
     rig.turn_body(Vec3::ZERO, Quat::from_rotation_y(hips));
     layers::bend_spine(&mut rig, h, Quat::from_rotation_y(-hips * 0.7));
     let low = smoothstep(0.0, 0.25, p) * (1.0 - out);
-    layers::bend_spine(&mut rig, h, Quat::from_rotation_x(0.16 * low));
+    let bank = dir.x * (0.14 * smoothstep(0.52, 0.8, p) - 0.20 * low) * (1.0 - out);
+    layers::bend_spine(
+        &mut rig,
+        h,
+        Quat::from_rotation_z(bank) * Quat::from_rotation_x(0.16 * low),
+    );
     // Arms keep trailing to the end: running on or stopping both start from there.
     let swept = smoothstep(0.0, 0.25, p);
     for side in [LEFT, RIGHT] {
@@ -1897,8 +1877,7 @@ fn dodge<'a>(shot: &'a Shot<'a>, dir: Vec3, p: f32) -> Take<'a> {
             ArmPose::sword_trail(0.0).apply(&mut rig, h, side, swept);
         }
     }
-    let gaze = Quat::from_rotation_y(yaw * 0.35) * Vec3::NEG_Z;
-    layers::face_direction(&mut rig, h, gaze, 0.0, 0.75);
+    layers::face_direction(&mut rig, h, Vec3::NEG_Z, 0.0, 0.75);
     Take {
         look: 0.4,
         ..Take::action(rig, Footing::Clip)
@@ -2263,6 +2242,32 @@ fn interact<'a>(shot: &'a Shot<'a>, t: f32) -> Take<'a> {
         arms: 1.0,
         ..Take::action(rig, Footing::Stand)
     }
+}
+
+/// Reach for both grips, raise the pair, then sweep the hands down to the thigh clips.
+fn take_pistols<'a>(shot: &'a Shot<'a>, p: f32) -> Take<'a> {
+    let h = shot.h;
+    let scale = shot.scale();
+    let mut rig = heroine_idle(shot,0.,0.);
+    let grab = smoothstep(0.05,0.39,p);
+    let draw = smoothstep(0.43,0.69,p);
+    let store = smoothstep(0.74,0.96,p);
+    let lean = grab*(1.-draw);
+    stance(shot,&mut rig,spot(0.14,0.13,0.2),spot(0.14,-0.12,0.1),0.015+lean*0.09);
+    layers::bend_spine(&mut rig,h,Quat::from_rotation_x(-0.38*lean));
+    let at = shot.place.to_model(shot.body().reach.unwrap_or(shot.actor.position));
+    for (side,s) in [(LEFT,-1.),(RIGHT,1.)] {
+        let grip = at+Vec3::X*s*0.23*scale;
+        let high = rig.position(h.upperarm[side])+Vec3::new(s*0.17,0.09,-0.40)*scale;
+        let hip = rig.position(h.thigh[side])+Vec3::new(s*0.15,-0.08,0.02)*scale;
+        let target=grip.lerp(high,draw).lerp(hip,store);
+        let dir=Vec3::NEG_Z.lerp(Vec3::new(0.,0.82,-0.55),draw).lerp(Vec3::NEG_Y,store);
+        let rotation=Some(hand_with_palm(side,dir.normalize(),Vec3::X * -s));
+        ik::arm(&mut rig,h,side,&Reach {target,rotation,pole:Some(Vec3::new(s,-0.45,0.4)),weight:grab});
+        Grip::PISTOL.apply(&mut rig,h,side,grab*(1.-store));
+    }
+    layers::face_direction(&mut rig,h,Vec3::new(0.,-0.48*lean,-1.).normalize(),0.,0.8);
+    Take {look:0.,breath:0.5,..Take::action(rig,Footing::Clip)}
 }
 
 /// Takes the hilt with the right hand, strains, and draws the sword up into the light.

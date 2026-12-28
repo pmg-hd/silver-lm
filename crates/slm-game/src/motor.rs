@@ -190,7 +190,7 @@ mod tests {
     #[test]
     fn walls_stop_and_let_slide() {
         let physics = Physics::new();
-        let feet = Vec3::new(1.5, 0.0, -11.0);
+        let feet = Vec3::new(1.5, 0.0, 89.0);
         let out = slide(
             &physics,
             Stance::STAND,
@@ -205,7 +205,7 @@ mod tests {
             "{}",
             out.feet
         );
-        assert!((out.feet.z + 13.0).abs() < 0.02, "{}", out.feet);
+        assert!((out.feet.z - 87.0).abs() < 0.02, "{}", out.feet);
         assert!(
             out.clip(Vec3::new(5.0, 0.0, -5.0))
                 .distance(Vec3::new(0.0, 0.0, -5.0))
@@ -222,13 +222,13 @@ mod tests {
             let out = slide(
                 &physics,
                 Stance::STAND,
-                Vec3::ZERO,
+                Vec3::Z * slm_level::SANCTUM_Z,
                 delta,
                 false,
                 group::WALKABLE,
             );
-            let radius = flat(out.feet).length();
-            let through_door = out.feet.z < -8.0;
+            let radius = flat(out.feet - Vec3::Z * slm_level::SANCTUM_Z).length();
+            let through_door = out.feet.z < 92.0;
             assert!(
                 radius < 9.1 || through_door,
                 "left the sanctum at {}",
@@ -246,7 +246,7 @@ mod tests {
         assert!(edge.height.abs() < 0.01 && edge.normal.y > 0.99, "{edge:?}");
         assert!(probe(Vec3::new(0.0, 0.0, -34.3)).is_none());
         // Dais of the pod, 35 cm high.
-        let step = probe(Vec3::new(0.0, 0.0, 1.1)).unwrap();
+        let step = probe(Vec3::new(0.0, 0.0, 101.1)).unwrap();
         assert!((step.height - 0.35).abs() < 0.01, "{step:?}");
     }
 }

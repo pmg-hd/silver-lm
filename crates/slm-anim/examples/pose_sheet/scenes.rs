@@ -80,6 +80,7 @@ impl Scene {
 }
 
 const BARE: Loadout = Loadout {
+    unarmed: false,
     has_sword: true,
     has_pistols: true,
     sword_out: 0.0,
@@ -88,6 +89,10 @@ const BARE: Loadout = Loadout {
     blade_trail: 0.0,
     shield: false,
     disarmed: false,
+};
+const FISTS: Loadout = Loadout {
+    unarmed: true,
+    ..BARE
 };
 const SWORD: Loadout = Loadout {
     sword_out: 1.0,
@@ -423,6 +428,10 @@ fn combat() -> Vec<Scene> {
         })
     };
     vec![
+        acting("jab", FISTS, Motion::Melee { step: 0 }, 0.38),
+        acting("cross", FISTS, Motion::Melee { step: 1 }, 0.41),
+        acting("spinning kick", FISTS, Motion::Melee { step: 2 }, 0.56),
+        acting("cover", FISTS, Motion::ParryStance, 0.55),
         acting("light 0", SWORD, Motion::Light { step: 0 }, 0.55),
         acting("light 1", SWORD, Motion::Light { step: 1 }, 0.55),
         acting("light 2", SWORD, Motion::Light { step: 2 }, 0.65),

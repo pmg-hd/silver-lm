@@ -142,6 +142,8 @@ pub enum GameEvent {
     /// `combo` counts from 0; `heavy` marks launcher and plunge attacks.
     SwordSwing { pos: Vec3, dir: Vec3, combo: u8, heavy: bool },
     SwordHit { pos: Vec3, dir: Vec3, surface: SurfaceKind, heavy: bool },
+    /// A gauntlet or boot landing, including the immediate return from a hand parry.
+    MeleeHit { pos: Vec3, dir: Vec3, heavy: bool },
     PistolDraw { pos: Vec3 },
     PistolShot { muzzle: Vec3, dir: Vec3, left_hand: bool },
     EnemyShot { muzzle: Vec3, dir: Vec3 },

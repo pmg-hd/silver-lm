@@ -2,7 +2,7 @@
 
 use glam::Vec3;
 use slm_core::events::{GameEvent, PropSound};
-use slm_core::math::{approach, damp, damp_vec3, smoothstep};
+use slm_core::math::{approach, damp, damp_angle, damp_vec3, flat, smoothstep, yaw_of};
 use slm_core::settings::{ControlSettings, GameplaySettings};
 use slm_core::view::Atmosphere;
 use slm_level::{CheckpointId, DynamicId, kill_height, terrain};
@@ -22,9 +22,6 @@ use crate::rescue::{Rescue, Spot};
 use crate::scenario::{Drill, Scenario, arena_spot};
 use crate::story::Story;
 use crate::{DebugFlags, STEP};
-
-/// Closer than this to the waking statue she is still in its duel, metres.
-const DUEL_RANGE: f32 = 12.0;
 
 /// She has at least these at the start of every attempt in the arena.
 const ARENA_VIALS: u8 = 2;
@@ -142,7 +139,11 @@ impl Sim {
         let view = self.camera.direction();
         // During a perfect dodge the world is slow and Silver is not.
         let haste = self.combat.tempo.haste();
-        self.controls.step(view.yaw, dt * haste);
+        if self.finale.is_some() {
+            self.walk_to_horizon(dt);
+        } else {
+            self.controls.step(view.yaw, dt * haste);
+        }
         if !self.begun {
             self.controls.flush();
         }
@@ -166,6 +167,9 @@ impl Sim {
         let foes = combat::aim::foes(&self.enemies, self.combat.lock);
         self.combat.begin();
         self.player.timing_assist = self.gameplay.timing_assist;
+        let brawl =
+            self.scenario.is_arena() || self.enemies.status(Encounter::Relief) == Status::Fighting;
+        self.player.select_style(&mut self.controls, brawl);
         self.player.step(&mut Ctx {
             dt: dt * haste,
             controls: &mut self.controls,
@@ -217,9 +221,19 @@ impl Sim {
         );
     }
 
+    pub fn pistol_cache(&self) -> Option<Vec3> {
+        (!self.player.arms.pistols && !self.scenario.is_arena())
+            .then_some(slm_level::PISTOL_ALTAR + Vec3::Y * 0.15)
+    }
+
     fn hooks(&self) -> Vec<Candidate> {
         let mut hooks: Vec<Candidate> = self.level.hooks().collect();
+        // As with soft aim, a soldier behind the fight shouldn't steal a grapple.
+        let fighting = self.enemies.iter().any(|e| e.alert && e.alive());
         hooks.extend(self.enemies.iter().filter_map(|e| {
+            if fighting && e.unaware() && self.combat.lock != Some(e.id) {
+                return None;
+            }
             let (action, position) = e.hook()?;
             Some(Candidate {
                 target: Target::Foe(e.id),
@@ -253,12 +267,9 @@ impl Sim {
             Some(ColliderKind::Dynamic(id)) => Some(id),
             _ => None,
         });
-        // The camp begins inside the ring of the duel: a step back is not a way past the statue.
-        let duelling = self.enemies.status(Encounter::Guardian) == Status::Fighting
-            && self
-                .enemies
-                .of(Encounter::Guardian)
-                .any(|e| e.alive() && e.pos.distance(feet) < DUEL_RANGE);
+        let duelling = [Encounter::Guardian, Encounter::Shield]
+            .into_iter()
+            .any(|group| self.enemies.status(group) == Status::Fighting);
         // The arena is no part of the journey, and must not be saved as if it were.
         let journey = !self.scenario.is_arena();
         if journey && under.is_some() && !duelling && self.level.reach_checkpoint(feet) {
@@ -317,8 +328,37 @@ impl Sim {
         if let Some(t) = &mut self.finale {
             *t += dt;
         } else if under.is_some() && slm_level::layout().finale.contains(feet) {
+            // The shot can start partway through a rendered frame, even in a dodge or slide.
+            // Keep only the momentum towards the mark and discard held and buffered actions.
+            let toward = flat(Story::BALCONY_MARK - feet).normalize_or_zero();
+            let pace = self
+                .player
+                .vel
+                .dot(toward)
+                .clamp(0.0, slm_level::metrics::RUN_SPEED);
+            let ground = self.player.ground;
+            self.player.place(feet, self.player.yaw);
+            self.player.ground = ground;
+            self.player.vel = toward * pace;
+            let device = self.controls.device;
+            self.controls = Controls::new(self.controls.settings);
+            self.controls.device = device;
             self.finale = Some(0.0);
             self.events.push(GameEvent::PrologueComplete);
+        }
+    }
+
+    /// The last steps use the normal ground motor while the camera pulls back.
+    fn walk_to_horizon(&mut self, dt: f32) {
+        let to_mark = flat(Story::BALCONY_MARK - self.player.pos);
+        let left = to_mark.length();
+        if left > 0.05 {
+            let pace = 0.4 + 0.5 * smoothstep(1.0, 7.0, left);
+            self.controls.wish = to_mark.normalize() * pace.min(left * 0.7);
+        } else {
+            self.controls.wish = Vec3::ZERO;
+            let horizon = yaw_of(slm_level::layout().aurelia - self.player.pos);
+            self.player.yaw = damp_angle(self.player.yaw, horizon, 7.0, dt);
         }
     }
 
@@ -399,6 +439,11 @@ impl Sim {
 
     /// `camera_yaw` turns the camera as well; otherwise it keeps looking where the player left it.
     fn put_back(&mut self, spot: Spot, camera_yaw: Option<f32>) {
+        if self.finale.take().is_some() {
+            self.story = Story::default();
+            self.story.start_from(self.level.checkpoint);
+            self.camera.cut_to_play();
+        }
         self.player.place(spot.feet, spot.yaw);
         if self.player.health <= 0.0 {
             self.player.health = 1.0;
@@ -439,15 +484,30 @@ impl Sim {
         };
         self.level.checkpoint = id;
         self.level.pod_open = 1.0;
+        if past(CheckpointId::Arcade) {
+            self.enemies.skip(Encounter::Vanguard, &mut self.physics);
+        }
+        if past(CheckpointId::Causeway) {
+            self.enemies.skip(Encounter::Patrol, &mut self.physics);
+        }
+        if past(CheckpointId::Rampart) {
+            self.player.equip_sword();
+            self.level.sword_in_altar = false;
+            self.enemies.skip(Encounter::Guardian, &mut self.physics);
+        }
+        if past(CheckpointId::Armoury) {
+            self.enemies.skip(Encounter::Shield, &mut self.physics);
+        }
         if past(CheckpointId::Camp) {
             self.level.sword_in_altar = false;
             self.player.arms = Arms::all();
-            self.enemies.skip(Encounter::Guardian, &mut self.physics);
+            self.enemies.skip(Encounter::Drones, &mut self.physics);
         }
         if past(CheckpointId::Hall) {
             self.level.force_gate();
             self.enemies.skip(Encounter::Drones, &mut self.physics);
             self.enemies.skip(Encounter::Camp, &mut self.physics);
+            self.enemies.skip(Encounter::Relief, &mut self.physics);
         }
         if past(CheckpointId::EscapeStart) {
             self.enemies.skip(Encounter::Warden, &mut self.physics);

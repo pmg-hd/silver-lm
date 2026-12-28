@@ -5,6 +5,7 @@
 //!     [--seed 0] [--count 12] [--looks FILE.ron] [--row 6] [--clip NAME [--clip-time SECONDS]]
 //!     [--clips FILE.glb] [--back] [--motion [--front]] [--level] [--silver] [--cell 300] [--frames 8]
 //!     [--face BLINK,SMILE,...] [--turn DEGREES] [--faces]
+//!     [--portrait FILE.glb ...] [--views YAW:ELEVATION[:BLINK],...]
 //! ```
 //!
 //! Residents grow from consecutive seeds, or come from a list of looks. Every sheet shows a row of
@@ -16,6 +17,10 @@
 //! the game does not ship yet, such as sitting. `--turn` says how far everybody is turned away from the
 //! camera (13 degrees without it), `--faces` leaves the full length out. The recipes are written to
 //! `looks.ron`, ready to be edited and shown again with `--looks`.
+//!
+//! For character reviews, each `--portrait` adds one row to portraits.png instead of dressing
+//! the crowd. Angles are in degrees, with negative elevation looking up from below the face.
+//! For example, `--portrait assets/models/silver.glb --views 55:-12,65:-6:0.55,90:0 --level`.
 
 #[allow(dead_code)]
 #[path = "gallery/shapes.rs"]
@@ -57,6 +62,8 @@ struct Options {
     face: Expression,
     turn: f32,
     faces: bool,
+    portraits: Vec<PathBuf>,
+    views: Vec<(f32, f32, Option<f32>)>,
 }
 
 impl Options {
@@ -84,6 +91,8 @@ impl Options {
             face: Expression::default(),
             turn: 12.6,
             faces: false,
+            portraits: Vec::new(),
+            views: Vec::new(),
         };
         while let Some(flag) = args.next() {
             let mut value = || args.next().with_context(|| format!("{flag} needs a value"));
@@ -115,6 +124,19 @@ impl Options {
                 "--silver" => o.silver = true,
                 "--turn" => o.turn = value()?.parse()?,
                 "--faces" => o.faces = true,
+                "--portrait" => o.portraits.push(value()?.into()),
+                "--views" => {
+                    for view in value()?.split(',') {
+                        let mut fields = view.split(':');
+                        let yaw = fields.next().context("missing yaw")?.parse()?;
+                        let elevation = fields.next().context("missing elevation")?.parse()?;
+                        let blink = fields.next().map(str::parse).transpose()?;
+                        if fields.next().is_some() {
+                            bail!("expected yaw:elevation[:blink], got {view}");
+                        }
+                        o.views.push((yaw, elevation, blink));
+                    }
+                }
                 "--cell" => o.cell = value()?.parse()?,
                 "--frames" => o.frames = value()?.parse::<u32>()?.max(1),
                 "--face" => {
@@ -332,6 +354,43 @@ fn beside(cells: &[RgbaImage]) -> RgbaImage {
 /// Distance between neighbours of a row.
 const SPACING: f32 = 0.95;
 
+fn portraits(o: &Options, studio: &mut Studio, clips: &ClipLibrary, spot: Vec3) -> Result<()> {
+    let defaults = [
+        (0., 0., None),
+        (52., -12., None),
+        (65., -6., Some(0.55)),
+        (90., 0., None),
+    ];
+    let views = if o.views.is_empty() {
+        &defaults[..]
+    } else {
+        &o.views
+    };
+    let mut rows = Vec::new();
+    for file in &o.portraits {
+        let person = Person::new(CharacterAsset::load_file(file)?, &mut studio.renderer)?;
+        let mut cells = Vec::new();
+        for &(yaw, elevation, blink) in views {
+            let expression = Expression {
+                blink: blink.unwrap_or(o.face.blink),
+                ..o.face
+            };
+            let mut walker = Walker::new(&person, clips, 0, 0., expression);
+            walker.live((0., 0., 1.2));
+            let palette = walker.palette();
+            let center = person.face(&palette) + spot;
+            let orbit = Quat::from_rotation_y(-yaw.to_radians())
+                * Quat::from_rotation_x(elevation.to_radians());
+            let from = center + orbit * Vec3::NEG_Z * 3.4;
+            let view = camera(from, center, 6.6);
+            cells.push(studio.shoot((o.cell, o.cell), view, &[(&person, palette, spot, 0.)])?);
+        }
+        rows.push(beside(&cells));
+    }
+    stack(rows).save(o.out.join("portraits.png"))?;
+    Ok(())
+}
+
 fn main() -> Result<()> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
     let o = Options::parse()?;
@@ -339,6 +398,29 @@ fn main() -> Result<()> {
     let turn = o.turn.to_radians();
     std::fs::create_dir_all(&o.out)?;
 
+    let clips = match &o.clips {
+        Some(file) => ClipLibrary::from_glb(&std::fs::read(file)?)?,
+        None => ClipLibrary::load()?,
+    };
+    let settings = GraphicsSettings::preset(Preset::High);
+    let mut renderer = Renderer::headless((o.cell, o.cell), &settings)?;
+    let (scene, spot) = if o.level {
+        let spot = slm_level::layout().checkpoints[1].spawn;
+        (slm_world::build_static(), spot)
+    } else {
+        (shapes::scene(), Vec3::new(3.2, 0.0, -2.6))
+    };
+    renderer.load_static(&scene)?;
+
+    if !o.portraits.is_empty() {
+        let mut studio = Studio {
+            renderer,
+            frames: o.frames,
+            clock: 40.0,
+            key: 0,
+        };
+        return portraits(&o, &mut studio, &clips, spot);
+    }
     let started = Instant::now();
     let wardrobe = match &o.kit {
         Some(file) => Wardrobe::load_file(file)?,
@@ -357,21 +439,6 @@ fn main() -> Result<()> {
             .collect(),
     };
     std::fs::write(o.out.join("looks.ron"), people::write_looks(&looks)?)?;
-
-    let clips = match &o.clips {
-        Some(file) => ClipLibrary::from_glb(&std::fs::read(file)?)?,
-        None => ClipLibrary::load()?,
-    };
-    let settings = GraphicsSettings::preset(Preset::High);
-    let mut renderer = Renderer::headless((o.cell, o.cell), &settings)?;
-    let (scene, spot) = if o.level {
-        let spot = slm_level::layout().checkpoints[1].spawn;
-        (slm_world::build_static(), spot)
-    } else {
-        (shapes::scene(), Vec3::new(3.2, 0.0, -2.6))
-    };
-    renderer.load_static(&scene)?;
-
     let mut crowd = Vec::new();
     for (i, look) in looks.iter().enumerate() {
         for problem in catalogue.problems(look) {

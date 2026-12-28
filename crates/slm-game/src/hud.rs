@@ -34,6 +34,14 @@ pub fn model(sim: &Sim) -> HudModel {
     let diving = player.oxygen < 0.995;
     let grapple = hand(sim).filter(|_| player.grapple.is_idle() && sim.has_begun());
     HudModel {
+        style: (player.arms.sword || player.arms.fists).then_some(player.style),
+        styles_unlocked: if player.arms.pistols {
+            3
+        } else if player.arms.sword {
+            2
+        } else {
+            1
+        },
         health: player.health,
         aether: 1.0,
         vials: player.vials,
