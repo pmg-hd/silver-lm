@@ -1,0 +1,16 @@
+(
+    male:1., height:1.0, face:(face_square:0.42, face_long:-0.22, jaw:0.36, cheeks:-0.15,
+        eyes_big:0.64, eyes_narrow:0.28, eyes_up:0.74, eyes_apart:-0.48,
+        nose_long:0.25, mouth_wide:0.9, lips_full:0.32, brow_low:0.38),
+    ink_gain:1.25, lip_tint:Some("#fff4da"), rest_smile:0.38, smile_bias:-0.94, gaze:Some((0.26,0.0)), brow_lift:-0.63, brows:"thick", skin:"#f9be93", iris:"#d45817", iris_lower:Some("#ffcd36"),
+    hair:"teo", hair_root:"#121328", hair_tip:"#5d506e", metal:"#edb654", leather:"#55302a",
+    worn:[
+        (piece:"extra:teo_kerchief", main:"#242639", second:"#ff8e23", accent:"#ffe3a7"),
+        (piece:"top:teo", main:"#ffedce", second:"#c3966f", accent:"#ebc69b"),
+        (piece:"over:teo", main:"#24534d", second:"#102f33", accent:"#e0a25c"),
+        (piece:"bottom:teo", main:"#213839", second:"#142629", accent:"#ad7a53"),
+        (piece:"shoes:ankle",main:"#5a342c", second:"#d6a059", accent:"#eabd69"),
+        (piece:"extra:teo_apron", main:"#834637", second:"#ce8152", accent:"#d26725"),
+        (piece:"extra:teo_tools", main:"#d89749", second:"#f9e9cc", accent:"#549391"),
+    ],
+)

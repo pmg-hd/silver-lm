@@ -70,6 +70,9 @@ def coat(p):
 
 
 class Tailor:
+    signature = 'iria'
+    sex = 'f'
+
     def __init__(self, path, draft):
         self.path = path
         self.draft = draft
@@ -82,8 +85,10 @@ class Tailor:
         self.data = bytearray()
         self.armature = g['nodes'][g['scenes'][0]['nodes'][0]]
         # Replace only our own appendices on subsequent runs.
-        if g['buffers'][-1]['uri'] == 'iria.bin':
-            g['buffers'].pop()
+        if self.signature == 'iria' and any(b['uri']=='iria.bin' for b in g['buffers']):
+            # All signature buffers are appended in the order in signatures.py.
+            first_buffer = next(i for i,b in enumerate(g['buffers']) if b['uri']=='iria.bin')
+            del g['buffers'][first_buffer:]
             start = next(i for i,v in enumerate(g['bufferViews']) if v['buffer']==len(g['buffers']))
             first = next(i for i,v in enumerate(g['accessors']) if v.get('bufferView',-1)>=start)
             node = next(i for i,n in enumerate(g['nodes']) if n['name']=='hair:iria')
@@ -137,18 +142,18 @@ class Tailor:
         self.pending.clear()
         self.armature['children'].append(len(g['nodes']))
         g['nodes'].append(dict(name=name,mesh=len(g['meshes']),skin=0,
-                               extras=dict(tags=['signature','f'],hides=list(hides))))
+                               extras=dict(tags=['signature',self.sex],hides=list(hides))))
         g['meshes'].append(dict(name=name,primitives=prim))
 
     def write(self):
-        data = self.path.with_name('iria.bin')
+        data = self.path.with_name(self.signature + '.bin')
         data.write_bytes(self.data)
         self.g['buffers'].append(dict(uri=data.name,byteLength=len(self.data)))
         lines = [f'"{k}":[\n'+',\n'.join(json.dumps(x,separators=(',',':')) for x in v)+'\n]'
                  if isinstance(v,list) else f'"{k}":{json.dumps(v)}' for k,v in self.g.items()]
         self.path.write_bytes(('{\n'+',\n'.join(lines)+'\n}\n').encode())
 
-    def sheet(self, mat, points, bind, ink=.45, flip=False, wrap=True, shade=.0):
+    def sheet(self, mat, points, bind, ink=.45, flip=False, wrap=True, shade=.0, silver=0.):
         """The grid winds along the row first, then between rows."""
         p = np.array(points, float)
         rows,cols,_ = p.shape
@@ -167,11 +172,20 @@ class Tailor:
         uv[:] = (.363525,.011963) if mat==GOLD else (.685669,.11145)
         if mat == HAIR:
             t = np.linspace(0,1,rows)[:,None]
-            # Long streaks curve with each lock instead of evenly lit tubes.
+            # A lock samples a distinct part of the shared hand-drawn atlas.
+            # Project both sides onto one strip, leaving the seam at the edge.
+            # Narrow wisps need fewer strokes than the entire crown.
             a = np.arange(cols)*TAU/cols
-            streak = .13*np.sin(a*2+.7*t) + .055*np.sin(a*3-1.8*t)
-            col[:,:,0] = np.clip(.075 + shade + .58*t + streak,0,1)
-            uv[:,:,0] = .16 + .085*np.cos(np.arange(cols)*2*pi/cols)
+            radius = np.linalg.norm(p - p.mean(1, keepdims=True), axis=2).max()
+            phase = (len(self.pending[HAIR])*.61803398875) % 1.
+            width = np.clip(radius*1.47, .008, .105)
+            across = np.cos(a + .18*np.sin(t*pi))
+            streak = .068*np.cos(a*2 + phase*pi + t*.86)
+            col[:,:,0] = np.clip(.09 + shade + .58*t + streak,0,1)
+            # Keep the green channel at one on naturally pigmented hair.
+            col[:,:,1] = 1. - silver*np.clip(.90 - .15*across + streak, .56, 1.)
+            col[:,:,3] *= 1.45
+            uv[:,:,0] = .125 + .75*phase + width*across
             uv[:,:,1] = .03 + .87*t
         bones = [{bind:1} if isinstance(bind,str) else bind(point) for point in v]
         self.pending[mat].append((v,tri,col.reshape(-1,4),uv.reshape(-1,2),bones))
@@ -615,4 +629,8 @@ if __name__ == '__main__':
     parser.add_argument('path',type=Path,nargs='?',default=Path('assets/models/people/people.gltf'))
     parser.add_argument('--draft',action='store_true')
     args = parser.parse_args()
-    Tailor(args.path,args.draft).build()
+    from signatures import assemble
+    if args.draft:
+        assemble(args.path, names=(), draft=True)
+    else:
+        assemble(args.path)

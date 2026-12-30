@@ -12,15 +12,17 @@ pub(super) struct Figure<'a> {
     amounts: Vec<(&'a str, f32)>,
     height: f32,
     smile_bias: f32,
+    rest_smile: f32,
 }
 
 impl<'a> Figure<'a> {
-    pub fn new(amounts: &[(&'a str, f32)], height: f32, smile_bias: f32) -> Self {
+    pub fn new(amounts: &[(&'a str, f32)], height: f32, smile_bias: f32, rest_smile: f32) -> Self {
         let amounts = amounts.iter().copied().filter(|(_, a)| a.abs() > 1e-4);
         Self {
             amounts: amounts.collect(),
             height,
             smile_bias,
+            rest_smile,
         }
     }
 
@@ -129,6 +131,16 @@ impl<'a> Figure<'a> {
                     let corner = (x / 0.016).clamp(-1.0, 1.0);
                     let lips = 1.0 - ((x.abs() - 0.020) / 0.015).clamp(0.0, 1.0);
                     d.y *= 1.0 + self.smile_bias * corner * lips;
+                }
+            }
+        }
+        // Rebase the expression rather than adding another full smile when
+        // talking. Morph-bound cheek details use the very same displacement.
+        if self.rest_smile != 0.0 {
+            for (_, deltas) in morphs.iter_mut().filter(|(name, _)| name == "smile") {
+                for (v, d) in mesh.vertices.iter_mut().zip(deltas) {
+                    v.position = (Vec3::from(v.position) + *d * self.rest_smile).into();
+                    *d *= 1.0 - self.rest_smile;
                 }
             }
         }

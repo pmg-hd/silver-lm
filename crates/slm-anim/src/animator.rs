@@ -661,6 +661,8 @@ impl Animator {
                     Grip::HILT.apply(rig, h, LEFT, self.shield);
                 }
             }
+            // Teo and the porter share Soren's gait, but neither carries his gun.
+            Bearing::Gentleman if actor.kind != slm_core::view::ActorKind::Soren => {}
             Bearing::Gentleman => {
                 ArmPose::shouldered().apply(rig, h, RIGHT, self.arms);
                 Grip::PISTOL.apply(rig, h, RIGHT, 1.0);

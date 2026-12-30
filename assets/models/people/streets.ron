@@ -1,0 +1,41 @@
+[
+    // Shopper. A coral sash, copper braids.
+    (
+        height:0.97, face:(face_round:0.33, cheeks:0.30, eyes_down:0.19, eyes_big:0.27, eyes_narrow:0.5),
+        smile_bias:0.45, skin:"#efba96", hair_root:"#74363b", hair_tip:"#e17c4c",
+        iris:"#234977", iris_lower:Some("#64dfbd"), brows:"soft", hair:"twin_braids",
+        worn:[
+            (piece:"top:wrap", main:"#238681", second:"#f3d59a", accent:"#e26853"),
+            (piece:"bottom:breeches",main:"#205564",second:"#feb988",accent:"#da6c54"),
+            (piece:"hat:straw",main:"#f5c875",second:"#ca5747",accent:"#c6483c"),
+            (piece:"extra:earrings",main:"#eeaf51"),
+            (piece:"shoes:ankle",main:"#623344"),
+        ],
+    ),
+    // Porter. Rolled sleeves, a blue waistcoat and a neck scarf.
+    (
+        male:1., strong:0.65, height:1.02, face:(face_square:0.3, eyes_narrow:0.62, eyes_up:0.23, jaw:0.22),
+        smile_bias:0.53, skin:"#c68b64", hair_root:"#272238", hair_tip:"#684440",
+        iris:"#7d4232", iris_lower:Some("#ffc449"), brows:"soft", hair:"messy",
+        worn:[
+            (piece:"top:linen",main:"#f9d8a1", second:"#df9545", accent:"#438e99"),
+            (piece:"bottom:fitted",main:"#3d465d"),
+            (piece:"over:vest",main:"#3e607e",second:"#da8939",accent:"#eec580"),
+            (piece:"extra:neck_scarf",main:"#bb4e35"),
+            (piece:"shoes:tall",main:"#553235"),
+        ],
+    ),
+    // Scholar. Lavender-tipped silver hair, reading glasses, ink and pearl cloth.
+    (
+        elder:0.59, height:0.99, face:(face_long:0.24,cheeks:0.16,eyes_up:0.24,eyes_narrow:0.52),
+        smile_bias:-0.42, skin:"#f2c2ae", hair_root:"#76617e", hair_tip:"#cf9d9d",
+        iris:"#2d634e", iris_lower:Some("#d3cb67"), brows:"soft", hair:"half_up",
+        worn:[
+            (piece:"top:linen",main:"#91637f",second:"#ddac8c",accent:"#7db3a1"),
+            (piece:"bottom:straight",main:"#493d60"),
+            (piece:"over:shawl",main:"#cdbcad",second:"#3e746e",accent:"#bdd8b2"),
+            (piece:"extra:glasses",main:"#ba825a"),
+            (piece:"shoes:ankle",main:"#673950"),
+        ],
+    ),
+]

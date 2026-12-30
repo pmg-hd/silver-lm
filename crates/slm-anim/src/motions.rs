@@ -19,6 +19,7 @@ use crate::layers::{self, ArmPose, Grip, mirrored, sign};
 use crate::skeleton::{Humanoid, LEFT, Pose, RIGHT, Rig, Skeleton, nlerp};
 
 mod melee;
+mod residents;
 
 /// How a kind of actor carries itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -514,6 +515,7 @@ impl Performer {
                 take.footing = Footing::Gait(if rise < 1.0 { [false; 2] } else { contacts });
             }
         }
+        residents::pose(shot, &mut take.rig, 0.0);
         take
     }
 
@@ -883,7 +885,7 @@ fn heroine_idle<'a>(shot: &'a Shot<'a>, idle: f32, ready: f32) -> Rig<'a> {
     }
     let rest_hand =
         smoothstep(4.0, 4.9, idle) * (1.0 - smoothstep(0.0, 0.4, shot.actor.loadout.pistols_out));
-    if rest_hand > 0.0 && shot.actor.kind != ActorKind::Resident(slm_core::view::Resident::Iria) {
+    if rest_hand > 0.0 && !matches!(shot.actor.kind, ActorKind::Resident(_)) {
         hand_on_hip(shot, &mut rig, rest_hand);
     }
     layers::face_direction(
@@ -2450,6 +2452,12 @@ fn talk<'a>(shot: &'a Shot<'a>, t: f32) -> Take<'a> {
             rotation: hand_with_palm(LEFT, Vec3::new(-0.4, 0.18, -0.9), Vec3::Y),
         }.apply(&mut rig, h, LEFT, gesture);
         rig
+    } else if matches!(shot.actor.kind, ActorKind::Resident(_)) {
+        if shot.bearing == Bearing::Gentleman {
+            gentleman_idle(shot)
+        } else {
+            heroine_idle(shot, 0.0, 0.0)
+        }
     } else if shot.bearing == Bearing::Gentleman {
         let mut rig = gentleman_idle(shot);
         let wave = (t * 2.3).sin();
@@ -2475,6 +2483,7 @@ fn talk<'a>(shot: &'a Shot<'a>, t: f32) -> Take<'a> {
         Quat::from_rotation_x(0.05) * Quat::from_rotation_y(-0.10 * gesture),
     );
     layers::face_direction(&mut rig, h, Vec3::NEG_Z, 0.04 * gesture, 0.6);
+    residents::pose(shot, &mut rig, gesture);
     let arms = if shot.bearing == Bearing::Gentleman {
         1.0
     } else {

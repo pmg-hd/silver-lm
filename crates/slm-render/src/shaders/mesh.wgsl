@@ -6,7 +6,7 @@ struct Material {
     emissive: vec4f, // w = weathering
     params: vec4f, // metallic, roughness, alpha cutoff, outline width
     surface: vec4f, // layer, triplanar, repeats per metre
-    flags: vec4u, // base (0 absent, 1 standard, 2 painted eye), has normal / orm, shading
+    flags: vec4u, // base (0 absent, 1 standard, 2 painted eye, 3 iris disc, 4 resident face), has normal / orm, shading
 }
 
 struct Instance {

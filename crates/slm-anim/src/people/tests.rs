@@ -623,21 +623,116 @@ fn cloth_settles_around_a_held_pose() {
 }
 
 #[test]
-fn iria_has_a_private_outfit_and_stays_in_the_resident_budget() {
+fn named_residents_ink_preserves_unlined_edges_and_rejects_invalid_widths() {
     let wardrobe = Wardrobe::load().unwrap();
-    let [look]: [Look; 1] = slm_core::people::read_looks(include_str!(
-        "../../../../assets/models/people/iria.ron"
-    )).unwrap().try_into().unwrap();
-    let catalogue = wardrobe.catalogue();
-    assert!(catalogue.problems(&look).is_empty());
-    for name in look.pieces().iter().filter(|n| n.contains(":iria")) {
-        assert!(catalogue.find(name).unwrap().has("signature"));
+    let mut look = Look::default();
+    let bare = wardrobe.dress(&look).unwrap();
+    look.ink_gain = 1.25;
+    let inked = wardrobe.dress(&look).unwrap();
+    let mut outlined = 0;
+    for (a, b) in bare.model.parts.iter().zip(&inked.model.parts) {
+        for (v, w) in a.vertices.iter().zip(&b.vertices) {
+            assert_eq!(&v.color[..3], &w.color[..3]);
+            assert!((w.color[3] - v.color[3] * 2.25).abs() < 1e-5);
+            outlined += usize::from(w.color[3] > v.color[3]);
+        }
     }
-    assert!(look.iris_lower.is_some_and(|lower| lower != look.iris));
-    let asset = wardrobe.dress(&look).unwrap();
-    healthy(&asset);
-    assert!(asset.model.parts.len() <= 10);
-    assert!(asset.model.parts.iter().map(|p| p.indices.len()/3).sum::<usize>() <= 80_000);
+    assert!(outlined > 0);
+    for value in [-1., 2.1, f32::NAN] {
+        look.ink_gain = value;
+        assert!(wardrobe.dress(&look).is_err());
+    }
+}
+
+#[test]
+fn named_residents_lashes_follow_the_lids_without_changing_the_draw_count() {
+    let wardrobe = Wardrobe::load().unwrap();
+    let mut look = Look::default();
+    let bare = wardrobe.dress(&look).unwrap();
+    look.lash_length = 1.0;
+    let inked = wardrobe.dress(&look).unwrap();
+    healthy(&inked);
+    assert_eq!(inked.model.parts.len(), bare.model.parts.len());
+    let count = |asset: &CharacterAsset| {
+        asset
+            .model
+            .parts
+            .iter()
+            .map(|p| p.indices.len())
+            .sum::<usize>()
+    };
+    assert_eq!(count(&inked), count(&bare) + 4 * 3);
+    for length in [-0.1, 1.1, f32::NAN] {
+        look.lash_length = length;
+        assert!(wardrobe.dress(&look).is_err());
+    }
+}
+
+#[test]
+fn named_residents_gaze_and_expression_stay_in_range() {
+    let wardrobe = Wardrobe::load().unwrap();
+    for (rest_smile, gaze) in [(0.85, [0., 0.]), (0., [-1.2, 0.]), (0., [0., f32::NAN])] {
+        let look = Look { rest_smile, gaze: Some(gaze), ..Default::default() };
+        assert!(wardrobe.dress(&look).is_err());
+    }
+    let look = Look { rest_smile: 0.65, gaze: Some([1., 1.]), ..Default::default() };
+    healthy(&wardrobe.dress(&look).unwrap());
+}
+
+#[test]
+fn named_residents_lip_colour_stays_at_the_mouth() {
+    let wardrobe = Wardrobe::load().unwrap();
+    let look = Look::default();
+    let bare = wardrobe.dress(&look).unwrap();
+    let coloured = wardrobe.dress(&Look {
+        lip_tint: Some(slm_core::people::Paint::hex(0xcf4937)),
+        ..look
+    }).unwrap();
+    let head = place(&bare.skeleton, "Head");
+    let mut count = 0;
+    for (a, b) in bare.model.parts.iter().zip(&coloured.model.parts) {
+        for (v, w) in a.vertices.iter().zip(&b.vertices) {
+            if v.color != w.color {
+                let offset = Vec3::from(v.position) - head;
+                assert!(offset.x.abs() < 0.022 && offset.y.abs() < 0.017, "{offset:?}");
+                count += 1;
+            }
+        }
+    }
+    assert!(count > 10, "the lip tint must be visible on both lips");
+}
+
+#[test]
+fn named_residents_have_their_own_outfits_and_stay_in_budget() {
+    let wardrobe = Wardrobe::load().unwrap();
+    let catalogue = wardrobe.catalogue();
+    for (key, recipe) in [
+        ("iria", include_str!("../../../../assets/models/people/iria.ron")),
+        ("mara", include_str!("../../../../assets/models/people/mara.ron")),
+        ("teo", include_str!("../../../../assets/models/people/teo.ron")),
+        ("alba", include_str!("../../../../assets/models/people/alba.ron")),
+        ("ines", include_str!("../../../../assets/models/people/ines.ron")),
+    ] {
+        let [look]: [Look; 1] = slm_core::people::read_looks(recipe).unwrap().try_into().unwrap();
+        let problems = catalogue.problems(&look);
+        assert!(problems.is_empty(), "{key}: {problems:?}");
+        let mut kinds = Vec::new();
+        for name in look.pieces() {
+            let piece = catalogue.find(&name).unwrap();
+            if piece.has("signature") {
+                let (kind, owner) = name.split_once(':').unwrap();
+                assert_eq!(owner.split('_').next(), Some(key), "{name} on {key}");
+                kinds.push(kind.to_owned());
+            }
+        }
+        let has = |kind| kinds.iter().any(|s| s == kind);
+        assert!(has("hair") && has("extra") && (has("top") || has("dress")), "{key}: {kinds:?}");
+        assert!(look.iris_lower.is_some_and(|lower| lower != look.iris), "{key}");
+        let asset = wardrobe.dress(&look).unwrap();
+        healthy(&asset);
+        assert!(asset.model.parts.len() <= 10, "{key}");
+        assert!(asset.model.parts.iter().map(|p| p.indices.len()/3).sum::<usize>() <= 80_000, "{key}");
+    }
 }
 
 /// Sixty residents of the shipped kit, as the game would meet them.

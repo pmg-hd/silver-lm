@@ -30,11 +30,18 @@ pub(super) fn present(time: f32, player: Vec3, actors: &mut Vec<ActorView>) {
         (Shopper, -24.5, -708.5, 4.5, 2.35, 1.25),
         (Porter, 18., -720., 5., 2.8, 1.48),
         (Scholar, 0., -750., 0., 5.8, 1.08),
+        (Porter, -31., -819.2, 7., 1.55, 1.24),
+        (Shopper, 37., -813.9, 6., 1.22, 1.16),
     ]
     .into_iter()
     .enumerate()
     {
-        let center = Vec3::new(x, Y, z);
+        let floor = if z < slm_level::aurelia::NORTH {
+            slm_level::aurelia::heights::TOP
+        } else {
+            Y
+        };
+        let center = Vec3::new(x, floor, z);
         if center.distance_squared(player) > 85. * 85. {
             continue;
         }
@@ -48,6 +55,14 @@ pub(super) fn present(time: f32, player: Vec3, actors: &mut Vec<ActorView>) {
                 motion: Motion::Ground,
                 grounded: true,
                 time,
+                face: slm_core::view::Expression {
+                    smile: match role {
+                        Shopper => 0.42,
+                        Porter => 0.23,
+                        Scholar => 0.15,
+                    },
+                    ..Default::default()
+                },
                 velocity: tangent * speed,
                 ..Default::default()
             },

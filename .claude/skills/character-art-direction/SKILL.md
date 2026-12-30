@@ -212,6 +212,11 @@ Crop the face and compare it with Silver's, feature by feature.
 
 ### Fidelity to an approved concept
 
+For named residents, use the shared [concept-fidelity skill](../../../.agents/skills/concept-fidelity/SKILL.md)
+and [approved sheets](../../../docs/concept/README.md). Preserve all rows. Score the chosen row
+independently in stills, in motion and in dialogue. A missing view, a changed asset or an open
+discrepancy blocks sign-off. A drawing selection alone only authorizes modelling.
+
 For a named character, put the approved portrait, full figure and three-quarter view beside matched
 in-engine views at the same scale. Also inspect the actual conversation frame. Review each of these
 separately and record a visible difference, its location and the result of the next render.
@@ -245,8 +250,13 @@ Any of these sends the character back, whatever the rest looks like:
 
 ### Score
 
-Give 1 to 5 for each, **with the picture and the reason**. 3 is "correct but forgettable" and does not pass. A named character
-needs 4 everywhere and a 5 in face or silhouette; a resident 3 everywhere and 4 in face and hair.
+Score every axis from 1 to 5 and cite the exact view and reason. For named characters
+require 5 in silhouette, face, eyes, hair, costume, finish, concept and family. Require
+at least 4 in colour and life. Take the lower score from two independent reviews on each
+axis. For background residents require at least 4 on all applicable axes. A blocked angle,
+missing evidence, interchangeable faces or an outstanding defect veto the result.
+Use [the four-view review](../../../.agents/skills/turnaround-review/SKILL.md) alongside
+[the engine capture](../../../.agents/skills/concept-fidelity/SKILL.md) for Aurelia.
 
 | | 1 | 3 | 5 |
 | --- | --- | --- | --- |
@@ -262,7 +272,7 @@ needs 4 everywhere and a 5 in face or silhouette; a resident 3 everywhere and 4 
 | Family | Another game | Fits with Silver | Looks drawn by the same hand |
 
 Whoever made the model is the worst judge of it. If there are subagents, give the pictures, `docs/concept` and this section to one that
-knows nothing else and ask for its score and the three worst defects. Without them, look at the sheet mirrored and at the thumbnails first.
+knows nothing else and ask for its score and the three worst defects. If independent review is unavailable, keep the result pending.
 If two scores differ, the lower one counts.
 
 ### Questions for the end

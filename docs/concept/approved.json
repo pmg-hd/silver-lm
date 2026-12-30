@@ -1,0 +1,50 @@
+{
+  "mara": {
+    "sheet": "mara-options.png",
+    "sha256": "636029999d4037297160b810899ba1c44da8a334ffa0278a8cd8747fe5f9f512",
+    "variant": "A",
+    "landmarks": [
+      "Bob de cobre ondulado, puntas claras, estrella dorada y pecas sobre la nariz.",
+      "Expresión segura con una ceja alzada y ojos verde miel. Aros de oro.",
+      "Cuello levantado, capa asimétrica azul petróleo con forro turquesa, filos dorados y llama.",
+      "Camisa de mangas recogidas, chaleco entallado, pantalón oscuro, botas y cinturón con bolsa y campana.",
+      "Bastón largo en la derecha con gancho y farol suspendido, legible también de perfil."
+    ]
+  },
+  "teo": {
+    "sheet": "teo-options.png",
+    "sha256": "5e5e06a466dafeaecf189ad403794626d819e265d5d06dc271ecda9f5cd8cad3",
+    "variant": "B",
+    "landmarks": [
+      "Pelo tinta suelto sobre una ceja y coleta baja. Pañuelo verde anudado con cenefa naranja y crema.",
+      "Piel cálida, cejas marcadas, ojos ámbar y media sonrisa tranquila.",
+      "Camisa marfil con cuello abierto, mangas arremangadas, chaleco verde profundo con broches geométricos de latón.",
+      "Mandil de cuero corto y asimétrico con pespuntes, bolsillo y paño de rayas a la cadera. Pantalón verde oscuro holgado.",
+      "Compás de madera y latón junto al hombro izquierdo. Se distinguen la bisagra y las dos patas."
+    ]
+  },
+  "alba": {
+    "sheet": "alba-options.png",
+    "sha256": "a7f904777c4f9641448caf0d5a388c7cb25c954b2d32f82d1675fe354a6757c7",
+    "variant": "A",
+    "landmarks": [
+      "Recogido ciruela de rizos gruesos, mechón marfil que nace en la raya y peineta dorada de espigas.",
+      "Rostro adulto redondeado, sonrisa acogedora, ojos miel suaves y pendientes dorados.",
+      "Cuello ancho color vino bordado con espigas y abrigo abierto sobre falda verde con volante mostaza.",
+      "Delantal crema con pliegues y orla de trigo, fajín rojo y lazo amplio en espalda.",
+      "Cucharón de cobre al cinto y cuenco de cerámica servido. Registrar y consultar cualquier cambio de apoyo."
+    ]
+  },
+  "ines": {
+    "sheet": "ines-options.png",
+    "sha256": "c0c8056120f33da66deb69c5452c000bf2bd0bdbef4f630a398e2662b39472c6",
+    "variant": "A",
+    "landmarks": [
+      "Raya lateral, ondas de tinta índigo, bucle trenzado en la nuca, mechones sueltos y pluma marfil.",
+      "Anteojos dorados ovalados bajos. Mirada oblicua sobre el aro, iris de rojo a ámbar, sonrisa sutil.",
+      "Blusa marfil de cuello alto plisado, mangas abullonadas, chaleco ajustado oscuro, ribete dorado y capa sobre un hombro.",
+      "Falda larga oscura con cascada lateral de pliegues crema. Sobres con lacre en hombros y en el drapeado.",
+      "Medalla de latón con cinta roja y libro burdeos con esquineros. Mano apoyada en el libro."
+    ]
+  }
+}
