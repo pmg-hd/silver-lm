@@ -390,8 +390,8 @@ the brain has to be passed to `Enemy::new`, and `max_health` has to ask it.
   today, within 0.85 m of the camera; nobody winding up a blow may fade more. A wider fade is M2, if videos ask.
 * **Built:** `combat::gather` finds the group and `Camera::attend` turns towards it. Whoever stands between the camera
   and her makes it walk round slowly (`Group::veil`). `CameraAsk::landing` and the measured turn of the view let the
-  arm shorten early in front of columns. `tests/eye.rs` plays every drill and checks that each attacker is in the
-  picture or announced.
+  arm shorten early in front of columns, only as fast as it takes to be there in time. `tests/eye.rs` plays
+  every drill and checks that each attacker is in the picture or announced.
 * **Hitstop** (`sg/combat/tempo.rs`), per event and not per victim: leap 0.04, release 0.04, body on body 0.05,
   counter 0.07, wall 0.07, double 0.09, finisher 0.14. Budget: 0.18 s in any 1.5 s, or the dance
   stutters; only in a crowd, so duels keep their weight.
