@@ -31,6 +31,8 @@ pub struct Sockets {
     pub forearm_left: Mat4,
     pub head: Mat4,
     pub chest: Mat4,
+    /// Plane through the shoulder and belt mounts, +Z away from the back.
+    pub back: Mat4,
 }
 
 // The hand settles on the grip for a beat. The weapon changes parent only during that beat,
@@ -42,9 +44,9 @@ fn sword_rest(pistols: f32) -> Mat4 {
     use std::f32::consts::FRAC_PI_2;
     // Tuck the hilt inward when the pistols come up, clear of the reticle.
     let t = smoothstep(0.0, 1.0, pistols);
-    let offset = Vec3::new(0.29, 0.21, 0.34).lerp(Vec3::new(0.05, 0.10, 0.34), t);
+    let offset = Vec3::new(0.300, 0.115, 0.0).lerp(Vec3::new(-0.02, 0.045, 0.0), t);
     Mat4::from_translation(offset)
-        * Mat4::from_rotation_z(-0.65 + 0.29 * t)
+        * Mat4::from_rotation_z(-0.80 + 0.22 * t)
         * Mat4::from_rotation_x(-FRAC_PI_2)
         * Mat4::from_rotation_z(FRAC_PI_2)
 }
@@ -52,7 +54,24 @@ fn sword_rest(pistols: f32) -> Mat4 {
 impl Sockets {
     /// Stowed above the right shoulder. The hand reaches for this same transform.
     pub fn sword_on_back(&self, pistols: f32) -> Mat4 {
-        self.chest * sword_rest(pistols)
+        self.back * sword_rest(pistols)
+    }
+
+    /// Only the physical blade at rest obstructs the hair and cloth. A fading
+    /// copy during a scripted action or a blade in the hand must not push them.
+    pub(crate) fn stowed_blade(&self, actor: &ActorView) -> Option<(Frame, f32)> {
+        let load = &actor.loadout;
+        (actor.kind == ActorKind::Silver
+            && load.has_sword
+            && load.sword_out < LIFT
+            && actor.body.motion != Motion::TakeSword)
+            .then(|| {
+                let (_, rotation, position) = self
+                    .sword_on_back(load.pistols_out)
+                    .to_scale_rotation_translation();
+                let weight = 1.0 - smoothstep(CONTACT, LIFT, load.sword_out);
+                (Frame { rotation, position }, weight)
+            })
     }
 
     /// Share carried by the hand. Scripted actions already have their own hand choreography.
@@ -104,6 +123,29 @@ pub(crate) struct Mounts {
     forearm: Mount,
     head: Mount,
     chest: Mount,
+    back: [Mount; 2],
+}
+
+/// A rigid carrier bears on both the shoulder plate and the belt. Sharing the
+/// twist between them keeps the long blade from amplifying the arm swing.
+fn carrier([upper, lower]: [Mat4; 2]) -> Mat4 {
+    let up = (upper.w_axis - lower.w_axis)
+        .truncate()
+        .normalize_or(upper.y_axis.truncate());
+    let across = upper.x_axis.lerp(lower.x_axis, 0.5).truncate();
+    let out = across.cross(up).normalize_or(upper.z_axis.truncate());
+    // When the right shoulder swings back in a run, the pauldron lifts
+    // the guard. Keep the belt end planted as the top tips out.
+    let lift = 0.30 * (upper.x_axis.truncate().dot(out) - 0.09).clamp(0.0, 0.27);
+    let top = upper.w_axis + (out * lift).extend(0.0);
+    let up = (top - lower.w_axis).truncate().normalize_or(up);
+    let out = across.cross(up).normalize_or(out);
+    Mat4::from_cols(
+        up.cross(out).extend(0.0),
+        up.extend(0.0),
+        out.extend(0.0),
+        top,
+    )
 }
 
 /// Orientation whose -Z is `forward` and whose +Y is close to `up`.
@@ -114,7 +156,7 @@ fn facing(forward: Vec3, up: Vec3) -> Quat {
 }
 
 impl Mounts {
-    /// Meet the actual grip on the animated chest or thigh, allowing for the wrist-to-fist
+    /// Meet the actual grip on the animated back or thigh, allowing for the wrist-to-fist
     /// offset. The sword arm sweeps out around the shoulder, both gun hands lift clear of
     /// the thigh clips before turning the muzzles forward.
     pub fn draw(&self, rig: &mut Rig, h: &Humanoid, actor: &ActorView) {
@@ -131,8 +173,8 @@ impl Mounts {
                 }
                 (
                     self.sword,
-                    self.chest.on_rig(rig) * sword_rest(0.0),
-                    Vec3::new(1.65, if p > LIFT { 1.15 } else { 0.18 }, -0.05),
+                    carrier(self.back.map(|m| m.on_rig(rig))) * sword_rest(0.0),
+                    Vec3::new(1.65, if p > LIFT { 1.65 } else { 0.18 }, -0.05),
                     Vec3::new(1.0, 0.4, -0.25),
                 )
             } else {
@@ -261,6 +303,10 @@ impl Mounts {
                 chest + Vec3::NEG_Z * 0.10 * scale,
                 Quat::IDENTITY,
             ),
+            back: [
+                fixed(h.spine[2], chest + Vec3::Z * 0.140 * scale, Quat::IDENTITY),
+                fixed(h.pelvis, pelvis + Vec3::Z * 0.153 * scale, Quat::IDENTITY),
+            ],
         }
     }
 
@@ -282,6 +328,7 @@ impl Mounts {
             forearm_left: self.forearm.place(frames),
             head: self.head.place(frames),
             chest: self.chest.place(frames),
+            back: carrier(self.back.map(|m| m.place(frames))),
         }
     }
 }

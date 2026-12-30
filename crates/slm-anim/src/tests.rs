@@ -236,6 +236,75 @@ fn silver_model() -> &'static CharacterAsset {
 }
 
 #[test]
+fn walking_keeps_the_blade_against_the_back_and_clear_of_hair_and_cloth() {
+    let asset = silver_model();
+    for pistols in [0.0, 1.0] {
+        let mut stage = Stage::of(asset);
+        let mut a = actor(ActorKind::Silver);
+        a.body.velocity = Vec3::NEG_Z * 2.0;
+        a.loadout.pistols_out = pistols;
+        let mut range = (f32::MAX, f32::MIN);
+        for frame in -60..=60 {
+            a.position += a.body.velocity / 60.0;
+            stage.step(&a, 1.0 / 60.0);
+            if frame < 0 {
+                continue;
+            }
+            let sockets = stage.animator.sockets();
+            let blade = sockets.sword_on_back(pistols);
+            let tip = blade.transform_point3(Vec3::NEG_Z * 1.08) - a.position;
+            range = (range.0.min(tip.x), range.1.max(tip.x));
+            let flat = blade.transform_point3(Vec3::NEG_Z * 0.30);
+            let depth = sockets.chest.inverse().transform_point3(flat).z;
+            assert!(
+                (0.17..0.28).contains(&depth),
+                "blade {depth} m behind sternum"
+            );
+
+            if frame % 4 != 0 {
+                continue;
+            }
+            // Skin the actual mesh in weapon space and check the solid inner
+            // section of the blade, away from its taper and decorative edges.
+            let local = blade.inverse();
+            let joints: Vec<_> = stage
+                .animator
+                .palette()
+                .iter()
+                .map(|m| local * *m)
+                .collect();
+            for part in &asset.model.parts {
+                let material = part.material.name.as_str();
+                if !matches!(
+                    material,
+                    "hair_main" | "cloth_blue" | "cloth_ribbon" | "metal_armor"
+                ) {
+                    continue;
+                }
+                for v in &part.vertices {
+                    let mut p = Vec3::ZERO;
+                    for (&joint, &weight) in v.joints.iter().zip(&v.weights) {
+                        if weight > 0.0 {
+                            p +=
+                                joints[joint as usize].transform_point3(v.position.into()) * weight;
+                        }
+                    }
+                    let inside =
+                        (0.25..0.90).contains(&-p.z) && p.y.abs() < 0.025 && p.x.abs() < 0.006;
+                    assert!(!inside, "{material} inside the blade at {p}, frame {frame}");
+                }
+            }
+        }
+        assert!(
+            range.1 - range.0 < 0.075,
+            "tip sways from {} to {}",
+            range.0,
+            range.1
+        );
+    }
+}
+
+#[test]
 fn drawing_and_stowing_meet_the_moving_hilt_and_holsters() {
     for (motion, speed) in [
         (Motion::Ground, 0.0),

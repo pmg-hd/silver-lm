@@ -37,6 +37,7 @@ pub fn settled_palette(
     };
     let (up, down) = (frames(library.get(ClipId::Idle), 0.0), frames(clip, time));
     let env = SpringEnv {
+        sword: None,
         wind: Vec3::ZERO,
         time: 0.0,
         water: f32::MIN,

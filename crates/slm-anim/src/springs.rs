@@ -195,6 +195,8 @@ struct Bone {
 #[derive(Clone, Debug)]
 struct Chain {
     traits: Traits,
+    /// Side of the stowed blade, along its local X. Zero ignores the blade.
+    sword_side: f32,
     anchor: usize,
     /// Head of the first bone in the space of the anchor.
     root: Vec3,
@@ -260,7 +262,7 @@ impl SpringLayout {
                 continue;
             };
             let family = &joint.name[SPRING_PREFIX.len()..];
-            let Some((_, traits)) = FAMILIES
+            let Some(&(prefix, traits)) = FAMILIES
                 .iter()
                 .find(|(prefix, _)| family.starts_with(prefix))
             else {
@@ -300,11 +302,16 @@ impl SpringLayout {
                     group_names.len() - 1
                 });
             let first = layout.particles;
-            let bones = build_bones(skeleton, &rest, parts, &joints, end, traits);
+            let bones = build_bones(skeleton, &rest, parts, &joints, end, &traits);
             layout.particles += bones.len();
             strands.push((layout.chains.len(), strand));
             layout.chains.push(Chain {
-                traits: *traits,
+                traits,
+                sword_side: match prefix {
+                    "hair_tail" | "hair_back" => -1.0,
+                    "skirt" | "cape" | "ribbon" => 1.0,
+                    _ => 0.0,
+                },
                 anchor,
                 root: joint.translation,
                 bones,
@@ -569,6 +576,8 @@ fn build_bones(
 
 /// Surroundings of the simulation for one frame.
 pub(crate) struct SpringEnv {
+    /// Stowed blade and its remaining contact as the hand lifts it away.
+    pub sword: Option<(Frame, f32)>,
     pub wind: Vec3,
     pub time: f32,
     /// Height of the water surface; everything below it floats.
@@ -645,6 +654,36 @@ impl Frame {
     }
 }
 
+/// Three rounded slabs measured in the grip frame of weapons.glb. Hair rides
+/// over the flat, coat tails under it. A fixed side avoids trapping a lock on
+/// the wrong side when she stows the blade or changes direction abruptly.
+fn blade_contact(sword: Frame, point: Vec3, side: f32, radius: f32) -> Vec3 {
+    let p = sword.rotation.conjugate() * (point - sword.position);
+    if p.x.abs() > 0.22 || p.y.abs() > 0.36 {
+        return Vec3::ZERO;
+    }
+    // Silver's broad locks fan out farther than the body-contact capsules.
+    let margin = radius + if side < 0.0 { 0.10 } else { 0.025 };
+    let depth = |start: f32, end: f32, width: f32, thickness: f32| {
+        let dy = (p.y.abs() - width).max(0.0);
+        let dz = -p.z - (-p.z).clamp(start, end);
+        (margin + thickness).powi(2) - dy * dy - dz * dz
+    };
+    let gap = depth(-0.19, 0.06, 0.025, 0.018)
+        .max(depth(0.06, 0.235, 0.165, 0.030))
+        .max(depth(
+            0.235,
+            1.08,
+            0.05,
+            if side < 0.0 { 0.055 } else { 0.015 },
+        ));
+    if gap <= 0.0 {
+        return Vec3::ZERO;
+    }
+    let contact = (gap.sqrt() - p.x * side).clamp(0.0, 0.04);
+    sword.rotation * Vec3::X * (side * contact)
+}
+
 #[derive(Clone, Copy, Debug)]
 struct WorldCapsule {
     a: Vec3,
@@ -679,6 +718,7 @@ pub(crate) struct Springs {
     /// Animated joints at the end of the previous frame.
     previous: Vec<Frame>,
     /// Positions at the start of the substep, and before the final clean-up.
+    /// Once the simulation ends, solved holds the visible pose.
     before: Vec<Vec3>,
     solved: Vec<Vec3>,
     /// Position and velocity of the root of every chain; no velocity right after a restart.
@@ -744,6 +784,27 @@ impl Springs {
         }
         self.previous.clear();
         self.previous.extend_from_slice(frames);
+        // Project the visible envelope onto the rigid blade after the dynamic
+        // solve. Do not feed the correction back as velocity when the weapon
+        // appears, the actor teleports, or she turns on the spot.
+        self.solved.clone_from(&self.positions);
+        if let Some((sword, weight)) = env.sword {
+            for chain in &layout.chains {
+                if chain.sword_side != 0.0 {
+                    let anchor = frames[chain.anchor];
+                    if !self.avoid_blade(chain, anchor.point(chain.root), sword) {
+                        continue;
+                    }
+                    if weight < 1.0 {
+                        for k in chain.first..chain.first + chain.bones.len() {
+                            self.positions[k] = self.solved[k].lerp(self.positions[k], weight);
+                        }
+                    }
+                    self.orient(chain, &anchor, env.floor);
+                }
+            }
+            std::mem::swap(&mut self.positions, &mut self.solved);
+        }
     }
 
     /// World transform of every simulated bone.
@@ -755,13 +816,13 @@ impl Springs {
         layout.chains.iter().flat_map(move |chain| {
             let last = chain.first + chain.bones.len() - 1;
             let tip = Frame {
-                position: self.positions[last],
+                position: self.solved[last],
                 rotation: self.rotations[last],
             };
             let bones = chain.bones.iter().enumerate().map(move |(i, bone)| {
                 let position = match i {
                     0 => frames[chain.anchor].point(chain.root),
-                    _ => self.positions[chain.first + i - 1],
+                    _ => self.solved[chain.first + i - 1],
                 };
                 (
                     bone.joint,
@@ -1016,6 +1077,30 @@ impl Springs {
                 self.positions[link.b] -= correction;
             }
         }
+    }
+
+    fn avoid_blade(&mut self, chain: &Chain, root: Vec3, sword: Frame) -> bool {
+        for pass in 0..6 {
+            let mut touched = false;
+            for (i, bone) in chain.bones.iter().enumerate() {
+                let k = chain.first + i;
+                let gap = |p| blade_contact(sword, p, chain.sword_side, bone.radius);
+                let push = gap(self.positions[k]);
+                touched |= push != Vec3::ZERO;
+                self.positions[k] += push;
+                if i > 0 {
+                    let push = gap((self.positions[k - 1] + self.positions[k]) * 0.5);
+                    touched |= push != Vec3::ZERO;
+                    self.positions[k] += push;
+                    self.positions[k - 1] += push;
+                }
+            }
+            if !touched {
+                return pass != 0;
+            }
+            self.solve_lengths(chain, root);
+        }
+        true
     }
 
     fn collide(

@@ -797,7 +797,19 @@ impl Animator {
         let (carry, haste) = if leaping { (LOOSE, 18.0) } else { (1.0, 5.0) };
         self.carry = damp(self.carry, carry, haste, dt);
         let fallen = if leaping { 0.0 } else { 1.0 - self.carry };
+        // Rigid mounts only use animated joints. Resolve them before cloth contact.
+        let load = &actor.loadout;
+        let pistol = match Bearing::of(actor.kind) {
+            Bearing::Heroine if load.sword_out + load.pistols_out > 0.01 => {
+                load.pistols_out / (load.sword_out + load.pistols_out)
+            }
+            Bearing::Heroine => 0.0,
+            Bearing::Soldier | Bearing::Gentleman => 1.0,
+            Bearing::Colossus => 0.0,
+        };
+        self.sockets = self.mounts.place(&self.frames, pistol);
         let surroundings = SpringEnv {
+            sword: self.sockets.stowed_blade(actor),
             // Upside down her hair hangs far below her feet.
             floor: floor.filter(|height| (-2.0..reach).contains(&(height - actor.position.y))),
             carry: self.carry,
@@ -842,17 +854,6 @@ impl Animator {
         );
         self.update_face(actor, dt);
         asset.face.append(&mut self.palette, &self.expression);
-
-        let load = &actor.loadout;
-        let pistol = match Bearing::of(actor.kind) {
-            Bearing::Heroine if load.sword_out + load.pistols_out > 0.01 => {
-                load.pistols_out / (load.sword_out + load.pistols_out)
-            }
-            Bearing::Heroine => 0.0,
-            Bearing::Soldier | Bearing::Gentleman => 1.0,
-            Bearing::Colossus => 0.0,
-        };
-        self.sockets = self.mounts.place(&self.frames, pistol);
     }
 
     fn update_face(&mut self, actor: &ActorView, dt: f32) {
