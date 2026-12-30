@@ -714,6 +714,105 @@ pub fn tuft(index: usize, width: f32, height: f32, cards: usize, seed: u64) -> C
     canvas
 }
 
+/// A clump with a crown of arched fronds and lanceolate leaves below them.
+/// Alpha is the wind lever, zero at the root and longest on the outer tips.
+pub fn understory(seed: u64, fronds: usize, leaves: usize, flowers: usize) -> Canvas {
+    let mut canvas = Canvas::default();
+    let mesh = canvas.on(Mat::Plants);
+    let mut r = Rng::new(seed);
+    let (a, b) = cell(1);
+    // On small offsets the fan is still short. Two sections describe the
+    // curve, reserving the denser mesh for the mature crowns.
+    let rows = if fronds > 2 { 3 } else { 2 };
+    for i in 0..fronds {
+        let yaw = i as f32 * 2.39996 + r.range(-0.25, 0.25);
+        let dir = Vec3::new(yaw.cos(), 0.0, yaw.sin());
+        let right = Vec3::Y.cross(dir);
+        let reach = r.range(0.26, 0.55);
+        let rise = r.range(0.35, 0.67) - 0.35 * reach;
+        let span = r.range(0.24, 0.40);
+        let tint = Vec3::new(0.72, 0.89, 1.03) * r.range(0.80, 1.08);
+        // Curl the fan away from the stem. Two halves meet at a raised midrib.
+        for row in 0..=rows {
+            let t = row as f32 / rows as f32;
+            let p = dir * reach * t * t + Vec3::Y * rise * t * (2.25 - 1.45 * t);
+            let n = dir * (rise * (2.25 - 2.90 * t)) - Vec3::Y * (2.0 * reach * t);
+            let bases = mesh.vertices.len() as u32;
+            for side in [-1.0f32, 0.0, 1.0] {
+                let normal = (n + right * side * 0.18).normalize();
+                let q = p + right * side * span - dir * (side.abs() * 0.075);
+                let uv = a + (b - a) * Vec2::new(0.5 + 0.5 * side, 1.0 - t);
+                let c = tint * (0.33 + 0.88 * t);
+                mesh.vertex(q, normal, uv, c.extend(t * 0.45).to_array());
+            }
+            if row > 0 {
+                for j in bases..bases + 2 {
+                    mesh.quad(j - 3, j - 2, j + 1, j);
+                }
+            }
+        }
+    }
+    // An opaque green sample at the centre of the second lily pad.
+    let green = Vec2::new(0.36, 0.81);
+    for i in 0..leaves {
+        let yaw = i as f32 * 2.39996;
+        let dir = Vec3::new(yaw.cos(), 0.0, yaw.sin());
+        let right = Vec3::Y.cross(dir);
+        let width = r.range(0.036, 0.082);
+        let reach = r.range(0.21, 0.48);
+        let h = r.range(0.12, 0.26);
+        let tip = dir * reach + Vec3::Y * h * r.range(0.31, 1.27);
+        let mid = dir * reach * 0.48 + Vec3::Y * h;
+        let tint = Vec3::new(r.range(0.86, 1.32), 1.17, r.range(0.84, 1.25));
+        let mut v = |p, n, light, bend| {
+            let rgb: Vec3 = tint * light;
+            mesh.vertex(p, n, green, rgb.extend(bend).to_array())
+        };
+        let root = v(Vec3::ZERO, -dir, 0.29, 0.0);
+        let ridge = v(mid, Vec3::Y, 1.16, 0.20);
+        let end = v(tip, (Vec3::Y + dir).normalize(), 0.94, 0.36);
+        let mut side = |d: Vec3| {
+            v(
+                mid + (d - Vec3::Y * 0.45) * width,
+                (Vec3::Y + d).normalize(),
+                0.74,
+                0.20,
+            )
+        };
+        let (left, right) = (side(-right), side(right));
+        // Split each side from its margin to the rib so the tip can droop.
+        mesh.quad(left, end, ridge, root);
+        mesh.quad(right, root, ridge, end);
+    }
+    for i in 0..flowers {
+        let yaw = i as f32 * 2.39996;
+        let d = Vec3::new(yaw.cos(), 0.0, yaw.sin());
+        let head = Vec3::Y * r.range(0.33, 0.59) + d * r.range(0.15, 0.32);
+        let right = Vec3::Y.cross(d);
+        let stem = [(-1., false), (1., false), (1., true), (-1., true)].map(|(s, high)| {
+            let p = if high { head } else { Vec3::ZERO };
+            let w = if high { 0.45 } else { 0.0 };
+            mesh.vertex(p + right * (s * 0.004), d, green, [0.72, 0.91, 0.78, w])
+        });
+        mesh.quad(stem[0], stem[1], stem[2], stem[3]);
+        // Turn the blossom towards the sky on a shallow cup.
+        let up = (Vec3::Y + d * r.range(0.4, 1.2)).normalize();
+        let radius = r.range(0.055, 0.092);
+        let paint = [1.0, 0.90, 1.0, 0.45];
+        let center = mesh.vertex(head, up, Vec2::splat(0.75), paint);
+        for j in 0..=6 {
+            let uv = Vec2::from_angle(j as f32 * TAU / 6.0);
+            let ray = right * uv.x + right.cross(up) * uv.y;
+            let p = head + (ray + up * 0.42) * radius;
+            let v = mesh.vertex(p, (up - ray * 0.40).normalize(), 0.75 + uv * 0.248, paint);
+            if j > 0 {
+                mesh.triangle(center, v, v - 1);
+            }
+        }
+    }
+    canvas
+}
+
 /// Group of lily pads floating at the origin; some carry a lotus.
 pub fn lilies(size: f32, seed: u64) -> Canvas {
     let mut r = Rng::new(seed);
@@ -920,6 +1019,24 @@ pub fn ivy_patch(canvas: &mut Canvas, center: Vec3, out: Vec3, size: f32, r: &mu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn understory_has_pinned_roots_and_consistent_leaf_folds() {
+        let canvas = understory(0xf02, 2, 9, 3);
+        let mesh = &canvas.meshes[&Mat::Plants];
+        assert!(mesh.vertices.iter().any(|v| v.color[3] > 0.4));
+        for v in &mesh.vertices {
+            if v.position[1] == 0.0 {
+                assert_eq!(v.color[3], 0.0);
+            }
+        }
+        for tri in mesh.indices.chunks_exact(3) {
+            let [a, b, c] = [0, 1, 2].map(|i| &mesh.vertices[tri[i] as usize]);
+            let [p, q, r] = [a, b, c].map(|v| Vec3::from(v.position));
+            let n = [a, b, c].map(|v| Vec3::from(v.normal)).into_iter().sum();
+            assert!((q - p).cross(r - p).dot(n) > 0.0, "{tri:?}");
+        }
+    }
 
     #[test]
     fn trees_keep_their_clear_height() {

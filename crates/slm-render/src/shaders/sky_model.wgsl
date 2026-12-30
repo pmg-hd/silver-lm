@@ -104,19 +104,23 @@ fn cloud_bank(dir: vec3f, bank: CloudBank) -> vec4f {
     let d2 = bank_density(uv + step_uv * 2.6, elevation + e_step * 2.6, cluster, bank);
     // Smaller puffs in front of the big shape: without them a front-lit cloud is a white stain.
     let puffs = noise_at(uv * 2.0 + 0.11, bank.lod).y - noise_at(uv * 2.0 + 0.11 + step_uv * 1.6, bank.lod).y;
-    let lit = saturate1(0.40 + (d - d1) * 3.0 + (d - d2) * 1.5 + puffs * 1.25);
-    // Two soft steps, like layered gouache.
-    let painted = smoothstep(0.20, 0.46, lit) * 0.58 + smoothstep(0.48, 0.80, lit) * 0.42;
     let rise = saturate1((elevation - bank.base) / (bank.tallness * (0.35 + 0.85 * cluster)));
+    // Sculpt the shaded underside too. At the top both sunward samples can
+    // already be outside the cloud, so reserve contrast for the smaller lobes.
+    let lit = 0.18 + saturate1((d - d1) * 2.8 + (d - d2) * 1.3) * 0.41 + puffs * 1.7 + rise * 0.20;
+    let light = smoothstep(0.28, 0.42, lit) * 0.48 + smoothstep(0.57, 0.71, lit) * 0.52;
     let near_sun = pow(saturate1(dot(dir, frame.sun_dir.xyz)), 14.0);
-    var c = mix(frame.cloud_shade.rgb, frame.cloud_light.rgb, saturate1(painted * (0.58 + 0.62 * rise) + 0.06));
+    let shade = frame.cloud_shade.rgb * vec3f(0.87, 0.90, 0.98);
+    var c = mix(shade, frame.cloud_light.rgb, light * (0.70 + 0.30 * rise));
+    let rim = (1.0 - smoothstep(0.015, 0.082, d)) * smoothstep(0.0, 0.09, d - d1);
+    c = mix(c, frame.cloud_light.rgb * 1.15, rim);
     // Against the light the body turns grey-blue and only the thin edge glows.
     let core = smoothstep(0.03, 0.20, d);
     c = mix(c, mix(frame.cloud_light.rgb, frame.cloud_shade.rgb, 0.62), near_sun * core * 0.75);
     c += frame.sun_color.rgb * near_sun * (1.0 - core) * 0.55;
     // The foot of each bank melts into the horizon haze.
     c = mix(frame.sky_horizon.rgb, c, smoothstep(-0.02, 0.20, elevation) * 0.75 + 0.25);
-    let alpha = smoothstep(0.0, 0.075, d) * smoothstep(bank.base - 0.10, bank.base + 0.03, elevation);
+    let alpha = smoothstep(0.0, 0.035, d) * smoothstep(bank.base - 0.10, bank.base + 0.03, elevation);
     return vec4f(c * alpha, alpha);
 }
 

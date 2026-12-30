@@ -15,7 +15,7 @@ use crate::kit::{
     moulding, sdf, sweep,
 };
 use crate::masonry::{
-    Arch, ColumnSpec, Facing, Opening, column, cornice, crown_profile, stone_tint,
+    Arch, ColumnSpec, Facing, Opening, column, cornice, crown_profile, rosette, stone_tint,
 };
 use crate::organic::{boulder, circle, hanging_rock, ivy_curtain, root, rune, stroke};
 use crate::ornament::{crystal, feather, hoop};
@@ -190,7 +190,30 @@ pub fn facade(canvas: &mut Canvas, solid: &Solid, h: Vec3, r: &mut Rng) {
             }
             previous = Some(pair);
         }
-        // Simple capital block.
+        // A carved flower above the vertical plait sits in the flared capital.
+        let cap = frame * at(Vec3::new(x, 12.0, 0.30 - proud));
+        let corners = std::array::from_fn(|i| {
+            let (half, y, reach) = if i & 2 == 0 {
+                (w * 0.44, 0.07, 0.045)
+            } else {
+                (w * 0.5 + 0.048, 1.06, 0.15)
+            };
+            Vec3::new(
+                if i & 1 == 0 { -half } else { half },
+                y,
+                if i & 4 == 0 { -0.18 } else { reach },
+            )
+        });
+        Poly::hexahedron(corners).hide(&[NZ]).emit(
+            canvas.on(Mat::Stone),
+            cap,
+            &Skin::tinted(Vec3::new(1.0, 0.96, 0.89), 0.042),
+        );
+        rosette(
+            canvas,
+            cap * at(Vec3::new(0.0, 0.57, 0.098)) * Mat4::from_rotation_x(0.106),
+            0.39,
+        );
         for (y, tall, grow) in [(13.05, 0.16, 0.07), (13.21, 0.20, 0.14)] {
             let p = Poly::span(
                 Vec3::new(x - w * 0.5 - grow, y, -0.1),
@@ -272,6 +295,22 @@ fn entablature(canvas: &mut Canvas, a: Vec3, b: Vec3, r: &mut Rng) {
         r,
     );
     let (lo, hi) = (a.x.min(b.x), a.x.max(b.x));
+    // Dentils project from the backing course to support the overhanging drip.
+    // Each bay gets a whole number, with a half joint at either end.
+    let pitch = (hi - lo) / (3 * count) as f32;
+    for i in 0..3 * count {
+        let x = lo + (i as f32 + 0.5) * pitch;
+        Poly::span(
+            Vec3::new(x - 0.28 * pitch, 14.09, a.z - 0.03),
+            Vec3::new(x + 0.28 * pitch, 14.62, a.z + 0.44),
+        )
+        .hide(&[NZ, PY])
+        .emit(
+            canvas.on(Mat::Stone),
+            Mat4::IDENTITY,
+            &Skin::tinted(Vec3::new(1.0, 0.965, 0.91), 0.035),
+        );
+    }
     let cap = Poly::span(
         Vec3::new(lo, 13.4, a.z - 2.3),
         Vec3::new(hi, 15.0, a.z + 0.10),

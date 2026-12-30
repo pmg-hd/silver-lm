@@ -1,6 +1,7 @@
 // Opaque and hologram shading. One module per shading model, selected by SHADE_* defines.
 #include "surface.wgsl"
 #include "outline.wgsl"
+#include "world_ink.wgsl"
 
 struct ForwardOut {
     @invariant @builtin(position) position: vec4f,
@@ -103,6 +104,7 @@ fn evaluate_surface(in: ForwardOut, front: bool, px: ptr<function, Pixel>) -> Su
     s.metallic = material.params.x;
     s.occlusion = 1.0;
     s.height = 1.0;
+    s.sun_visibility = 1.0;
     s.emissive = material.emissive.rgb;
     s.normal = n;
 
@@ -138,21 +140,30 @@ fn evaluate_surface(in: ForwardOut, front: bool, px: ptr<function, Pixel>) -> Su
     let layer = i32(material.surface.x);
     if layer >= 0 {
         var t: Texels;
+        var rays = relief_rays(n, (*px).view, frame.sun_dir.xyz, in.position.z);
         if material.surface.y > 0.5 {
-            t = triplanar(position, ddx, ddy, axis, layer, material.surface.z);
+            if moving {
+                rays.eye = rotate_between(n, axis, rays.eye);
+                rays.sun = rotate_between(n, axis, rays.sun);
+            }
+            t = triplanar(position, ddx, ddy, axis, layer, material.surface.z, rays);
             if moving {
                 t.bump = rotate_between(axis, n, t.bump);
             }
         } else {
             let uv = in.uv * material.surface.z;
-            let axes = uv_frame(in.world, uv, n);
-            t = fetch(uv, dpdx(uv), dpdy(uv), layer, axes[0], axes[1]);
+            // Recover the sign of the world-space Jacobian. Screen Y increases
+            // downwards, so the UV gradients would otherwise point backwards.
+            let orientation = sign(dot(cross(dpdx(in.world), dpdy(in.world)), n));
+            let axes = uv_frame(in.world, uv, n) * orientation;
+            t = fetch(uv, dpdx(uv), dpdy(uv), layer, axes[0], axes[1], rays);
         }
         s.albedo *= t.albedo;
         s.occlusion = t.orm.x;
         // The default material roughness (0.8) means "as authored in the texture".
         s.roughness = clamp(t.orm.y * material.params.y * 1.25, 0.05, 1.0);
         s.height = t.orm.z;
+        s.sun_visibility = t.orm.w;
         s.normal = normalize(s.normal + t.bump);
     }
 
@@ -174,7 +185,7 @@ fn evaluate_surface(in: ForwardOut, front: bool, px: ptr<function, Pixel>) -> Su
         let growth = broad.y * 0.55 + medium.x * 0.55 + (1.0 - s.height) * 0.42 + (1.0 - in.color.a) * 0.35;
         let moss = up * smoothstep(1.02 - 0.40 * weathering, 1.24 - 0.40 * weathering, growth);
         if moss > 0.01 {
-            let m = triplanar(position, ddx, ddy, vec3f(0.02, 1.0, 0.02), LAYER_MEADOW, 0.85);
+            let m = triplanar(position, ddx, ddy, vec3f(0.02, 1.0, 0.02), LAYER_MEADOW, 0.85, Relief());
             let tint = mix(vec3f(0.78, 0.92, 0.50), vec3f(1.15, 1.10, 0.62), medium.y);
             s.albedo = mix(s.albedo, m.albedo * tint, moss * 0.92);
             s.normal = normalize(s.normal + m.bump * moss * 0.7);
@@ -420,7 +431,8 @@ fn shade_metal(in: ForwardOut, s_in: Surface, px: Pixel) -> vec3f {
     let f0 = mix(vec3f(0.04), s.albedo, metal);
     let ndv = max(dot(n, px.view), 1e-3);
 
-    var mirrored = reflection_of_scene(in.world, px.geometric_normal, reflect(-px.view, n), roughness, in.position.xy);
+    let reflected = reflect(-px.view, n);
+    var mirrored = reflection_of_scene(in.world, px.geometric_normal, reflected, roughness, in.position.xy);
     let bands = studio_bands(n, roughness);
     // More contrast than physics would give: bright areas bloom, dark areas stay blue-grey.
     let level = luminance(mirrored);
@@ -458,7 +470,21 @@ fn shade_metal(in: ForwardOut, s_in: Surface, px: Pixel) -> vec3f {
     let shade = mix(c, grey, 0.35) * vec3f(0.60, 0.63, 0.76) * mix(1.0, 0.80, core);
     // Painted steel never goes black: the shade keeps a floor of light from the sky.
     let sky_floor = s.albedo * mix(vec3f(luminance(ambient_flat())), ambient_flat(), 0.45) * mix(0.62, 0.88, n.y * 0.5 + 0.5) * mix(0.6, 1.0, occlusion);
-    c = mix(max(shade, sky_floor * mix(0.86, 1.0, 1.0 - core)), c * 0.86, form);
+    var shaded = max(shade, sky_floor * mix(0.86, 1.0, 1.0 - core));
+#ifdef SKINNED
+    // A hard ambient floor erases reflected light on shaded silver. Keep some
+    // fill, but let bright sky, passing arches and nearby lamps model the plate.
+    let silver = smoothstep(0.68, 0.93, metal) * smoothstep(0.24, 0.48, min(f0.r, min(f0.g, f0.b)))
+        * (1.0 - smoothstep(0.36, 0.50, roughness));
+    shaded = mix(shaded, 0.36 * sky_floor + shade * vec3f(1.43, 1.39, 1.27), silver);
+    // The strip of bright sky just above the horizon rolls over convex edges.
+    let blur = 0.045 + roughness * roughness * 0.84;
+    let horizon = 1.0 - smoothstep(0.0, blur, abs(reflected.y - 0.085));
+    let glimmer = silver * horizon * mirrored * f0 * 0.78;
+    shaded += glimmer;
+    c += glimmer;
+#endif
+    c = mix(shaded, c * 0.86, form);
     let glint = pow(saturate1(dot(n, normalize(l + px.view))), 46.0);
     c += f0 * frame.sun_color.rgb * smoothstep(0.42, 0.58, glint) * form * 0.55;
     let edge_light = silhouette_rim(in, n) * smoothstep(0.55, 0.20, ndv);
@@ -478,10 +504,16 @@ fn shade_environment(in: ForwardOut, s: Surface, px: Pixel) -> vec3f {
     var shadow = sun_shadow(in.world, px.geometric_normal, in.position.xy);
     // Never let normal maps light the unlit side of a wall.
     let geometric = smoothstep(-0.06, 0.12, dot(px.geometric_normal, l));
-    shadow *= geometric * cloud_shadow(in.world);
+    shadow *= geometric * cloud_shadow(in.world) * s.sun_visibility;
 
     let wrapped = saturate1((dot(n, l) + 0.12) / 1.12);
-    let form = mix(wrapped, smoothstep(0.0, 0.62, wrapped), 0.45);
+    // Break up the large diffuse planes into three tones. Keep material relief,
+    // ambient occlusion, specular and reflected light continuous within each tone.
+    let facing = mix(dot(px.geometric_normal, l), dot(n, l), 0.24);
+    let width = clamp(0.75 * fwidth(facing), 0.045, 0.18);
+    let mid = smoothstep(0.19 - width, 0.19 + width, facing);
+    let high = smoothstep(0.64 - width, 0.64 + width, facing);
+    let form = mix(wrapped, 0.23 + 0.46 * mid + 0.31 * high, 0.63);
     let sun = form * shadow;
     let baked = in.color.a;
     let occlusion = min(s.occlusion, screen_occlusion(in.position.xy)) * baked;
@@ -489,7 +521,8 @@ fn shade_environment(in: ForwardOut, s: Surface, px: Pixel) -> vec3f {
     // Penumbrae pick up a warm tint, as if light scattered at the edge of the shadow.
     let edge = 4.0 * shadow * (1.0 - shadow) * form;
     let sun_light = frame.sun_color.rgb * sun * (vec3f(1.0) + vec3f(0.16, 0.02, -0.08) * edge);
-    var light = sun_light + ambient_light(n) * occlusion;
+    let skylight = mix(vec3f(0.88, 0.95, 1.08), vec3f(1.0), sun);
+    var light = sun_light + ambient_light(n) * occlusion * skylight;
     for (var i = 0u; i < frame.flags.z; i += 1u) {
         let p = point_light(i, in.world);
         light += p.radiance * saturate1((dot(n, p.direction) + 0.25) / 1.25) * mix(0.5, 1.0, occlusion);
@@ -630,12 +663,18 @@ fn fs_forward(in: ForwardOut, @builtin(front_facing) front: bool) -> @location(0
     var c = vec3f(0.0);
 #ifdef SHADE_ENVIRONMENT
     c = shade_environment(in, s, px);
+#ifndef SKINNED
+    c = world_ink(in.position, px.geometric_normal, px.view, c);
+#endif
 #endif
 #ifdef SHADE_CEL
     c = shade_cel(in, s, px);
 #endif
 #ifdef SHADE_METAL
     c = shade_metal(in, s, px);
+#ifndef SKINNED
+    c = world_ink(in.position, px.geometric_normal, px.view, c);
+#endif
 #endif
 #ifdef SHADE_CRYSTAL
     c = shade_crystal(in, s, px);

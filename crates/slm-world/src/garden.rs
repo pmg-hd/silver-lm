@@ -10,12 +10,12 @@ use slm_level::terrain::{self, CENTER, GRID, HALF, LAKE_CENTER, LAKE_LEVEL, LAKE
 use slm_level::{Look, Shape, Solid, layout};
 
 use crate::dress::floating_tablet;
-use crate::kit::noise::{fbm2, noise2};
+use crate::kit::noise::{fbm2, noise2, seed_at};
 use crate::kit::{Canvas, Mat, Mesh, at, at_yaw};
 use crate::masonry::{ColumnSpec, column, debris, flagstone, inlay_ring};
 use crate::organic::{
     Rocks, Species, TreeSpec, boulder, bush, circle, hanging_rock, ivy_curtain, lilies, root, rune,
-    stroke, tree, tuft,
+    stroke, tree, tuft, understory,
 };
 use crate::ornament::crystal;
 
@@ -746,9 +746,11 @@ pub fn plants() -> Vec<Grove> {
         },
     ];
     let mut near: Vec<Vec<Mat4>> = vec![Vec::new(); 5];
-    // Two old blossom trees embrace broken columns of the shrine.
+    // Offset the trunks tangentially so both root flares can be seen beside
+    // the broken columns, without crossing the paved approach to the altar.
     for (angle, yaw) in [(1.3f32, 2.4f32), (3.7, 5.6)] {
-        let p = Vec2::new(angle.sin(), angle.cos()) * 7.0 + Vec2::new(0.0, -122.0);
+        let radial = Vec2::new(angle.sin(), angle.cos());
+        let p = Vec2::new(0.0, -122.0) + radial * 7.1 - radial.perp() * 1.24;
         near[0].push(stand(
             Vec3::new(p.x, terrain::height(p.x, p.y), p.y),
             yaw,
@@ -923,7 +925,136 @@ pub fn plants() -> Vec<Grove> {
         }
     }
     groves.push(("lilies", lilies(1.0, 9), pads));
+    let crowns = [
+        ("young_fern", understory(0xf00, 2, 6, 0)),
+        ("rock_fern", understory(0xf01, 5, 7, 0)),
+        ("wildflowers", understory(0xf02, 2, 9, 3)),
+    ];
+    for ((name, canvas), places) in crowns.into_iter().zip(understory_sites()) {
+        groves.push((name, canvas, places));
+    }
     groves
+}
+
+/// Pockets of vegetation where debris traps soil. Each structure draws from
+/// its own stream, so moving a column never reshuffles the rest of the garden.
+fn understory_sites() -> [Vec<Mat4>; 3] {
+    let mut sites: [Vec<Mat4>; 3] = Default::default();
+    let floors: Vec<_> = layout()
+        .solids
+        .iter()
+        .filter(|s| matches!(s.look, Look::Floor | Look::RoundFloor))
+        .collect();
+    let mut plant = |p: Vec2, scale: f32, r: &mut Rng| {
+        let (x, z) = (p.x, p.y);
+        // Avoid the exposed rim, the wet shore and the centre of the footpath.
+        let ground = floors.iter().find(|s| clearance(s, p) < -0.12);
+        let h = if let Some(s) = ground {
+            s.top()
+        } else if terrain::rim(x, z) < 0.94
+            && terrain::path(x, z) < 0.6
+            && wet(p) < 0.0
+            && bare(p) < 0.12
+        {
+            surface(x, z)
+        } else {
+            return;
+        };
+        let flowers = 0.34 + 0.31 * fbm2(p * 0.22, 610, 2);
+        let kind = if scale < 0.76 {
+            0
+        } else if r.unit() < flowers {
+            2
+        } else {
+            1
+        };
+        sites[kind].push(stand(Vec3::new(x, h - 0.04, z), r.range(0.0, TAU), scale));
+    };
+    for s in &layout().solids {
+        let c = Vec2::new(s.position.x, s.position.z);
+        let r = &mut Rng::new(seed_at(s.position, 609));
+        match (s.look, s.shape) {
+            (Look::Column, Shape::Cylinder(radius, _)) if s.name != "altar_crystal" => {
+                // A mature crown sheltered by the plinth, then smaller offsets
+                // around it. Keep the growth close to the collision cylinder.
+                let start = r.range(0.0, TAU);
+                let count = if s.name == "cloister_column" { 4 } else { 6 };
+                for i in 0..count {
+                    let d = Vec2::from_angle(start + i as f32 * 2.39996);
+                    let p = c + d * (radius + r.range(0.06, 0.32));
+                    let scale = if i < 2 {
+                        r.range(0.93, 1.31)
+                    } else {
+                        r.range(0.50, 0.75)
+                    };
+                    plant(p, scale, r);
+                }
+            }
+            (Look::Wall | Look::Railing, Shape::Box(h))
+                if s.position.z > -231.0 && s.name != "south_quarter" =>
+            {
+                let (length, depth, axis) = if h.x >= h.z {
+                    (2.0 * h.x, h.z, Vec3::X)
+                } else {
+                    (2.0 * h.z, h.x, Vec3::Z)
+                };
+                let axis = s.rotation * axis;
+                let along = Vec2::new(axis.x, axis.z);
+                for side in [-1.0, 1.0] {
+                    // Uneven drifts run along the foot of the wall. Wider gaps
+                    // on dry, open railings leave the balusters visible.
+                    let mut t = r.range(0.1, 1.0);
+                    while t < length {
+                        let reach = depth + r.range(0.12, 0.37);
+                        let p = c + along * (t - 0.5 * length) + along.perp() * reach * side;
+                        let wetness = smoothstep(-0.55, 0.60, fbm2(p * 0.32, 611, 2));
+                        plant(p, 0.43 + 0.87 * wetness, r);
+                        if wetness > 0.54 {
+                            let q = p + along * r.range(0.32, 0.62);
+                            plant(q, r.range(0.46, 0.78), r);
+                        }
+                        let spacing = match s.name {
+                            "cloister_rail" => 4.2,
+                            _ if s.look == Look::Wall => 2.1,
+                            _ => 3.3,
+                        };
+                        t += spacing * r.range(0.8, 1.6) - wetness * 0.82;
+                    }
+                }
+            }
+            (Look::Floor, Shape::Box(h)) if matches!(s.name, "slab_slide" | "slab_climb") => {
+                // The joint along the coping catches seeds. Keep both ends of
+                // the jump, the wall-run glyphs and the centre of the slide bare.
+                for side in [-1.0, 1.0] {
+                    let mut z = c.y - h.z + r.range(1.6, 3.0);
+                    while z < c.y + h.z - 1.2 {
+                        let x = c.x + side * (h.x - 0.62);
+                        plant(Vec2::new(x, z), r.range(0.64, 0.93), r);
+                        plant(Vec2::new(x, z - 0.33), r.range(0.44, 0.65), r);
+                        z += r.range(2.4, 4.8);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    // From the landing to the temple, flowering clumps follow the edge of the
+    // dirt track. Leave the altar, sparring ring and drilling site clear.
+    let r = &mut Rng::new(0x611);
+    for side in [-1.0, 1.0] {
+        for i in 0..55 {
+            let z = -108.0 - i as f32 * 1.25 + r.range(-0.5, 0.5);
+            if (-141.0..-116.0).contains(&z) || (-170.0..-158.0).contains(&z) {
+                continue;
+            }
+            let p = Vec2::new(terrain::path_center(z) + r.range(2.3, 3.9) * side, z);
+            for _ in 0..3 {
+                plant(p + r.in_circle(0.67), r.range(0.74, 1.32), r);
+            }
+        }
+    }
+    sites
 }
 
 fn ferns_around(m: Mat4) -> impl Iterator<Item = Mat4> {
@@ -1169,13 +1300,32 @@ fn ruin_grass() -> Vec<GrassBlade> {
             } else {
                 o.abs().max_element()
             };
-            let p = c + o * half * 0.985;
-            if edge > 0.99 || r.unit() > 0.08 + 0.92 * edge.powi(5) || fbm2(p * 0.5, 95, 2) < -0.12
-            {
+            let mut p = c + o * half * 0.985;
+            let moisture = fbm2(p * 0.5, 95, 2);
+            if edge > 0.99 || r.unit() > 0.08 + 0.92 * edge.powi(5) || moisture < -0.12 {
                 continue;
             }
-            for _ in 0..r.range(5.0, 13.0) as usize {
-                let q = p + r.in_circle(0.17);
+            // Edges hold water. Follow the stone coping instead of drawing
+            // identical circular tufts in the middle of the paving.
+            let margin = half - (p - c).abs();
+            let beside = !round && margin.min_element() < 1.25;
+            let axis = if margin.x < margin.y {
+                Vec2::X
+            } else {
+                Vec2::Y
+            };
+            if beside {
+                p += axis * o.signum() * (margin.min_element() - 0.62);
+            }
+            let growth = smoothstep(-0.12, 0.60, moisture) * edge;
+            let count = r.range(5.0, 13.0) + if beside { 10.0 * growth } else { 0.0 };
+            for _ in 0..count as usize {
+                let d = r.in_circle(1.0);
+                let q = if beside {
+                    p + axis * d.x * 0.066 + axis.perp() * d.y * (0.24 + 0.34 * growth)
+                } else {
+                    p + d * (0.10 + 0.12 * growth)
+                };
                 let fits = if round {
                     (q - c).length() < half.x
                 } else {
@@ -1184,7 +1334,7 @@ fn ruin_grass() -> Vec<GrassBlade> {
                 if fits {
                     out.push(GrassBlade {
                         position: [q.x, solid.top() - 0.04, q.y],
-                        height: r.range(0.12, 0.30),
+                        height: r.range(0.13, 0.25) * (1.06 + 0.8 * growth - 0.40 * d.length()),
                         yaw: r.range(0.0, TAU),
                         seed: r.unit(),
                         tall: 0.0,
@@ -1236,6 +1386,33 @@ mod tests {
         for t in triangles.iter().step_by(37) {
             let c = t.iter().map(|i| points[*i as usize]).sum::<Vec3>() / 3.0;
             assert!((surface(c.x, c.z) - c.y).abs() < 1e-3, "{c}");
+        }
+    }
+
+    #[test]
+    fn understory_takes_root_on_dry_ground_and_leaves_the_route_open() {
+        let sites = understory_sites();
+        assert_eq!(sites, understory_sites());
+        for kinds in sites {
+            assert!(!kinds.is_empty());
+            for m in kinds {
+                let root = m.w_axis.truncate();
+                let p = Vec2::new(root.x, root.z);
+                assert!(m.is_finite() && m.determinant() > 0.0);
+                if (-76.0..=98.0).contains(&p.y) {
+                    assert!(p.x.abs() > 1.5, "plant in the main aisle at {root}");
+                }
+                let on_stone = layout().solids.iter().any(|s| {
+                    matches!(s.look, Look::Floor | Look::RoundFloor)
+                        && clearance(s, p) < 0.0
+                        && (s.top() - root.y - 0.04).abs() < 0.001
+                });
+                if !on_stone {
+                    assert!(terrain::inside(p.x, p.y) && wet(p) < 0.0);
+                    assert!(terrain::path(p.x, p.y) < 0.6);
+                    assert!((surface(p.x, p.y) - root.y - 0.04).abs() < 0.001);
+                }
+            }
         }
     }
 

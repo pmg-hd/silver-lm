@@ -20,6 +20,12 @@ use crate::organic::{
 };
 use crate::{SUN, camp, temple};
 
+/// Only tall columns retain their capitals. The instancer uses the same
+/// proportion as the individual mesh builder to preserve broken silhouettes.
+pub fn intact_column(shape: Shape) -> bool {
+    matches!(shape, Shape::Cylinder(radius, half) if half * 2.0 > radius * 10.5)
+}
+
 /// Art of one solid in world space.
 pub fn dress(solid: &Solid) -> Canvas {
     let mut canvas = Canvas::default();
@@ -37,8 +43,7 @@ pub fn dress(solid: &Solid) -> Canvas {
         (Look::Column, Shape::Cylinder(radius, h)) => {
             let height = h * 2.0;
             let base = solid.position - Vec3::Y * h;
-            // Everything shorter than eleven diameters lost its capital.
-            let whole = height > radius * 10.5;
+            let whole = intact_column(solid.shape);
             let band = (seed_at(solid.position, 5) % 4) as u32;
             column(
                 &mut canvas,
@@ -588,35 +593,63 @@ fn wall(canvas: &mut Canvas, solid: &Solid, h: Vec3, r: &mut Rng) {
         (h.z, h.x, FRAC_PI_2)
     };
     let frame = Mat4::from_rotation_translation(solid.rotation * Quat::from_rotation_y(turn), base);
-    let floor = floor_beside(solid, h);
+    // The garden wall is founded deep in the hillside. Its socle belongs at the
+    // surface beside the shrine, above the buried foundation courses.
+    let floor = if solid.name == "garden_divide" {
+        terrain::height(base.x, base.z) - base.y
+    } else {
+        floor_beside(solid, h)
+    };
     // The visible top never looks reachable: it stays above the highest ledge Silver can grab.
     let spare = (h.y * 2.0 - floor - slm_level::metrics::LEDGE_REACH - 0.4).max(0.0);
+    // Carry the sculpted order on the occupied side. On the backs of the
+    // galleries and rotundas only the stone courses are seen, from afar.
+    let gallery = |spacing| {
+        if base.x < 0.0 {
+            [Some(spacing), None]
+        } else {
+            [None, Some(spacing)]
+        }
+    };
     let (ruin, bays) = match solid.name {
-        "sanctum_wall" => (spare.min(2.8), [Some(length * 2.0), Some(length * 2.0)]),
-        "corridor_wall_w" | "corridor_wall_e" => (spare.min(1.1), [Some(3.25), Some(3.25)]),
-        "arena_wall" => (spare.min(2.4), [Some(length * 2.0), Some(length * 2.0)]),
-        "hall_wall_w" | "hall_wall_e" => (spare.min(2.0), [Some(3.8), Some(3.8)]),
+        "sanctum_wall" => {
+            // Keep a full bearing course under every surviving sector of the dome.
+            let a = base.x.atan2(base.z - slm_level::SANCTUM_Z);
+            let loss = 1.0 - crate::sanctum::dome_stands(a, 0.05);
+            (spare.min(2.8) * loss, [Some(length * 2.0), None])
+        }
+        "corridor_wall_w" | "corridor_wall_e" => (spare.min(1.1), gallery(3.25)),
+        "arena_wall" => (spare.min(2.4), [Some(length * 2.0), None]),
+        "hall_wall_w" | "hall_wall_e" => (spare.min(2.0), gallery(3.8)),
+        "exit_wall_w" | "exit_wall_e" => (spare.min(1.3), gallery(3.0)),
         "exit_shoulder_w" | "exit_shoulder_e" => (0.0, [None, None]),
         _ => (spare.min(1.3), [Some(3.0), Some(3.0)]),
     };
     // The sun breaks into the sanctum over a collapsed stretch behind the pod.
     let sun = Vec2::new(SUN.x, SUN.z).normalize();
     let breach = move |p: Vec3| {
-        if p.z > -20.0 {
-            smoothstep(0.80, 0.97, Vec2::new(p.x, p.z).normalize_or_zero().dot(sun))
+        if solid.name == "sanctum_wall" {
+            let d = Vec2::new(p.x, p.z - slm_level::SANCTUM_Z);
+            smoothstep(0.80, 0.97, d.normalize_or_zero().dot(sun))
         } else {
             0.0
         }
     };
+    let ring = matches!(solid.name, "sanctum_wall" | "arena_wall");
     let wall = Wall {
         frame,
         // Straight walls end just inside the arches they run into; those of the rings overlap.
-        length: length * 2.0
-            - if matches!(solid.name, "sanctum_wall" | "arena_wall") {
-                0.0
-            } else {
-                0.12
-            },
+        length: length * 2.0 - if ring { 0.0 } else { 0.12 },
+        shared_end: [1.0, -1.0].map(|side| {
+            // Leave a capital on each side of the doors, but only one at
+            // the overlapping ends of two sectors of the same ring.
+            let offset = Vec3::X * (side * length);
+            let end = solid.position + solid.rotation * offset;
+            ring && layout().solids.iter().any(|other| {
+                other.name == solid.name
+                    && end.distance_squared(other.position - other.rotation * offset) < 1.0
+            })
+        }),
         height: h.y * 2.0,
         thickness: thickness * 2.0,
         floor,
@@ -889,16 +922,26 @@ fn leaning_slab(canvas: &mut Canvas, solid: &Solid, h: Vec3, r: &mut Rng) {
                     out,
                 ),
             ];
-            let profile = [Vec2::ZERO, Vec2::new(0.0, 0.56)];
+            // Turn the frieze back into the lintel and catch light along both lips.
+            let profile = [
+                Vec2::new(-0.06, -0.05),
+                Vec2::new(0.06, -0.05),
+                Vec2::new(0.06, 0.0),
+                Vec2::new(0.025, 0.035),
+                Vec2::new(0.025, 0.525),
+                Vec2::new(0.06, 0.56),
+                Vec2::new(0.06, 0.61),
+                Vec2::new(-0.06, 0.61),
+            ];
             moulding(
                 canvas.on(Mat::Trim),
                 &Moulding {
                     path: &path,
                     profile: &profile,
-                    up: Vec3::Y,
+                    up: xf.transform_vector3(Vec3::Y),
                     uv: RowUv::Frieze(2),
                     color: [1.0; 4],
-                    caps: false,
+                    caps: true,
                 },
             );
         }
@@ -947,12 +990,21 @@ fn leaning_slab(canvas: &mut Canvas, solid: &Solid, h: Vec3, r: &mut Rng) {
     // Cushions of rubble carry both ends, outside the sliding lane.
     for s in [-1.0f32, 1.0] {
         let x = c.x + s * (h.x - 0.32);
+        // A corbel ties the broken masonry to the pier over the gap between
+        // the deck and its outer supports. Leave the slide clearance intact.
+        let mut seat = Poly::cuboid(Vec3::new(0.47, 0.76, h.z * 0.90));
+        seat.clip(Vec3::new(-s, -0.62, 0.0).normalize(), 0.54);
+        seat.emit(
+            canvas.on(Mat::Stone),
+            at(Vec3::new(c.x + s * (h.x - 0.08), floor + 0.40, c.z)),
+            &Skin::tinted(Vec3::new(0.82, 0.78, 0.72), 0.045),
+        );
         for k in 0..5 {
             let size = r.range(0.45, 0.75);
             let y = floor + (low - floor) * (k as f32 / 4.0) * 0.8 + 0.05;
             debris(
                 canvas,
-                Vec3::new(x + r.range(-0.12, 0.25) * s, y, c.z + r.range(-0.7, 0.7)),
+                Vec3::new(x + r.range(-0.12, 0.25) * s, y, c.z + r.range(-0.55, 0.55)),
                 size,
                 r,
             );
@@ -975,6 +1027,21 @@ fn leaning_slab(canvas: &mut Canvas, solid: &Solid, h: Vec3, r: &mut Rng) {
         );
         let cap = Vec3::new(0.95, 0.35, h.z * 1.4);
         let p = Vec3::new(c.x + s * (h.x + 0.85), low + beam * 0.4 + 0.3, c.z);
+        let mut detail = Rng::new(seed_at(p, 61));
+        for side in [-1.0, 1.0] {
+            let face = basis(p + Vec3::Z * cap.z * side, Vec3::Z * side, Vec3::Y);
+            crate::masonry::rosette(canvas, face, 0.29);
+        }
+        // The same projecting drip survives on both of the broken supports.
+        for (dy, reach) in [(0.39, 0.06), (0.48, 0.12)] {
+            let mut lip = Poly::cuboid(Vec3::new(cap.x + reach, 0.05, cap.z + reach));
+            lip.chip(3, 0.14, &mut detail);
+            lip.emit(
+                canvas.on(Mat::Stone),
+                at(p + Vec3::Y * dy),
+                &Skin::tinted(stone_tint(&mut detail), 0.018),
+            );
+        }
         let mut block = Poly::cuboid(cap);
         block.chip(3, 0.3, r);
         block.emit(
@@ -1011,6 +1078,7 @@ fn leaning_slab(canvas: &mut Canvas, solid: &Solid, h: Vec3, r: &mut Rng) {
 
 /// Piece torn out of a wall: coursed blocks that share the broken outline given by `cuts`.
 fn wall_fragment(canvas: &mut Canvas, xf: Mat4, half: Vec3, cuts: &[(Vec3, f32)], r: &mut Rng) {
+    let mut damage = Rng::new(seed_at(xf.w_axis.truncate(), 37));
     let rows = (half.y * 2.0 / 0.56).round().max(1.0) as usize;
     let course = half.y * 2.0 / rows as f32;
     for row in 0..rows {
@@ -1034,6 +1102,17 @@ fn wall_fragment(canvas: &mut Canvas, xf: Mat4, half: Vec3, cuts: &[(Vec3, f32)]
             );
             for (n, d) in cuts {
                 p.clip(*n, d - bite);
+            }
+            // The fracture runs through individual stones near the torn edge.
+            // Cut a few of those blocks all the way through at a steeper angle.
+            if row + 2 >= rows || a == -half.x || b == half.x {
+                p.chip(3, 0.24, &mut damage);
+                if damage.unit() < 0.55 {
+                    let tilt = damage.range(-0.65, 0.65);
+                    let n = Vec3::new(tilt, 1.0, 0.1).normalize();
+                    let d = n.dot(Vec3::new((a + b) * 0.5, y + course, 0.0));
+                    p.clip(n, d - damage.range(0.02, 0.14));
+                }
             }
             if !p.is_empty() {
                 p.emit(

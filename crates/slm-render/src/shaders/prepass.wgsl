@@ -63,10 +63,14 @@ fn fs_prepass(in: PrepassOut, @builtin(front_facing) front: bool) -> PrepassTarg
     var n = normalize(in.normal);
     n = select(-n, n, front);
 #ifdef SKINNED
-    // The 2-bit alpha marks characters for screen space passes.
+    // Two-bit alpha distinguishes characters, vegetation and solid scenery.
     out.normal = vec4f(n * 0.5 + 0.5, 1.0);
 #else
+#ifdef FOLIAGE
+    out.normal = vec4f(n * 0.5 + 0.5, 1.0 / 3.0);
+#else
     out.normal = vec4f(n * 0.5 + 0.5, 0.0);
+#endif
 #endif
     return out;
 }

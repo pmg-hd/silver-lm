@@ -5,7 +5,7 @@ use std::sync::{Arc, Weak};
 
 use bytemuck::{Pod, Zeroable};
 use glam::Vec4;
-use slm_core::material::{Mapping, Material, Shading, Texture};
+use slm_core::material::{Mapping, Material, Shading, Surface, Texture};
 use wgpu::util::DeviceExt;
 
 use crate::gpu::Gpu;
@@ -20,7 +20,7 @@ struct Uniform {
     emissive: Vec4,
     /// metallic, roughness, alpha cutoff, outline width.
     params: Vec4,
-    /// surface layer (negative = none), triplanar flag, repeats per metre, unused.
+    /// Surface layer (negative = none), triplanar, repeats per metre, relief in UV units.
     surface: Vec4,
     /// Base texture (0 absent, 1 standard, 2 painted eye), has normal / orm, shading model.
     flags: [u32; 4],
@@ -202,6 +202,23 @@ pub fn shading_index(shading: Shading) -> u32 {
     }
 }
 
+/// Reconstruct the height span normalised by Sheet::save in tools/textures.
+/// Large-scale cliff slopes belong to the mesh. Trace only their local relief.
+fn relief_metres(surface: Surface) -> f32 {
+    match surface {
+        Surface::LimestoneBlocks => 0.040,
+        Surface::Paving => 0.040,
+        Surface::LimestoneFine => 0.025,
+        Surface::CarvedTrim => 0.035,
+        Surface::Cliff => 0.082,
+        Surface::Meadow => 0.034,
+        Surface::Dirt => 0.045,
+        Surface::Bark => 0.032,
+        Surface::SyndicatePlate => 0.016,
+        Surface::LakeBed => 0.069,
+    }
+}
+
 fn uniform_of(m: &Material) -> Uniform {
     let base = match (m.base_texture.is_some(), m.shading, m.name.as_str()) {
         (false, _, _) => 0,
@@ -219,7 +236,7 @@ fn uniform_of(m: &Material) -> Uniform {
                 0.0
             },
             1.0 / repeat.max(0.01),
-            0.0,
+            (relief_metres(surface) / repeat.max(0.01)).min(0.025),
         ),
         None => Vec4::new(-1.0, 0.0, 1.0, 0.0),
     };
@@ -234,5 +251,25 @@ fn uniform_of(m: &Material) -> Uniform {
             m.orm_texture.is_some() as u32,
             shading_index(m.shading),
         ],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn relief_tracks_tile_size_and_limits_uv_travel() {
+        let mut m = Material::default();
+        assert_eq!(uniform_of(&m).surface.w, 0.0);
+        for layer in Surface::ALL {
+            m.surface = Some((layer, Mapping::Triplanar, 4.0));
+            let large = uniform_of(&m).surface.w;
+            assert!(large > 0.0 && large <= 0.025);
+            m.surface = Some((layer, Mapping::Triplanar, 8.0));
+            assert_eq!(uniform_of(&m).surface.w, large * 0.5);
+            m.surface = Some((layer, Mapping::Triplanar, 0.0));
+            assert_eq!(uniform_of(&m).surface.w, 0.025);
+        }
     }
 }

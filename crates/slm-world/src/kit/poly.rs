@@ -46,8 +46,9 @@ pub struct Skin {
     pub wear: f32,
     pub uv: Vec2,
     pub ao: f32,
-    /// How much deeper than the bevel the edges reach into a [`Tag::Joint`].
-    pub skirt: f32,
+    /// Local offset from the original rim to the bed of a [`Tag::Joint`].
+    /// Neighbouring sides share the same offset so the skirt meets at each corner.
+    pub skirt: Vec3,
 }
 
 impl Default for Skin {
@@ -59,7 +60,7 @@ impl Default for Skin {
             wear: 0.0,
             uv: Vec2::ZERO,
             ao: 1.0,
-            skirt: 0.0,
+            skirt: Vec3::ZERO,
         }
     }
 }
@@ -130,8 +131,11 @@ impl Poly {
     /// Vertical prism over a convex outline given as `(x, z)`; any winding.
     pub fn prism(outline: &[Vec2], bottom: f32, top: f32) -> Self {
         let n = outline.len();
+        // A flake can be a centimetre across and hundreds of metres from the
+        // origin. Compute signed areas in its own frame to retain the winding.
+        let origin = outline[0];
         let area: f32 = (0..n)
-            .map(|i| outline[i].perp_dot(outline[(i + 1) % n]))
+            .map(|i| (outline[i] - origin).perp_dot(outline[(i + 1) % n] - origin))
             .sum();
         // Counter-clockwise seen from +Y means clockwise in (x, z).
         let ordered: Vec<Vec2> = if area > 0.0 {
@@ -242,13 +246,14 @@ impl Poly {
 
     fn normal(&self, face: &Face) -> Vec3 {
         let mut n = Vec3::ZERO;
+        let origin = self.points[face.corners[0] as usize];
         let k = face.corners.len();
         for i in 0..k {
             let (a, b) = (
                 self.points[face.corners[i] as usize],
                 self.points[face.corners[(i + 1) % k] as usize],
             );
-            n += a.cross(b);
+            n += (a - origin).cross(b - origin);
         }
         n.normalize_or_zero()
     }
@@ -376,6 +381,19 @@ impl Poly {
 
     /// Emits the piece through `xf`.
     pub fn emit(&self, mesh: &mut Mesh, xf: Mat4, skin: &Skin) {
+        self.emit_faces(mesh, xf, skin, &mut |m, _, _, ids| m.fan(ids));
+    }
+
+    /// Fill the inset faces separately from their bevels. The callback gets the
+    /// local normal and an outward loop of world vertices. Keep the boundary
+    /// edges intact so the adjoining bevels still match the tessellated surface.
+    pub fn emit_faces(
+        &self,
+        mesh: &mut Mesh,
+        xf: Mat4,
+        skin: &Skin,
+        fill: &mut dyn FnMut(&mut Mesh, Tag, Vec3, &[u32]),
+    ) {
         if self.is_empty() {
             return;
         }
@@ -405,7 +423,16 @@ impl Poly {
                         let (d1, d2) = (d1.normalize_or_zero(), d2.normalize_or_zero());
                         let sin = d1.cross(d2).length().max(0.35);
                         let b = bevel.min(l1 * 0.32).min(l2 * 0.32);
-                        here + (d2 - d1) * (b / sin)
+                        // A weathered rim may have a shallow concave bend. Keep
+                        // its bevel on the interior side of the edge, even where
+                        // the tangents are collinear or change curvature.
+                        if skin.skirt != Vec3::ZERO
+                            && (d1.dot(d2) > 0.5 || d1.cross(d2).dot(n) < 0.0)
+                        {
+                            here + n.cross(d1 + d2).normalize_or_zero() * b
+                        } else {
+                            here + (d2 - d1) * (b / sin)
+                        }
                     })
                     .collect(),
             );
@@ -443,7 +470,12 @@ impl Poly {
                 .iter()
                 .map(|p| mesh.vertex(xf.transform_point3(*p), n, uv(*p, normals[f]), c))
                 .collect();
-            emit_loop(mesh, &mut list.clone());
+            if mirrored {
+                let reversed: Vec<_> = list.iter().copied().rev().collect();
+                fill(mesh, face.tag, normals[f], &reversed);
+            } else {
+                fill(mesh, face.tag, normals[f], &list);
+            }
             ids.push(list);
         }
         if skin.bevel <= 0.0 {
@@ -461,8 +493,8 @@ impl Poly {
         // `key` is the visible face the bevel belongs to.
         let corner_vertex = |mesh: &mut Mesh, f: usize, i: usize, key: usize| {
             if skin.wear > 0.0 || tag(f) == Tag::Joint {
-                let p = if tag(f) == Tag::Joint {
-                    inset[f][i] - normals[key] * skin.skirt
+                let p = if tag(f) == Tag::Joint && skin.skirt != Vec3::ZERO {
+                    self.points[self.faces[f].corners[i] as usize] + skin.skirt
                 } else {
                     inset[f][i]
                 };
@@ -500,10 +532,13 @@ impl Poly {
         }
         for v in 0..self.points.len() as u16 {
             let outgoing: Vec<_> = edges.iter().filter(|e| e.0 == v).collect();
+            // With two joint faces the bevel edges already converge. With one
+            // joint and two solid faces (e.g. a chip), close the remaining wedge.
+            let joints = outgoing.iter().filter(|e| tag(e.2) == Tag::Joint).count();
             if outgoing.len() < 3
-                || outgoing
-                    .iter()
-                    .any(|e| matches!(tag(e.2), Tag::Hidden | Tag::Joint))
+                || outgoing.iter().any(|e| tag(e.2) == Tag::Hidden)
+                || joints > 1
+                || (joints == 1 && skin.skirt == Vec3::ZERO)
             {
                 continue;
             }
@@ -520,7 +555,7 @@ impl Poly {
                 to = self.faces[e.2].corners[(i + 1) % k];
             }
             if ring.len() == outgoing.len() {
-                let key = ring[0].0;
+                let key = ring.iter().find(|&&(f, _)| tag(f) != Tag::Joint).unwrap().0;
                 let mut cap: Vec<u32> = ring
                     .iter()
                     .rev()
@@ -585,6 +620,34 @@ mod tests {
             let v = volume(&mesh);
             assert!(v > 7.8 && v < 8.0, "{v}");
         }
+    }
+
+    #[test]
+    fn joint_skirts_meet_at_the_bed() {
+        // A flagstone surrounded by joints has no vertical side faces. Once
+        // the bed is added, even the acute corners must have no open edges.
+        let outline = [
+            Vec2::new(-0.8, -0.4),
+            Vec2::new(0.7, -0.5),
+            Vec2::new(0.4, 0.3),
+            Vec2::new(-0.5, 0.6),
+        ];
+        let mut mesh = Mesh::default();
+        let bed = -0.055;
+        Poly::prism(&outline, bed, 0.0)
+            .open_bottom()
+            .tag(&[2, 3, 4, 5], Tag::Joint)
+            .emit(
+                &mut mesh,
+                Mat4::IDENTITY,
+                &Skin {
+                    skirt: Vec3::Y * bed,
+                    ..Skin::default()
+                },
+            );
+        mesh.flat_quad(outline.map(|p| Vec3::new(p.x, bed, p.y)), outline, [1.0; 4]);
+        assert!(is_closed(&mesh));
+        assert!(volume(&mesh) > 0.0);
     }
 
     #[test]

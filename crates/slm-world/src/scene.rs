@@ -100,7 +100,7 @@ fn unique_art() -> Canvas {
     all
 }
 
-// Share masonry across the two training yards and the outer loop. Keep each
+// Share masonry across the courts, temple and aqueduct. Keep each
 // instance small so that the renderer can still cull the far side of a court.
 fn module(s: &slm_level::Solid) -> Option<usize> {
     match s.name {
@@ -108,9 +108,14 @@ fn module(s: &slm_level::Solid) -> Option<usize> {
         | "west_walk" | "dawn_court" | "knight_walk" | "shield_court" | "sanctuary_walk"
         | "armoury" | "flight_bridge" | "flight_deck" | "garden_bridge" | "east_turn"
         | "return_walk" => Some(0),
-        "walk_rail" | "court_rail" | "cloister_rail" => Some(1),
+        _ if s.look == Look::Railing => Some(1),
         "arcade_pillar" | "cloister_column" => {
             Some(if s.top() - s.position.y > 2. { 2 } else { 3 })
+        }
+        // Keep individually broken tops in the garden and arena. The intact
+        // columns all have the same profile and can share the arcade mesh.
+        "shrine_column" | "lake_column" | "hall_column" | "tower_column" | "arena_column" => {
+            dress::intact_column(s.shape).then_some(2)
         }
         _ => None,
     }

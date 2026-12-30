@@ -12,6 +12,7 @@
 @group(3) @binding(6) var surface_normal: texture_2d_array<f32>;
 @group(3) @binding(7) var surface_orm: texture_2d_array<f32>;
 @group(3) @binding(8) var previous_color: texture_2d<f32>;
+@group(3) @binding(9) var geometry_normals: texture_2d<f32>;
 
 #include "ssr.wgsl"
 

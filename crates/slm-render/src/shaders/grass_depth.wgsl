@@ -47,6 +47,6 @@ fn fs_grass_depth(in: GrassDepthOut) -> GrassTargets {
     }
     var out: GrassTargets;
     out.velocity = (in.clip.xy / in.clip.z - in.prev_clip.xy / in.prev_clip.z) * vec2f(0.5, -0.5);
-    out.normal = vec4f(normalize(in.normal) * 0.5 + 0.5, 0.0);
+    out.normal = vec4f(normalize(in.normal) * 0.5 + 0.5, 1.0 / 3.0);
     return out;
 }

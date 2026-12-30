@@ -124,9 +124,20 @@ Characters are not: they move by queries, and rapier only answers those.
 
 ## Renderer passes
 
-Shadow cascades → depth/velocity prepass → GTAO → forward opaque (environment PBR, cel skin/hair/
-cloth, PBR metal with image based reflections) → outline hulls → sky → grass → water (refraction,
+Shadow cascades → depth/velocity/normal prepass → GTAO → forward opaque (environment PBR with cel
+diffuse and contours, cel skin/hair/cloth, reflective metals) → character outline hulls → sky → grass → water (refraction,
 caustics, foam) → particles and ribbons → TAA → bloom, god rays → tone mapping → UI overlay.
+
+The scenery pass reads the prepass depth and geometric normals. `world_ink.wgsl` draws silhouettes
+on the nearer surface and finer creases at changes of plane, before haze and temporal filtering.
+The normal target's two-bit alpha marks solids (0), vegetation (1/3) and skinned meshes (1).
+Material normal maps, roughness and occlusion supply small-scale detail independently of the lines.
+On High and Ultra the scenery pass also traces a short ray through the local height field for each
+visible projection and a second ray towards the sun. This only shifts the material lookup and
+attenuates direct light. The prepass, motion vectors, contacts and ink keep the actual mesh.
+See [world art and review](WORLD_ART.md) for placement, scale and reference cameras.
+The metal shader uses the environment cubemap plus screen-space reflections at supported presets.
+On satin silver the ambient fill preserves moving highlights even in shade.
 
 Motion vectors and depth are produced every frame; the frame generation pass of milestone 3 will
 be inserted between tone mapping and the UI overlay.

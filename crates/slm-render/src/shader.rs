@@ -41,6 +41,7 @@ const SOURCES: &[(&str, &str)] = sources![
     "particles.wgsl",
     "prepass.wgsl",
     "present.wgsl",
+    "relief.wgsl",
     "ribbon.wgsl",
     "ripples.wgsl",
     "shadow.wgsl",
@@ -54,6 +55,7 @@ const SOURCES: &[(&str, &str)] = sources![
     "water.wgsl",
     "water_common.wgsl",
     "waterfall.wgsl",
+    "world_ink.wgsl",
 ];
 
 /// Expands `name` with the given defines.

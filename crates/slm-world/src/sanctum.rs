@@ -36,7 +36,7 @@ const DOME_BASE: f32 = 8.0;
 
 /// 1 where the dome still stands, 0 inside the breach. `a` is 0 at +Z and grows towards +X,
 /// `e` is the elevation inside the dome, 0..PI/2.
-fn dome_stands(a: f32, e: f32) -> f32 {
+pub(crate) fn dome_stands(a: f32, e: f32) -> f32 {
     let sun = SUN.x.atan2(SUN.z);
     // The breach opens around the sun and widens towards the crown.
     let away = wrap_angle(a - sun).abs();
@@ -161,6 +161,26 @@ fn dome(canvas: &mut Canvas, r: &mut Rng) {
                 caps: true,
             },
         );
+        // The springing sits outboard of the inside wall face. A return across
+        // the wall head carries the first row of coffers over the polygonal ring.
+        let mut path = arc_path(Vec3::Y * (DOME_BASE - 0.21), 9.08, a0, a1, 6);
+        for (_, out) in &mut path {
+            *out = -*out;
+        }
+        let mut profile = crown_profile(0.32, 0.28);
+        profile.first_mut().unwrap().x = -0.86;
+        profile.last_mut().unwrap().x = -0.86;
+        moulding(
+            canvas.on(Mat::Stone),
+            &Moulding {
+                path: &path,
+                profile: &profile,
+                up: Vec3::Y,
+                uv: RowUv::World,
+                color: [1.0, 0.965, 0.90, 1.0],
+                caps: false,
+            },
+        );
     }
     // Ivy and roots pour over the lips of the breach.
     for i in 0..46 {
@@ -260,9 +280,46 @@ fn corridor(canvas: &mut Canvas, r: &mut Rng) {
     ] {
         for s in [-1.0f32, 1.0] {
             let x = s * (radius + 0.28);
+            // The jambs close the gap between the dressed walls and the two portal
+            // reveals. The intermediate ribs spring directly from the corridor walls.
+            let axis = s * 2.90;
+            if depth > 0.4 {
+                let stone = Skin::tinted(Vec3::new(0.99, 0.95, 0.88), 0.023);
+                for i in 0..5 {
+                    let y = i as f32 * 0.55;
+                    let (half, d) = if i == 0 {
+                        (0.30, depth)
+                    } else {
+                        (0.26, depth - 0.05)
+                    };
+                    Poly::span(
+                        Vec3::new(axis - half, if i == 0 { -0.03 } else { y }, z - d),
+                        Vec3::new(axis + half, y + 0.544, z + d),
+                    )
+                    .emit(canvas.on(Mat::Stone), Mat4::IDENTITY, &stone);
+                }
+            }
+            let path = [-1.0, 1.0].map(|side| {
+                (
+                    Vec3::new(s * 2.72, spring - 0.82, z + side * (depth - 0.024)),
+                    Vec3::X * -s,
+                )
+            });
+            let bracket = crown_profile(0.53, 0.30);
+            moulding(
+                canvas.on(Mat::Stone),
+                &Moulding {
+                    path: &path,
+                    profile: &bracket,
+                    up: Vec3::Y,
+                    uv: RowUv::World,
+                    color: [1.0, 0.97, 0.91, 1.0],
+                    caps: true,
+                },
+            );
             let p = Poly::span(
                 Vec3::new(x - 0.33, spring - 0.30, z - depth),
-                Vec3::new(x + 0.33, spring - 0.02, z + depth),
+                Vec3::new(x + 0.33, spring - 0.005, z + depth),
             );
             p.emit(
                 canvas.on(Mat::Stone),

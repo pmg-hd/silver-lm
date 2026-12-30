@@ -48,6 +48,8 @@ const FLAG_RICH = 16u;
 const FLAG_WATER_SSR = 32u;
 const FLAG_SURFACE_SSR = 64u;
 const FLAG_FINE = 128u;
+const FLAG_RELIEF = 256u;
+const FLAG_OUTLINES = 512u;
 
 const PI = 3.14159265;
 

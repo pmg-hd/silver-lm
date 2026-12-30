@@ -4,11 +4,12 @@
 //! cargo run -p slm-render --example gallery -- OUT_DIR [--size 960x540] [--frames 12]
 //!     [--preset low|medium|high|ultra] [--aa off|fxaa|taa] [--scale 0.5..1] [--pan M_PER_S]
 //!     [--character FILE.glb] [--clip NAME] [--clip-time SECONDS] [--hero-light 0..1]
-//!     [SHOT...]
+//!     [--level] [--raking-light] [SHOT...]
 //! ```
 //!
 //! Without shot names every shot is rendered. `--level` shows the prologue level instead of the test
-//! scene, one view per checkpoint. `--character` takes any humanoid that follows
+//! scene. `--raking-light` lowers the prologue sun for inspecting floor, edge, wall, trim and ivy.
+//! `--character` takes any humanoid that follows
 //! docs/CHARACTERS.md; without it a simple built-in figure stands in.
 
 #[path = "gallery/character.rs"]
@@ -41,6 +42,7 @@ struct Options {
     clip_time: f32,
     shots: Vec<String>,
     level: bool,
+    raking_light: bool,
     /// Sideways camera speed in metres per second, to judge the temporal filter.
     pan: f32,
     hero_light: f32,
@@ -63,6 +65,7 @@ fn options() -> Result<Options> {
         clip_time: 0.5,
         shots: Vec::new(),
         level: false,
+        raking_light: false,
         pan: 0.0,
         hero_light: 0.6,
     };
@@ -76,6 +79,10 @@ fn options() -> Result<Options> {
             }
             "--frames" => options.frames = value()?.parse()?,
             "--level" => options.level = true,
+            "--raking-light" => {
+                options.level = true;
+                options.raking_light = true;
+            }
             "--pan" => options.pan = value()?.parse()?,
             "--hero-light" => options.hero_light = value()?.parse()?,
             "--scale" => options.scale = Some(value()?.parse()?),
@@ -447,6 +454,18 @@ fn level_shots(cast: &Cast) -> Vec<(String, SceneFrame)> {
         55.0,
     ));
     list.push(("overview_temple".to_owned(), above));
+    // Fixed cameras make it possible to compare geometry, parallax and wind
+    // independently of the player pose. Keep the same time across TAA runs.
+    for (name, eye, aim, fov) in [
+        ("floor", [-1.86, 0.26, 68.45], [-0.72, 0.0, 68.17], 36.0),
+        ("edge", [-1.93, 0.46, 67.78], [-0.95, -0.07, 67.18], 39.0),
+        ("wall", [-2.13, 1.52, 81.10], [-2.68, 1.46, 82.23], 38.0),
+        ("trim", [-1.81, 3.19, 81.46], [-2.65, 3.35, 82.52], 37.0),
+        ("ivy", [4.49, 1.09, 84.38], [3.55, 0.78, 82.84], 41.0),
+    ] {
+        let frame = base(look(eye.into(), aim.into(), fov));
+        list.push((name.to_owned(), frame));
+    }
     list
 }
 
@@ -485,11 +504,14 @@ fn main() -> Result<()> {
     let started = Instant::now();
     let mut renderer = Renderer::headless(options.size, &settings)?;
     println!("adapter: {}", renderer.adapter_name());
-    let scene = if options.level {
+    let mut scene = if options.level {
         slm_world::build_static()
     } else {
         shapes::scene()
     };
+    if options.raking_light {
+        scene.sun_direction = Vec3::new(0.28, 0.38, -0.88).normalize();
+    }
     let instances: usize = scene.models.iter().map(|(_, places)| places.len()).sum();
     println!(
         "scene: {} models, {instances} instances",
@@ -540,6 +562,9 @@ fn main() -> Result<()> {
             continue;
         }
         let started = Instant::now();
+        if options.level && matches!(name.as_str(), "floor" | "edge" | "wall" | "trim" | "ivy") {
+            frame.time -= options.frames.saturating_sub(1) as f32 * frame.dt;
+        }
         for i in 0..options.frames {
             let left = options.frames - i;
             let due = cues

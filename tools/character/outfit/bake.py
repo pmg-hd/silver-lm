@@ -64,6 +64,7 @@ def _metal(atlas):
     silver, gold = hexrgb(SILVER), hexrgb(GOLD)
     dark, groove = hexrgb("#4A4D59"), hexrgb("#6F7686")
     edge, blue = hexrgb("#EEF2FC"), hexrgb("#3FB4F2")
+    satin, polished, recessed = hexrgb("#C4CFE7"), hexrgb("#F5F8FF"), hexrgb("#61749C")
     mail = hexrgb("#7C808C")
     for r in atlas.rects:
         c = Canvas(r)
@@ -73,25 +74,32 @@ def _metal(atlas):
         # Broad tonal variation keeps large plates from looking like flat plastic.
         cloud = value_noise(c.ph, c.pw, 5, rng)[..., None] - 0.5
         brush = value_noise(c.ph, c.pw, 48, rng)[..., None] - 0.5
-        col = silver * (1 + 0.05 * cloud + 0.025 * brush)
-        col = col + (edge - col) * L("silver_edge") * 0.8
+        # The atlas also carries enamel, gold settings, mail and ink. Only
+        # exposed silver receives the cold tint and the polished finish.
+        g, b = L("gold"), L("blue")
+        plate = (1 - g) * (1 - b) * (1 - L("mail")) * (1 - L("dark")) * (1 - L("ink"))
+        col = (silver + (satin - silver) * plate) * (1 + 0.05 * cloud + 0.025 * brush)
+        col = col + (edge + (polished - edge) * plate - col) * L("silver_edge") * 0.8
         col = col + (dark - col) * L("dark")
         col = col + (mail - col) * L("mail")
         occ = blur(L("groove")[..., 0], 2.2 * c.ppm / 6000 + 1)[..., None]
         col = col * (1 - 0.28 * np.clip(occ * 1.4, 0, 1))
-        col = col + (groove - col) * L("groove") * 0.75
-        g = L("gold")
+        col = col + (groove + (recessed - groove) * plate - col) * L("groove") * 0.75
         # A dark halo like an ink line keeps the filigree readable on bright silver.
         halo = np.clip(blur(g[..., 0], 0.0011 * c.ppm)[..., None] * 1.7, 0, 1) * (1 - g)
         col = col * (1 - 0.24 * halo)
         # Near-black line work between plates, as on the sheets.
         col = col + (hexrgb("#2A2B33") - col) * L("ink") * 0.9 * (1 - g)
         col = col + (gold * (1 + 0.06 * cloud) - col) * g
-        b = L("blue")
         col = col + (blue - col) * b
         rough = 0.54 + 0.10 * cloud + 0.05 * brush + 0.25 * L("groove") * (1 - g) + 0.22 * L("dark") + 0.2 * L("mail") - 0.02 * g - 0.12 * b
         rough = rough - 0.06 * L("silver_edge")
         metal = 0.55 - 0.45 * b
+        # Broad reflections on the plates, finer highlights on the rolled
+        # lips and subdued specular response inside the engraved lines.
+        finish = 0.34 + 0.075 * cloud + 0.042 * brush + 0.20 * L("groove") - 0.055 * L("silver_edge")
+        rough += (np.maximum(finish, 0.24) - rough) * plate
+        metal += (0.94 - 0.09 * L("groove") - metal) * plate
         ao = 1 - 0.55 * np.clip(occ * 1.3, 0, 1) * (1 - g)
         _paste(base, r, col, atlas.pad)
         _paste(orm, r, np.dstack([ao[..., 0], rough[..., 0], metal[..., 0]]) * 255, atlas.pad)

@@ -101,6 +101,7 @@ impl Lighting {
                 (6, Slot::TextureArray),
                 (7, Slot::TextureArray),
                 (8, Slot::Texture),
+                (9, Slot::Unfiltered),
             ],
         );
         let shadow_view_layout = layout(device, "shadow view", &[(0, Slot::DynamicUniform)]);
@@ -136,6 +137,7 @@ impl Lighting {
                 depth,
                 &surfaces,
                 &targets.previous,
+                &targets.normal,
             )
         });
         Self {
@@ -180,6 +182,7 @@ impl Lighting {
                 depth,
                 &self.surfaces,
                 &targets.previous,
+                &targets.normal,
             )
         });
     }
@@ -286,6 +289,7 @@ fn group(
     depth: &wgpu::TextureView,
     surfaces: &SurfaceArrays,
     previous: &wgpu::TextureView,
+    normals: &wgpu::TextureView,
 ) -> wgpu::BindGroup {
     let resources = [
         view(&map.array),
@@ -297,6 +301,7 @@ fn group(
         view(&surfaces.normal),
         view(&surfaces.orm),
         view(previous),
+        view(normals),
     ];
     bind(device, "lighting", layout, 0, &resources)
 }

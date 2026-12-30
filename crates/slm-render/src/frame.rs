@@ -26,6 +26,9 @@ pub mod flag {
     pub const SURFACE_SSR: u32 = 64;
     /// More steps for everything that marches through the picture.
     pub const FINE: u32 = 128;
+    /// Per-texel relief and self-shadowing on nearby scenery.
+    pub const RELIEF: u32 = 256;
+    pub const OUTLINES: u32 = 512;
 }
 
 #[repr(C)]
@@ -288,6 +291,12 @@ pub fn build(inputs: &FrameInputs<'_>) -> (FrameUniforms, History) {
     let continuous = inputs.history.is_some();
     set(traces_scene(settings) && continuous, flag::SURFACE_SSR);
     set(settings.reflections == Quality::Ultra, flag::FINE);
+    set(
+        matches!(settings.preset, Preset::High | Preset::Ultra)
+            || (settings.preset == Preset::Custom && high),
+        flag::RELIEF,
+    );
+    set(settings.outlines, flag::OUTLINES);
 
     let mut lights = [GpuLight::zeroed(); MAX_LIGHTS];
     let light_count = pick_lights(

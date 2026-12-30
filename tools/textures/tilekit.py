@@ -255,8 +255,3 @@ def occlusion(height, metres, strength=1.0):
     for radius in (3, 8, 20):
         total += np.clip((blur(height, radius) - height) / (radius * step), 0, None)
     return np.clip(1.0 - total * 0.9 * strength, 0.15, 1.0)
-
-
-def edge_light(height, metres, radius=2.5):
-    """Positive on convex edges, negative in creases, roughly -1..1."""
-    return np.clip((height - blur(height, radius)) / (radius * metres / N) * 2.2, -1, 1)

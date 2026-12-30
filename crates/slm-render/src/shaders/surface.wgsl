@@ -1,6 +1,7 @@
 // Surface evaluation: textures, tileable surfaces, weathering and wetness.
 #include "mesh.wgsl"
 #include "lighting.wgsl"
+#include "relief.wgsl"
 
 struct Surface {
     albedo: vec3f,
@@ -9,28 +10,46 @@ struct Surface {
     metallic: f32,
     occlusion: f32,
     height: f32,
+    sun_visibility: f32,
     emissive: vec3f,
 }
 
+const LAYER_FINE_STONE = 2;
 const LAYER_MEADOW = 5;
 
 struct Texels {
     albedo: vec3f,
     // Tangent-plane part of the normal, in the space the projection was made in.
     bump: vec3f,
-    orm: vec3f,
+    orm: vec4f, // occlusion, roughness, height, direct sun visibility
 }
 
-fn fetch(uv: vec2f, dx_in: vec2f, dy_in: vec2f, layer: i32, right: vec3f, up: vec3f) -> Texels {
+fn fetch(uv: vec2f, dx_in: vec2f, dy_in: vec2f, layer: i32, right: vec3f, up: vec3f, rays: Relief) -> Texels {
     var out: Texels;
     // Temporal accumulation resolves more detail than one frame holds: pick mips for the output.
     let sharpen = select(1.0, 0.75 * frame.screen.x * frame.output.z, has_flag(FLAG_TEMPORAL));
     let dx = dx_in * sharpen;
     let dy = dy_in * sharpen;
-    out.albedo = textureSampleGrad(surface_albedo, surface_sampler, uv, layer, dx, dy).rgb;
-    let n = textureSampleGrad(surface_normal, surface_sampler, uv, layer, dx, dy).xy * 2.0 - 1.0;
-    out.bump = right * n.x + up * n.y;
-    out.orm = textureSampleGrad(surface_orm, surface_sampler, uv, layer, dx, dy).rgb;
+    // Keep the original gradients at occlusion boundaries to avoid mip flashes.
+    let hit = trace_relief(uv, dx, dy, layer, rays, right, up);
+    out.albedo = textureSampleGrad(surface_albedo, surface_sampler, hit.xy, layer, dx, dy).rgb;
+    let n = textureSampleGrad(surface_normal, surface_sampler, hit.xy, layer, dx, dy).xy * 2.0 - 1.0;
+    let slope = inverseSqrt(max(1.0 - dot(n, n), 0.12));
+    out.bump = (right * n.x + up * n.y) * slope;
+    out.orm = vec4f(textureSampleGrad(surface_orm, surface_sampler, hit.xy, layer, dx, dy).rgb, hit.z);
+    // Reuse the fine limestone at grain scale. Keep the pores fixed to the
+    // intersection and fade them out once a pixel covers several grains.
+    if layer <= 3 && rays.span > 0.0 {
+        let grain = 5.13;
+        let width = f32(textureDimensions(surface_normal, 0).x) * grain;
+        let weight = (1.0 - smoothstep(3.0, 14.0, max(length(dx), length(dy)) * width))
+            * smoothstep(0.0, 0.004, rays.span);
+        if weight > 0.0 {
+            let p = hit.xy * grain + vec2f(0.39, 0.57);
+            let d = textureSampleGrad(surface_normal, surface_sampler, p, LAYER_FINE_STONE, dx * grain, dy * grain).xy * 2.0 - 1.0;
+            out.bump += (right * d.x + up * d.y) * (weight * 0.36);
+        }
+    }
     return out;
 }
 
@@ -39,7 +58,7 @@ fn accumulate(sum: Texels, t: Texels, w: f32) -> Texels {
 }
 
 // `ddx` and `ddy` are the screen derivatives of `p`, taken where control flow is uniform.
-fn triplanar(p: vec3f, ddx: vec3f, ddy: vec3f, n: vec3f, layer: i32, scale: f32) -> Texels {
+fn triplanar(p: vec3f, ddx: vec3f, ddy: vec3f, n: vec3f, layer: i32, scale: f32, rays: Relief) -> Texels {
     let q = p * scale;
     let dx = ddx * scale;
     let dy = ddy * scale;
@@ -56,14 +75,14 @@ fn triplanar(p: vec3f, ddx: vec3f, ddy: vec3f, n: vec3f, layer: i32, scale: f32)
     var sum: Texels;
     if w.x > 0.02 {
         let k = vec2f(-s.x, -1.0);
-        sum = accumulate(sum, fetch(q.zy * k, dx.zy * k, dy.zy * k, layer, vec3f(0.0, 0.0, -s.x), vec3f(0.0, 1.0, 0.0)), w.x);
+        sum = accumulate(sum, fetch(q.zy * k, dx.zy * k, dy.zy * k, layer, vec3f(0.0, 0.0, -s.x), vec3f(0.0, 1.0, 0.0), rays), w.x);
     }
     if w.y > 0.02 {
-        sum = accumulate(sum, fetch(q.xz, dx.xz, dy.xz, layer, vec3f(1.0, 0.0, 0.0), vec3f(0.0, 0.0, -1.0)), w.y);
+        sum = accumulate(sum, fetch(q.xz, dx.xz, dy.xz, layer, vec3f(1.0, 0.0, 0.0), vec3f(0.0, 0.0, -1.0), rays), w.y);
     }
     if w.z > 0.02 {
         let k = vec2f(s.z, -1.0);
-        sum = accumulate(sum, fetch(q.xy * k, dx.xy * k, dy.xy * k, layer, vec3f(s.z, 0.0, 0.0), vec3f(0.0, 1.0, 0.0)), w.z);
+        sum = accumulate(sum, fetch(q.xy * k, dx.xy * k, dy.xy * k, layer, vec3f(s.z, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), rays), w.z);
     }
     let total = dot(w, vec3f(w > vec3f(0.02)));
     return Texels(sum.albedo / total, sum.bump / total, sum.orm / total);

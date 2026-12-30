@@ -30,6 +30,232 @@ fn rgba(c: Vec3) -> [f32; 4] {
     [c.x, c.y, c.z, 1.0]
 }
 
+/// Dress the exposed face of a block without consuming any of the stream used
+/// to lay the next course. Only the inset face moves; joints keep their footprint.
+fn weathered_stone(
+    mesh: &mut Mesh,
+    piece: &mut Poly,
+    frame: Mat4,
+    mut skin: Skin,
+    face: Vec3,
+    seed: u64,
+) {
+    let mut r = Rng::new(seed ^ 0x853a_6197_9ced);
+    let floor = face == Vec3::Y;
+    skin.bevel *= r.range(0.65, 1.55);
+    if floor {
+        // Random fractures can start underneath a slab. Keep their footprint,
+        // but carry it down to the bed instead of extending an undercut past it.
+        for side in &mut piece.faces {
+            if side.tag == Tag::Cut {
+                side.tag = Tag::Joint;
+            }
+        }
+    }
+
+    // A grazing blow at a front corner removes a long sliver, often just a
+    // few centimetres deep. Unlike a random chip this cannot hit the buried side.
+    if r.unit() < 0.32 {
+        let mut slope = || r.range(0.10, 0.42) * if r.unit() < 0.5 { -1.0 } else { 1.0 };
+        let n = (face + Vec3::X * slope() + face.cross(Vec3::X) * slope()).normalize();
+        let support = piece
+            .points
+            .iter()
+            .map(|p| n.dot(*p))
+            .fold(f32::NEG_INFINITY, f32::max);
+        let loss = if floor {
+            r.range(0.014, 0.032)
+        } else {
+            r.range(0.024, 0.058)
+        };
+        piece.clip_tagged(n, support - loss, if floor { Tag::Joint } else { Tag::Cut });
+    }
+    if r.unit() < if floor { 0.62 } else { 0.22 } {
+        erode_edge(piece, face, &mut r);
+    }
+
+    piece.emit_faces(mesh, frame, &skin, &mut |mesh, tag, local, ids| {
+        if tag != Tag::Skin || local.dot(face) < 0.995 || ids.len() < 3 {
+            mesh.fan(ids);
+            return;
+        }
+        let normal = Vec3::from(mesh.vertices[ids[0] as usize].normal);
+        let mut center = Vec3::ZERO;
+        let mut uv = Vec2::ZERO;
+        for &id in ids {
+            let v = &mut mesh.vertices[id as usize];
+            let lift = if floor {
+                r.range(0.0, 0.006)
+            } else {
+                r.range(-0.014, 0.0)
+            };
+            let p = Vec3::from(v.position) + normal * lift;
+            v.position = p.into();
+            center += p;
+            uv += Vec2::from(v.uv);
+        }
+        if let Ok(corners) = ids.try_into()
+            && r.unit() < 0.26
+            && fissure(mesh, corners, normal, floor, &mut r)
+        {
+            return;
+        }
+        // A shallow dish or crown breaks up the flat reflection. Share the
+        // rim with the bevel, and soften the transition across the broad facets.
+        let center = center / ids.len() as f32
+            + normal
+                * if floor {
+                    r.range(-0.004, 0.003)
+                } else {
+                    r.range(-0.014, 0.0)
+                };
+        let color = mesh.vertices[ids[0] as usize].color;
+        let hub = mesh.vertex(center, normal, uv / ids.len() as f32, color);
+        for i in 0..ids.len() {
+            let (a, b) = (ids[i], ids[(i + 1) % ids.len()]);
+            let p = Vec3::from(mesh.vertices[a as usize].position);
+            let q = Vec3::from(mesh.vertices[b as usize].position);
+            let n = (p - center).cross(q - center).normalize_or(normal);
+            for id in [a, b] {
+                let v = &mut mesh.vertices[id as usize];
+                v.normal = (Vec3::from(v.normal) + n).normalize_or(normal).into();
+            }
+            mesh.triangle(hub, a, b);
+        }
+    });
+}
+
+/// Take a shallow scallop out of one long arris. The two faces share every
+/// new vertex so the bevel and the skirt follow the same chipped silhouette.
+fn erode_edge(piece: &mut Poly, normal: Vec3, r: &mut Rng) {
+    let Some(front) = piece.faces.iter().position(|f| {
+        f.tag == Tag::Skin && f.corners.len() >= 4 && {
+            let [a, b, c] = [0, 1, 2].map(|i| piece.points[f.corners[i] as usize]);
+            (b - a).cross(c - a).dot(normal) > 0.03
+        }
+    }) else {
+        return;
+    };
+    let rim = &piece.faces[front].corners;
+    let start = r.next_u64() as usize % rim.len();
+    let center = rim.iter().map(|&i| piece.points[i as usize]).sum::<Vec3>() / rim.len() as f32;
+    for k in 0..rim.len() {
+        let i = (k + start) % rim.len();
+        let a = rim[i];
+        let b = rim[(i + 1) % rim.len()];
+        let p = piece.points[a as usize];
+        let q = piece.points[b as usize];
+        let inward = normal.cross(q - p).normalize_or_zero();
+        if p.distance(q) < 0.52 || inward.dot(center - p) < 0.15 {
+            continue;
+        }
+        let Some((side, j)) = piece
+            .faces
+            .iter()
+            .enumerate()
+            .filter(|(_, f)| f.tag == Tag::Joint)
+            .find_map(|(side, f)| {
+                let ids = &f.corners;
+                (0..ids.len())
+                    .find(|&j| ids[j] == b && ids[(j + 1) % ids.len()] == a)
+                    .map(|j| (side, j))
+            })
+        else {
+            continue;
+        };
+        let t = r.range(0.28, 0.72);
+        let bite = r.range(0.012, 0.052);
+        let points = [
+            p.lerp(q, t - r.range(0.12, 0.23)),
+            p.lerp(q, t) + inward * bite - normal * r.range(0.002, 0.010),
+            p.lerp(q, t + r.range(0.12, 0.23)),
+        ];
+        let index = piece.points.len() as u16;
+        piece.points.extend(points);
+        piece.faces[front]
+            .corners
+            .splice(i + 1..i + 1, index..index + 3);
+        piece.faces[side]
+            .corners
+            .splice(j + 1..j + 1, (index..index + 3).rev());
+        break;
+    }
+}
+
+/// A tapering fault starts at one corner and dies out inside the stone. Each
+/// station has two lips and a lower vertex. Use the original UV plane right
+/// through the cut, with separate normals on its sloping facets.
+fn fissure(mesh: &mut Mesh, mut corners: [u32; 4], normal: Vec3, floor: bool, r: &mut Rng) -> bool {
+    corners.rotate_left((r.next_u64() & 3) as usize);
+    let p = corners.map(|id| Vec3::from(mesh.vertices[id as usize].position));
+    let uv = corners.map(|id| Vec2::from(mesh.vertices[id as usize].uv));
+    let size = (0..4)
+        .map(|i| p[i].distance(p[(i + 1) % 4]))
+        .fold(f32::MAX, f32::min);
+    if size < 0.32 {
+        return false;
+    }
+    let span = p[3].distance(p[1]);
+    let point = |along: f32, across: f32, drop: f32| {
+        let offset = across / span;
+        (
+            p[0].lerp(p[2], along) + (p[3] - p[1]) * offset - normal * drop,
+            uv[0].lerp(uv[2], along) + (uv[3] - uv[1]) * offset,
+        )
+    };
+    let length = r.range(0.42, 0.90);
+    let drift = r.range(-0.22, 0.22) * size;
+    let depth = if floor {
+        r.range(0.008, 0.014)
+    } else {
+        r.range(0.018, 0.035)
+    };
+    let width = r.range(0.009, 0.024);
+    let mut nodes: Vec<_> = p.into_iter().zip(uv).collect();
+    let mut faces = Vec::with_capacity(22);
+    let mut last = [0; 3];
+    for k in 1..=4 {
+        let start = nodes.len();
+        let next = if k == 4 {
+            nodes.push(point(length, drift, 0.0));
+            [start; 3]
+        } else {
+            let t = (k as f32 + r.range(-0.20, 0.20)) / 4.0;
+            let bend = drift * t + size * r.range(-0.095, 0.095);
+            let w = width * (1.2 - t) * r.range(0.60, 1.65);
+            nodes.push(point(t * length, bend - w, 0.0));
+            nodes.push(point(t * length, bend, depth * (1.0 - 0.45 * t)));
+            nodes.push(point(t * length, bend + w * r.range(0.6, 1.4), 0.0));
+            [start, start + 1, start + 2]
+        };
+        faces.push([1, next[0], last[0]]);
+        faces.push([3, last[2], next[2]]);
+        for side in 0..2 {
+            if k < 4 {
+                faces.push([last[side], next[side], next[side + 1]]);
+            }
+            if k > 1 {
+                faces.push([last[side], next[side + 1], last[side + 1]]);
+            }
+        }
+        last = next;
+    }
+    faces.extend([[1, 2, last[0]], [2, 3, last[0]]]);
+    // Reject an overhang on a skewed or already split slab before emitting
+    // anything. The ordinary face still closes the entire boundary in that case.
+    let winding = |[a, b, c]: [usize; 3]| (nodes[b].0 - nodes[a].0).cross(nodes[c].0 - nodes[a].0);
+    if faces.iter().any(|&f| winding(f).dot(normal) < 1e-6) {
+        return false;
+    }
+    let color = mesh.vertices[corners[0] as usize].color;
+    for face in faces {
+        let n = winding(face).normalize();
+        let [a, b, c] = face.map(|i| mesh.vertex(nodes[i].0, n, nodes[i].1, color));
+        mesh.triangle(a, b, c);
+    }
+    true
+}
+
 /// Semicircular opening in the plane of a [`Facing`].
 #[derive(Clone, Copy, Debug)]
 pub struct Opening {
@@ -49,6 +275,19 @@ impl Opening {
             } else {
                 d.x.abs() < self.radius
             }
+    }
+
+    /// Cut a stone against the tangent at its centre. Below the spring the same
+    /// construction gives a vertical jamb. The cut beds slightly into the ring.
+    fn trim(&self, poly: &mut Poly, center: Vec2, reach: f32) -> bool {
+        let mut d = center - self.center;
+        d.y = d.y.max(0.0);
+        if center.y <= self.bottom || d.length() >= self.radius + reach || d == Vec2::ZERO {
+            return false;
+        }
+        let n = -d.normalize();
+        poly.clip(n.extend(0.0), n.dot(self.center) - self.radius + 0.05);
+        true
     }
 }
 
@@ -95,14 +334,34 @@ impl Facing<'_> {
                 }
                 let center = Vec2::new((a + b) * 0.5, y0 + course * 0.5);
                 let (lowest, limit) = (self.span)(center.x);
-                if center.y > limit
-                    || center.y < lowest
-                    || self.openings.iter().any(|o| o.contains(center))
-                    || r.unit() < self.missing
-                {
+                if center.y > limit || center.y < lowest {
                     continue;
                 }
                 let gap = 0.008;
+                let size = Vec2::new(b - a, course);
+                let reach = size.length() * 0.5;
+                if let Some(o) = self.openings.iter().find(|o| o.contains(center)) {
+                    // A centre inside the opening can still leave a substantial
+                    // spandrel outside it. Recover that piece without advancing the
+                    // wall's random stream or moving any of the surrounding blocks.
+                    let mut d = center - o.center;
+                    d.y = d.y.max(0.0);
+                    if d.length() + reach > o.radius {
+                        let mut piece = Poly::span(
+                            Vec3::new(a + gap, y0 + gap, -self.depth),
+                            Vec3::new(b - gap, y0 + course - gap, -self.relief * 0.45),
+                        )
+                        .hide(&[NZ]);
+                        if o.trim(&mut piece, center, reach) {
+                            self.cut_bed(mesh, center, size);
+                            piece.emit(mesh, self.frame, &Skin::tinted(self.tint * 0.95, 0.018));
+                        }
+                    }
+                    continue;
+                }
+                if r.unit() < self.missing {
+                    continue;
+                }
                 let set_back = r.unit() * r.unit() * self.relief;
                 let mut poly = Poly::span(
                     Vec3::new(a + gap, y0 + gap, -self.depth),
@@ -138,15 +397,7 @@ impl Facing<'_> {
                 poly.jitter(Vec3::new(0.006, 0.006, 0.0), r);
                 let mut whole = true;
                 for o in self.openings {
-                    // Trim blocks that touch the arch ring along its tangent.
-                    let d = center - o.center;
-                    let reach = Vec2::new(b - a, course).length() * 0.5;
-                    if d.y > 0.0 && d.length() < o.radius + reach {
-                        let n = -d.normalize();
-                        let n3 = Vec3::new(n.x, n.y, 0.0);
-                        poly.clip(n3, n.dot(o.center) - o.radius + 0.02);
-                        whole = false;
-                    }
+                    whole &= !o.trim(&mut poly, center, reach);
                 }
                 if whole {
                     match &mut filled {
@@ -155,6 +406,8 @@ impl Facing<'_> {
                             self.mortar(mesh, filled.replace((a, b)), y0, y0 + course);
                         }
                     }
+                } else {
+                    self.cut_bed(mesh, center, size);
                 }
                 let wear = if at_top { 0.75 } else { 0.16 };
                 if r.unit() < wear {
@@ -162,14 +415,39 @@ impl Facing<'_> {
                 }
                 let low = 1.0 - 0.10 * smoothstep(1.2, 0.0, y0);
                 let skin = Skin {
-                    skirt,
+                    skirt: Vec3::NEG_Z * (0.022 + skirt),
                     ..Skin::tinted(self.tint * stone_tint(r) * low, 0.022)
                 }
                 .shuffled(r);
-                poly.emit(mesh, self.frame, &skin);
+                // High, distant pier courses and the traversal glyphs retain
+                // their simple surfaces. Give the close wall masonry more relief.
+                if !self.thick && self.course <= 0.60 && self.relief <= 0.05 && b - a > 0.32 {
+                    weathered_stone(mesh, &mut poly, self.frame, skin, Vec3::Z, r.0);
+                } else {
+                    poly.emit(mesh, self.frame, &skin);
+                }
             }
             self.mortar(mesh, filled, y0, y0 + course);
         }
+    }
+
+    /// Continue the bed right up to the arch, including the horizontal joints
+    /// over the clipped stones. Use the same plane as the straight courses.
+    fn cut_bed(&self, mesh: &mut Mesh, center: Vec2, size: Vec2) {
+        let half = size * 0.5;
+        let mut bed = Poly::span(
+            (center - half).extend(-self.depth),
+            (center + half).extend(-0.05 - self.relief),
+        )
+        .hide(&[NZ, NY, PY, NX, PX]);
+        for o in self.openings {
+            o.trim(&mut bed, center, half.length());
+        }
+        bed.emit(
+            mesh,
+            self.frame,
+            &Skin::tinted(Vec3::new(0.42, 0.40, 0.36), 0.0),
+        );
     }
 
     /// Dark filling behind the joints of a run of blocks, so no daylight leaks between the stones.
@@ -316,9 +594,81 @@ impl Arch {
                     }
                     previous = Some(pair);
                 }
+                // Two rolled archivolts frame the carved strip. Use the same angular
+                // samples as the strip so the inner edge never cuts across the carving.
+                for radius in [r0, r1] {
+                    let path: Vec<_> = (0..=steps)
+                        .map(|i| {
+                            let a = from + (to - from) * i as f32 / steps as f32;
+                            (
+                                self.frame.transform_point3(point(a, radius, z)),
+                                self.frame.transform_vector3(point(a, 1.0, 0.0)),
+                            )
+                        })
+                        .collect();
+                    let roll = [(0.11, -0.10), (0.06, 0.10), (-0.04, 0.10), (-0.10, -0.10)]
+                        .map(|(x, y)| Vec2::new(x, y) * self.ring);
+                    moulding(
+                        canvas.on(Mat::Stone),
+                        &Moulding {
+                            path: &path,
+                            profile: &roll,
+                            up: n,
+                            uv: RowUv::World,
+                            color: [1.0, 0.965, 0.90, 1.0],
+                            caps: self.from > 0.0 || self.to < PI,
+                        },
+                    );
+                }
+                if self.from < FRAC_PI_2 - step && self.to > FRAC_PI_2 + step {
+                    let key = self.frame
+                        * at(Vec3::new(0.0, self.radius, z))
+                        * Mat4::from_rotation_y(if front { 0.0 } else { PI });
+                    let h = self.ring;
+                    let corners = std::array::from_fn(|i| {
+                        let (w, y) = if i & 2 == 0 {
+                            (0.37, -0.11)
+                        } else {
+                            (0.64, 1.21)
+                        };
+                        Vec3::new(
+                            if i & 1 == 0 { -w } else { w },
+                            y,
+                            if i & 4 == 0 { -0.18 } else { 0.25 },
+                        ) * h
+                    });
+                    Poly::hexahedron(corners).emit(
+                        canvas.on(Mat::Stone),
+                        key,
+                        &Skin::tinted(Vec3::new(1.0, 0.97, 0.91), h * 0.06),
+                    );
+                    rosette(canvas, key * at(Vec3::new(0.0, 0.55, 0.25) * h), h * 0.41);
+                }
             }
         }
     }
+}
+
+/// Eight lobes carved around a round boss. The outer edge is bedded into the stone at Z=0.
+pub(crate) fn rosette(canvas: &mut Canvas, frame: Mat4, radius: f32) {
+    // One ridge and one valley per petal; the round centre closes in a fan.
+    let profile = [(1.0, -0.06), (0.79, 0.24), (0.33, 0.12), (0.0, 0.40)]
+        .map(|(r, h)| Vec2::new(r, h) * radius);
+    lathe(
+        canvas.on(Mat::Stone),
+        frame * Mat4::from_rotation_x(FRAC_PI_2),
+        &profile,
+        16,
+        RowUv::World,
+        |angle, height| {
+            if height < 0.0 || height > radius * 0.20 {
+                0.83 + 0.17 * (8.0 * angle).cos()
+            } else {
+                1.0
+            }
+        },
+        |_| [0.96, 0.85, 0.68, 1.0],
+    );
 }
 
 /// Straight moulding split in blocks with hairline joints, some of them missing or chipped away.
@@ -402,7 +752,7 @@ pub fn column(canvas: &mut Canvas, base: Vec3, spec: ColumnSpec, r: &mut Rng) {
         band,
         remote,
     } = spec;
-    let (around, flute) = if remote { (14, 2) } else { (24, 4) };
+    let around = if remote { 10 } else { 24 };
     let xf = at(base) * Mat4::from_rotation_y(r.range(0.0, TAU));
     let tint = stone_tint(r) * 1.02;
     let color = move |p: Vec3| rgba(tint * (0.88 + 0.12 * smoothstep(0.0, 1.2, p.y - base.y)));
@@ -422,9 +772,10 @@ pub fn column(canvas: &mut Canvas, base: Vec3, spec: ColumnSpec, r: &mut Rng) {
     let s = radius * 0.82;
     let y0 = plinth;
     let torus = radius * 0.16;
-    let mut profile: Vec<Vec2> = (0..=5)
+    let arcs = if remote { 3 } else { 5 };
+    let mut profile: Vec<Vec2> = (0..=arcs)
         .map(|i| {
-            let a = -FRAC_PI_2 + PI * i as f32 / 5.0;
+            let a = -FRAC_PI_2 + PI * i as f32 / arcs as f32;
             Vec2::new(
                 radius * 0.90 + a.cos() * torus * 0.55,
                 y0 + torus * (1.0 + a.sin()),
@@ -481,16 +832,28 @@ pub fn column(canvas: &mut Canvas, base: Vec3, spec: ColumnSpec, r: &mut Rng) {
     if shaft1 <= shaft0 + 0.1 {
         return;
     }
-    let flutes = 14;
-    let fluted = move |a: f32, _y: f32| {
-        let w = (a * flutes as f32 / TAU).fract() * 2.0 - 1.0;
-        1.0 - 0.062 * (1.0 - w * w).max(0.0).sqrt()
+    // Leave a narrow flat fillet between neighbouring scoops. The flutes die into the
+    // round neck and foot, but continue right through the fracture on a ruined shaft.
+    let segments = if remote { around } else { 72 };
+    let runout = (s * 0.36).min((shaft1 - shaft0) * 0.2);
+    let fluted = move |a: f32, y: f32| {
+        if remote {
+            return 1.0;
+        }
+        let w = (a * 12.0 / TAU).fract() * 2.0 - 1.0;
+        let end = if whole {
+            (shaft1 - y).min(y - shaft0)
+        } else {
+            y - shaft0
+        };
+        1.0 - 0.115 * (1.0 - (w * 1.6).powi(2)).max(0.0).sqrt() * smoothstep(0.0, runout, end)
     };
     // Entasis: slightly swollen at a third of the height, slimmer at the top.
     let swell = |t: f32| s * (1.0 - 0.13 * t * t + 0.035 * (t * PI).sin());
-    let rows = ((shaft1 - shaft0) / 1.4).ceil().max(2.0) as usize;
+    let rows = ((shaft1 - shaft0) / if remote { 2.8 } else { 1.65 })
+        .round()
+        .max(1.0) as usize;
     let full = if whole { shaft1 } else { height + radius * 4.0 };
-    let segments = flutes * flute;
     let slant = Vec2::from_angle(r.range(0.0, TAU)) * r.range(0.35, 0.8);
     let seed = (r.next_u64() & 0xffff) as u32;
     let fracture = |a: f32| {
@@ -501,12 +864,30 @@ pub fn column(canvas: &mut Canvas, base: Vec3, spec: ColumnSpec, r: &mut Rng) {
     };
     let mesh = canvas.on(Mat::Stone);
     let first = mesh.vertices.len();
-    let shaft: Vec<Vec2> = (0..=rows)
-        .map(|i| {
-            let y = shaft0 + (shaft1 - shaft0) * i as f32 / rows as f32;
-            Vec2::new(swell((y - shaft0) / (full - shaft0)), y)
-        })
-        .collect();
+    let section = |y: f32| Vec2::new(swell((y - shaft0) / (full - shaft0)), y);
+    let mut shaft = vec![section(shaft0)];
+    if !remote {
+        shaft.push(section(shaft0 + runout));
+    }
+    for i in 1..rows {
+        let y = shaft0 + (shaft1 - shaft0) * i as f32 / rows as f32;
+        if remote {
+            shaft.push(section(y));
+        } else {
+            // Pair of dressed arrises where the drums meet. A steep V gives each edge
+            // its own normal without an extra mesh or a painted line at the joint.
+            let depth = (s * 0.05).min(0.026);
+            shaft.extend([
+                section(y - depth),
+                section(y) - Vec2::X * depth,
+                section(y + depth),
+            ]);
+        }
+    }
+    if !remote && whole {
+        shaft.push(section(shaft1 - runout));
+    }
+    shaft.push(section(shaft1));
     lathe(mesh, xf, &shaft, segments, RowUv::World, fluted, color);
     if whole {
         capital(canvas, xf, (shaft1, height), swell(1.0), spec, r);
@@ -559,7 +940,7 @@ fn capital(
         remote,
         ..
     } = spec;
-    let (around, coil, sides) = if remote { (14, 7, 4) } else { (24, 11, 5) };
+    let (around, coil, sides) = if remote { (10, 5, 3) } else { (20, 9, 4) };
     let h = y1 - y0;
     let tint = stone_tint(r) * 1.03;
     let color = move |_: Vec3| rgba(tint);
@@ -651,12 +1032,13 @@ const BED_REACH: f32 = 0.44;
 /// Visible depth of a flagstone over that bed.
 const PAVED: f32 = 0.055;
 
-/// Bed under paving: soil and moss that show in joints and where slabs are missing.
+/// Soil in recessed joints. Moss and ferns grow in the larger openings.
 fn paving_bed(canvas: &mut Canvas, outline: &[Vec2], y: f32) {
     let c = outline.iter().sum::<Vec2>() / outline.len() as f32;
-    let mesh = canvas.on(Mat::Meadow);
-    let vertex = |p: Vec2| (Vec3::new(p.x, y, p.y), Vec2::new(p.x, p.y));
-    let color = [0.80, 0.74, 0.62, 0.75];
+    let mesh = canvas.on(Mat::Dirt);
+    // Runoff leaves finer gravel between slabs than on the open path.
+    let vertex = |p: Vec2| (Vec3::new(p.x, y, p.y), p * 1.65);
+    let color = [0.56, 0.62, 0.51, 0.70];
     for i in 0..outline.len() {
         let (a, b) = (outline[i], outline[(i + 1) % outline.len()]);
         // Sectors are subdivided so baked occlusion has vertices to live on.
@@ -681,6 +1063,95 @@ fn paving_bed(canvas: &mut Canvas, outline: &[Vec2], y: f32) {
             }
             previous = Some(pair);
         }
+    }
+}
+
+/// A pocket of moss, loose limestone flakes and young ferns in a lost flagstone.
+/// The seed is a copy so dressing the hollows never moves the next slab.
+fn paving_gap(canvas: &mut Canvas, center: Vec2, half: Vec2, top: f32, seed: u64) {
+    if half.min_element() < 0.15 {
+        return;
+    }
+    let mut r = Rng::new(seed ^ 0xfa41_76de);
+    let bed = top - 0.045;
+    let at_height = |p: Vec2, y: f32| Vec3::new(p.x, y, p.y);
+    let drift = r.in_circle(0.38);
+    let core = center + half * drift;
+    let moss = canvas.on(Mat::Meadow);
+    let tip = moss.vertex(
+        at_height(core, bed + 0.024),
+        Vec3::Y,
+        core * 2.8,
+        [0.8, 0.88, 0.7, 1.0],
+    );
+    // A lobed cushion with a dark, ragged skirt buried in the soil. Use
+    // a second stream to preserve the locations of the spalls and roots.
+    let mut hummock = Rng::new(seed ^ 0xbef7_95c2);
+    let rim: [[u32; 2]; 16] = std::array::from_fn(|i| {
+        let d = Vec2::from_angle(i as f32 * TAU / 16.0);
+        let radius = half * d * r.range(0.52, 1.18);
+        let a = core + radius * hummock.range(0.45, 0.79);
+        let b = core + radius * hummock.range(0.91, 1.09);
+        let slope = Vec3::new(d.x, 0.0, d.y);
+        [
+            moss.vertex(
+                at_height(a, bed + hummock.range(0.008, 0.036)),
+                (Vec3::Y + slope * 0.08).normalize(),
+                a * 2.8,
+                [0.66, 0.75, 0.54, 0.93],
+            ),
+            moss.vertex(
+                at_height(b, bed - hummock.range(0.005, 0.022)),
+                (Vec3::Y + slope * 0.27).normalize(),
+                b * 2.8,
+                [0.67, 0.39, 0.23, 0.69],
+            ),
+        ]
+    });
+    for i in 0..rim.len() {
+        let [a, b] = rim[i];
+        let [c, d] = rim[(i + 1) % rim.len()];
+        moss.triangle(tip, c, a);
+        moss.quad(a, c, d, b);
+    }
+
+    // One large fragment on the opposite edge, with smaller spalls around it.
+    let size = half.min_element().min(0.55);
+    for i in 0..6 {
+        let offset = if i == 0 {
+            -drift * 1.6
+        } else {
+            r.in_circle(0.91)
+        };
+        let p = center + half * offset;
+        let radius = size
+            * if i == 0 {
+                r.range(0.40, 0.84)
+            } else {
+                r.range(0.07, 0.26)
+            };
+        let angle = r.range(0.0, TAU);
+        let outline: [Vec2; 5] = std::array::from_fn(|j| {
+            let d = Vec2::from_angle(angle + (j as f32 + r.range(-0.24, 0.24)) * TAU / 5.0);
+            p + d * radius * Vec2::new(1.0, 0.75)
+        });
+        let height = if i == 0 { 0.042 } else { r.range(0.01, 0.037) };
+        let piece = Poly::prism(&outline, bed - 0.012, bed + height)
+            .open_bottom()
+            .tag(&[2, 3, 4, 5, 6], Tag::Joint);
+        let tint = stone_tint(&mut r) * r.range(0.53, 0.91);
+        // A single sloped edge per side reaches into the bed, as on the slabs.
+        let skin = Skin {
+            skirt: Vec3::NEG_Y * (height + 0.008),
+            ..Skin::tinted(tint, 0.008_f32.min(radius * 0.19)).shuffled(&mut r)
+        };
+        piece.emit(canvas.on(Mat::Slab), Mat4::IDENTITY, &skin);
+    }
+    for i in 0..4 {
+        let p = core + half * r.in_circle(0.62);
+        let span = size * if i == 0 { 0.85 } else { r.range(0.3, 0.64) };
+        let fern = crate::organic::tuft(1, span, span * r.range(0.34, 0.57), 3, r.next_u64());
+        canvas.place(&fern, at(at_height(p, bed + 0.005)));
     }
 }
 
@@ -721,11 +1192,18 @@ pub fn flagstone(
         }
         piece.transform(at(Vec3::Y * r.range(-0.008, 0.0)));
         let skin = Skin {
-            skirt: depth - bevel,
+            skirt: Vec3::NEG_Y * depth,
             ..Skin::tinted(tone * r.range(0.96, 1.03), bevel)
         }
         .shuffled(r);
-        piece.emit(canvas.on(Mat::Slab), Mat4::IDENTITY, &skin);
+        weathered_stone(
+            canvas.on(Mat::Slab),
+            &mut piece,
+            Mat4::IDENTITY,
+            skin,
+            Vec3::Y,
+            r.0,
+        );
     }
 }
 
@@ -778,6 +1256,7 @@ pub fn pave_rect(canvas: &mut Canvas, min: Vec2, max: Vec2, top: f32, r: &mut Rn
                 + 0.10 * smoothstep(1.6, 0.3, edge(center))
                 + 0.12 * smoothstep(0.25, 0.7, fbm2(center * 0.35, 77, 2));
             if r.unit() < lost {
+                paving_gap(canvas, center, Vec2::new(b - a, z1 - z0) * 0.5, top, r.0);
                 continue;
             }
             let g = 0.016;
@@ -851,6 +1330,8 @@ pub fn pave_disc(
             let p = center
                 + Vec2::from_angle(start + (i as f32 + 0.5) / count as f32 * TAU) * (r0 + r1) * 0.5;
             if r.unit() < 0.03 + 0.12 * smoothstep(0.25, 0.7, fbm2(p * 0.35, 78, 2)) {
+                let half = Vec2::splat((r1 - r0).min(around / count as f32) * 0.5);
+                paving_gap(canvas, p, half, top, r.0);
                 continue;
             }
             let mut j = || r.range(-0.006, 0.006);
@@ -922,12 +1403,104 @@ pub fn debris(canvas: &mut Canvas, position: Vec3, size: f32, r: &mut Rng) {
     );
 }
 
+/// A fluted face between the foot and the capital. The fillets stand flush with the
+/// collision face and both grooves are cut into it, even at the foot of the shaft.
+fn pilaster(canvas: &mut Canvas, frame: Mat4, foot: f32, top: f32, trim: f32) {
+    let path = |lo: f32, hi: f32| {
+        [lo, hi].map(|y| {
+            (
+                frame.transform_point3(Vec3::Y * y),
+                frame.transform_vector3(Vec3::Z),
+            )
+        })
+    };
+    let intact = top >= trim + 0.73 && trim - foot > 1.2;
+    let end = if intact { trim - 0.24 } else { top - 0.10 };
+    let stone = Vec3::new(1.0, 0.96, 0.90);
+    if end > foot + 0.45 {
+        let profile = [
+            (-0.09, -0.26),
+            (-0.015, -0.26),
+            (0.0, -0.23),
+            (0.0, -0.19),
+            (-0.031, -0.15),
+            (-0.038, -0.11),
+            (-0.031, -0.07),
+            (0.0, -0.03),
+            (0.0, 0.03),
+            (-0.031, 0.07),
+            (-0.038, 0.11),
+            (-0.031, 0.15),
+            (0.0, 0.19),
+            (0.0, 0.23),
+            (-0.015, 0.26),
+            (-0.09, 0.26),
+        ]
+        .map(|(z, x)| Vec2::new(z, x));
+        moulding(
+            canvas.on(Mat::Stone),
+            &Moulding {
+                path: &path(foot + 0.17, end),
+                profile: &profile,
+                up: frame.transform_vector3(Vec3::X),
+                uv: RowUv::World,
+                color: rgba(stone),
+                caps: !intact,
+            },
+        );
+        Poly::span(
+            Vec3::new(-0.31, foot, -0.14),
+            Vec3::new(0.31, foot + 0.19, -0.005),
+        )
+        .hide(&[NZ, NY])
+        .emit(canvas.on(Mat::Stone), frame, &Skin::tinted(stone, 0.025));
+    }
+    if intact {
+        // The stone pad takes the weight of the architrave; the square tablet
+        // interrupts the running frieze above it.
+        let profile = [
+            Vec2::new(-0.06, 0.0),
+            Vec2::new(0.08, 0.08),
+            Vec2::new(0.10, 0.16),
+            Vec2::new(0.16, 0.18),
+            Vec2::new(0.16, 0.27),
+            Vec2::new(-0.06, 0.27),
+        ];
+        let path = [-0.39, 0.39].map(|x| {
+            (
+                frame.transform_point3(Vec3::new(x, end - 0.015, -0.035)),
+                frame.transform_vector3(Vec3::Z),
+            )
+        });
+        moulding(
+            canvas.on(Mat::Stone),
+            &Moulding {
+                path: &path,
+                profile: &profile,
+                up: Vec3::Y,
+                uv: RowUv::World,
+                color: rgba(stone),
+                caps: true,
+            },
+        );
+        Poly::span(
+            Vec3::new(-0.32, trim, -0.12),
+            Vec3::new(0.32, trim + 0.57, 0.07),
+        )
+        .hide(&[NZ])
+        .emit(canvas.on(Mat::Stone), frame, &Skin::tinted(stone, 0.034));
+        rosette(canvas, frame * at(Vec3::new(0.0, trim + 0.28, 0.07)), 0.236);
+    }
+}
+
 /// Wall seen from both sides. Local frame: X along the wall, Y up from the base, Z across, origin
 /// at the centre of the base. Stays inside the box `length x height x thickness` except for thin
 /// mouldings high above the floor.
 pub struct Wall<'a> {
     pub frame: Mat4,
     pub length: f32,
+    /// The last pilaster on each face can be shared with a neighbouring sector.
+    pub shared_end: [bool; 2],
     pub height: f32,
     pub thickness: f32,
     /// Height of the walking surface above the base; sockets and friezes start there.
@@ -1025,13 +1598,16 @@ impl Wall<'_> {
                 })
                 .collect();
             let top = |x: f32| self.top_at(mirror(x));
-            let field = |x: f32| (0.0, top(x));
             let plinth = self.floor + 0.5;
+            // The dressed socle covers the field below it. Leave an overlap
+            // of half a course so that the two masonry grids meet cleanly.
+            let field = |x: f32| (if bay.is_some() { plinth - 0.28 } else { 0.0 }, top(x));
+            let rear = bay.is_none() && self.bays[1 - side].is_some();
             Facing {
                 frame: face * at(Vec3::Z * -recess),
                 size: Vec2::new(self.length, self.height),
-                course: 0.52,
-                block: (0.75, 1.35),
+                course: if rear { 0.72 } else { 0.52 },
+                block: if rear { (1.15, 1.85) } else { (0.75, 1.35) },
                 depth: 0.32,
                 relief: 0.05,
                 missing: 0.012,
@@ -1042,8 +1618,9 @@ impl Wall<'_> {
             }
             .build(canvas, r);
             if bay.is_some() {
-                // Protruding socle; its foot continues below the floor.
-                let socle = |x: f32| (0.0, top(x).min(plinth));
+                // The ashlar core carries the buried foundation. Only face the
+                // top metre and a half below the path, enough for the garden slope.
+                let socle = |x: f32| ((self.floor - 1.5).max(0.0), top(x).min(plinth));
                 Facing {
                     frame: face,
                     size: Vec2::new(self.length, plinth),
@@ -1078,6 +1655,7 @@ impl Wall<'_> {
                     continue;
                 }
                 let blocks = ((limit.min(self.height) - lift) / 0.72).ceil() as usize;
+                let mut built_to = lift;
                 for k in 0..blocks {
                     let (y0, y1) = (
                         lift + k as f32 * 0.72,
@@ -1086,9 +1664,10 @@ impl Wall<'_> {
                     if y1 - y0 < 0.1 || (y0 + y1) * 0.5 > limit {
                         continue;
                     }
+                    built_to = y1;
                     let mut p = Poly::span(
                         Vec3::new(x - width * 0.5, y0 + 0.006, -0.2),
-                        Vec3::new(x + width * 0.5, y1 - 0.006, -r.range(0.0, 0.012)),
+                        Vec3::new(x + width * 0.5, y1 - 0.006, -r.range(0.056, 0.068)),
                     );
                     p = p
                         .hide(&[NZ])
@@ -1101,6 +1680,9 @@ impl Wall<'_> {
                         face,
                         &Skin::tinted(stone_tint(r) * 1.02, 0.03).shuffled(r),
                     );
+                }
+                if i < count || !self.shared_end[side] {
+                    pilaster(canvas, face * at(Vec3::X * x), lift, built_to, trim_y);
                 }
             }
             // Carved frieze between the pilasters and crown moulding where the top survives.
@@ -1179,8 +1761,12 @@ impl Wall<'_> {
                 }
             }
         }
-        // Quoins close both ends.
+        // Quoins close exposed ends. Adjacent sectors already overlap through
+        // the entire wall thickness and bury the end faces.
         for end in [-1.0f32, 1.0] {
+            if self.shared_end[(end < 0.0) as usize] {
+                continue;
+            }
             let x = end * half.x;
             let limit = self.top_at(x);
             let rows = (self.height / 0.52).round() as usize;
@@ -1199,8 +1785,8 @@ impl Wall<'_> {
                     (x - depth, x)
                 };
                 let mut p = Poly::span(
-                    Vec3::new(a, y0 + 0.006, -half.z + 0.03),
-                    Vec3::new(b, y1 - 0.006, half.z - 0.03),
+                    Vec3::new(a, y0 + 0.006, -half.z + 0.055),
+                    Vec3::new(b, y1 - 0.006, half.z - 0.055),
                 );
                 p = p
                     .hide(&[if end < 0.0 { PX } else { NX }])
@@ -1263,4 +1849,24 @@ pub fn collar(canvas: &mut Canvas, center: Vec3, radius: f32, height: f32, row: 
             caps: false,
         },
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn missing_flagstones_keep_the_walking_surface_clear() {
+        for seed in 0..32 {
+            let mut canvas = Canvas::default();
+            let half = Vec2::new(0.16 + seed as f32 * 0.025, 0.48);
+            let top = -0.30;
+            paving_gap(&mut canvas, Vec2::ZERO, half, top, seed);
+            for material in [Mat::Meadow, Mat::Slab] {
+                let mesh = &canvas.meshes[&material];
+                assert!(!mesh.indices.is_empty());
+                assert!(mesh.vertices.iter().all(|v| v.position[1] <= top));
+            }
+        }
+    }
 }
