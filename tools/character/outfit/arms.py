@@ -1,4 +1,4 @@
-"""Pauldrons, arm bands, elbow cops, vambraces and articulated gauntlets (left arm, mirrored).
+"""Pauldrons, arm straps, elbow cops, vambraces and articulated gauntlets (left arm, mirrored).
 
 Outlines come from the front sheet in metres. The arm of the skeleton hangs a little further out than the drawn one,
 so the pieces that follow the arm keep the heights of the sheet and are placed around the bone."""
@@ -6,9 +6,7 @@ so the pieces that follow the arm keep the heights of the sheet and are placed a
 import numpy as np
 
 from kit.geo import Part, catmull, clip_mesh, curve, decimate, lerp, smoothstep, unit
-from kit.ink import Ink, spiral_on
-from kit.ornament import diamond_mount
-from kit.paint import spiral
+from kit.ink import Ink
 from kit.plate import Plate, Surf, key, poly
 
 from . import skin
@@ -87,16 +85,6 @@ def _pauldron(ctx):
         for F in ((0, 0, 1), (0, 0, -1)):
             # Rolled band above the lower rim.
             k.ink([(0.1480, 1.3035), (0.1750, 1.3045), (0.2060, 1.3050)], 0.0011, (0.1, 0), face=F)
-            # The long scroll that follows the dome and curls in at the shoulder.
-            k.gold(np.vstack([catmull([(0.1120, 1.3565), (0.1180, 1.3665), (0.1290, 1.3790), (0.1430, 1.3855), (0.1590, 1.3840), (0.1735, 1.3760), (0.1810, 1.3660)], 40),
-                              spiral_on(0.1755, 1.3655, 0.0055, 0, 0.95, -1)]), 0.0022, (0.15, 0.12), face=F, smooth=False)
-            k.gold([(0.1810, 1.3660), (0.1805, 1.3570), (0.1755, 1.3500), (0.1700, 1.3440)], 0.0020, (0.1, 0.1), face=F)
-            # Two arches that end in drops.
-            k.gold([(0.1330, 1.3370), (0.1400, 1.3455), (0.1500, 1.3490), (0.1610, 1.3465), (0.1690, 1.3385), (0.1720, 1.3270), (0.1712, 1.3130)], [0.0014, 0.0022, 0.0024, 0.0024, 0.0024, 0.0022, 0.0006], face=F)
-            k.gold([(0.1405, 1.3300), (0.1470, 1.3370), (0.1560, 1.3370), (0.1630, 1.3300), (0.1660, 1.3200)], 0.0013, (0.2, 0.5), face=F)
-            k.gold([(0.1700, 1.3440), (0.1790, 1.3515), (0.1885, 1.3530), (0.1960, 1.3470), (0.1985, 1.3360), (0.1965, 1.3140)], [0.0018, 0.0022, 0.0024, 0.0024, 0.0022, 0.0006], face=F)
-            # Small curl over the arm hole.
-            k.gold(np.vstack([catmull([(0.1330, 1.3370), (0.1385, 1.3445), (0.1390, 1.3515)], 14), spiral_on(0.1335, 1.3525, 0.0056, 0, 1.05, 1)]), 0.0018, (0.1, 0.1), face=F, smooth=False)
 
     out.append(w(pl.solid(0.0036, ctx.armor.rect("pauldron", *pl.size(), paint, 1.15), angle=100)))
 
@@ -122,13 +110,7 @@ def _pauldron(ctx):
     fl = Surf(flange, us=np.r_[uf, 1 - uf[:-1][::-1]], vs=[0, 0.5, 0.93, 1.0])
     out.append(w(fl.solid(0.0030, ctx.armor.rect("flange", *fl.size(), paint_flange), angle=100)))
 
-    # Aether stone on the outside of the shoulder.
-    for d in diamond_mount(0.030, 0.042, 0.0030, rim=0.76, pinch=0.16, gold=ctx.gold, inner_ring=False):
-        if d.mat == "metal_armor":
-            d.angle = 100.0
-        out.append(w(pl.stud(d, 0.5, 0.70, -0.0012)))
-
-    # Three lames. Seen from the front their lower edges are level and end in a point outside.
+    # Two lames. Seen from the front their lower edges are level and end in a point outside.
     A, T = ctx.arm, ctx.arm.t_of
 
     def paint_lame(c):
@@ -138,7 +120,7 @@ def _pauldron(ctx):
 
     level = lambda y, th: T(y - 0.0185 * np.sin(th))
     first = rect = None
-    for i, (y0, a, o, lip) in enumerate(((1.2620, 4, 0.0080, 0.0085), (1.2355, 7, 0.0066, 0.0080), (1.2095, 10, 0.0052, 0.0070))):
+    for i, (y0, a, o, lip) in enumerate(((1.2620, 4, 0.0080, 0.0085), (1.2330, 7, 0.0066, 0.0105))):
         l, r = (lambda v, a=a: D(a - 9 * np.asarray(v, float))), (lambda v, a=a: D(184 - a + 9 * np.asarray(v, float)))
         th = lambda u, a=a: D(a + (184 - 2 * a) * np.asarray(u, float))
         lm = Plate(A, lambda u, y0=y0: level(y0 + 0.036, th(u)), lambda u, y0=y0: level(y0, th(u)), l, r,
@@ -154,31 +136,14 @@ def _upper_arm(ctx):
     A, T = ctx.arm, ctx.arm.t_of
     out = []
 
-    def paint_lace(c):
-        """Openwork of curls between two cords over a scalloped border."""
-        n = 18
-        for i in range(n):
-            x, q = c.w * (i + 0.5) / n, c.w / n
-            c.stroke(spiral(x, c.h * 0.52, c.h * 0.21, 200, 1.4, 1, 0.2), 0.0010, "lace", 0.0004)
-            c.stroke(spiral(x + q / 2, c.h * 0.64, c.h * 0.10, 20, 1.1, -1, 0.3), 0.0008, "lace", 0.0003)
-            c.stroke([(x - q / 2, c.h * 0.20), (x - q * 0.3, c.h * 0.08), (x + q * 0.3, c.h * 0.08), (x + q / 2, c.h * 0.20)], 0.0010, "lace", 0.0004)
-        c.stroke([(0, c.h * 0.86), (c.w, c.h * 0.86)], 0.0011, "lace", 0.0004)
+    # Plain black straps over the bare arm.
+    def paint_strap(c):
+        c.stroke([(0, c.h * 0.9), (c.w, c.h * 0.9)], 0.0010, "seam", 0.0)
+        c.stroke([(0, c.h * 0.1), (c.w, c.h * 0.1)], 0.0010, "seam", 0.0)
 
-    n = 9
-    us = np.linspace(0, 1, 4 * n + 1)
-    lace = Plate(A, float(T(1.2270)), lambda u: T(1.2030 - 0.0060 * np.abs(np.sin(np.asarray(u) * np.pi * n)) ** 0.7), off=lambda u, v: 0.0030 + 0.0016 * (1 - v), us=us, nv=1)
-    out.append(closed_solid(lace, 0.001, ctx.cloth.rect("lace", *lace.size(), paint_lace, 1.3), mat="cloth_black", angle=80).rigid("upperarm_l"))
-
-    def paint_band(c):
-        m = 14
-        for i in range(m):
-            x = c.w * (i + 0.5) / m
-            c.stroke(spiral(x, c.h * 0.52, c.h * 0.24, 200, 1.4, 1 if i % 2 else -1, 0.2), 0.0010, "lace", 0.0004)
-        c.stroke([(0, c.h * 0.94), (c.w, c.h * 0.94)], 0.0014, "lace", 0.0004)
-        c.stroke([(0, c.h * 0.05), (c.w, c.h * 0.05)], 0.0016, "gold", 0.0004)
-
-    band = Plate(A, float(T(1.2580)), float(T(1.2400)), off=0.0026, nu=20, nv=1)
-    out.append(closed_solid(band, 0.0018, ctx.cloth.rect("arm_band", *band.size(), paint_band, 1.3), mat="cloth_black").rigid("upperarm_l"))
+    for i, (hi, lo) in enumerate(((1.2280, 1.2060), (1.1880, 1.1700))):
+        band = Plate(A, float(T(hi)), float(T(lo)), off=0.0026, nu=20, nv=1)
+        out.append(closed_solid(band, 0.0018, ctx.cloth.rect(f"arm_band_{i}", *band.size(), paint_strap), mat="cloth_black").rigid("upperarm_l"))
     return out
 
 
@@ -244,7 +209,6 @@ def _forearm(ctx):
         for a, b, q in ((52, 60, 78), (-55, -60, -78)):
             v = np.linspace(0.06, 0.94, 24)
             th = np.interp(v, [0, 0.45, 1], [q, b, a])
-            k.gold(cop.at(0.5 + th / 360, v), 0.0017, (0.05, 0.05), smooth=False)
         for a in (128, -128):
             v = np.linspace(0.0, 1.0, 24)
             th = a + 26 * np.sign(a) * np.abs(v - 0.45) * -1
@@ -279,7 +243,11 @@ def _forearm(ctx):
     st = Plate(A, float(T(1.0385)), float(T(1.0290)), off=lambda u, v: tube_r(1.034) + 0.0016 - A.radius(T(1.034), ang(u)), nu=22, nv=1)
     out.append(closed_solid(st, 0.002, ctx.leather, mat="cloth_black").rigid("lowerarm_l"))
 
-    # Long pointed plate on the outside, with the aether conduit.
+    # Blue ribbon tied round the wrist, over the cuff.
+    rb = Plate(A, float(T(0.9500)), float(T(0.9330)), off=lambda u, v: tube_r(0.941) + 0.0060 + 0.0014 * np.sin(np.pi * v) - A.radius(T(0.941), ang(u)), nu=24, nv=3)
+    out.append(closed_solid(rb, 0.0022, ctx.cloth.rect("wrist_ribbon", *rb.size(), lambda c: c.layer("blue").fill(1.0)), mat="cloth_blue", angle=100).rigid("lowerarm_l"))
+
+    # Long pointed plate on the outside.
     left = key((0, 2), (0.10, 8), (0.18, 14), (0.38, 22), (0.62, 19), (0.83, 7), (1.0, 14))
     g_top = poly((0, 1.0590), (0.5, 1.0925), (1, 1.0590))
     g_bot = poly((0, 0.9350), (0.5, 0.9130), (1, 0.9350))
@@ -298,22 +266,10 @@ def _forearm(ctx):
     def paint_guard(c):
         k = Ink(c, gd)
         k.rim("left right top bot", 0.0030, line=0.0010)
-        at = lambda *q: gd.at(np.array([p[0] for p in q]), np.array([p[1] for p in q]))
         k.ink(gd.at(np.linspace(0, 1, 40), np.full(40, 0.185)), 0.0010, (0, 0), smooth=False)
-        for s in (1, -1):
-            m = lambda *q: at(*[(0.5 + s * a, b) for a, b in q])
-            # Star lines around the stone, then long stems down to the cuff.
-            k.gold(m((0.00, 0.985), (0.10, 0.86), (0.26, 0.78), (0.12, 0.70), (0.00, 0.50)), 0.0015, (0.1, 0.2))
-            k.gold(m((0.30, 0.70), (0.17, 0.62), (0.13, 0.46), (0.20, 0.24)), 0.0018, (0.2, 0.3))
-            k.gold(m((0.00, 0.44), (0.06, 0.34), (0.05, 0.22)), 0.0014, (0.2, 0.4))
-            k.gold(m((0.00, 0.04), (0.12, 0.07), (0.20, 0.14)), 0.0014, (0.2, 0.4))
-        k.stroke(at((0.5, 0.47), (0.5, 0.24)), 0.0022, "blue", 0.0002, (0.3, 0.3))
+        k.ink(gd.at(np.full(40, 0.5), np.linspace(0.2, 0.97, 40)), 0.0009, (0, 0), smooth=False)
 
     out.append(gd.solid(0.0030, ctx.armor.rect("vambrace", *gd.size(), paint_guard), angle=100).rigid("lowerarm_l"))
-    for d in diamond_mount(0.021, 0.042, 0.0030, rim=0.76, gold=ctx.gold, inner_ring=False):
-        if d.mat == "metal_armor":
-            d.angle = 100.0
-        out.append(gd.stud(d, 0.5, 0.76, -0.0012).rigid("lowerarm_l"))
     return out
 
 
@@ -445,8 +401,6 @@ def _hand(ctx):
         k.rim("top bot left right", 0.0022, line=0.0008)
         for x in (0.31, 0.5, 0.69):
             k.ink(hp.at(np.linspace(x, 0.5 + (x - 0.5) * 0.8, 20), np.linspace(0.0, 0.42, 20)), 0.0009, (0, 0.7), smooth=False)
-        for s in (1, -1):
-            k.gold(hp.at(0.5 + s * np.array([0.0, 0.05, 0.10, 0.03, 0.0]), np.array([0.52, 0.62, 0.74, 0.82, 0.90])), 0.0011, (0.2, 0.2))
 
     hp = Surf(back, us=[0, 0.03, 0.10, 0.18, 0.25, 0.31, 0.38, 0.5, 0.62, 0.69, 0.75, 0.82, 0.90, 0.97, 1.0], vs=[0, 0.04, 0.22, 0.48, 0.75, 0.96, 1.0])
     out.append(hp.solid(0.0018, ctx.armor.rect("hand_plate", *hp.size(), paint_hand), back=False, angle=100, outline=0.8).rigid("hand_l"))

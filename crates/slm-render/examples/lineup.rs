@@ -5,7 +5,7 @@
 //!     [--seed 0] [--count 12] [--looks FILE.ron] [--row 6] [--clip NAME [--clip-time SECONDS]]
 //!     [--clips FILE.glb] [--back] [--motion [--front]] [--level] [--silver] [--cell 300] [--frames 8]
 //!     [--face BLINK,SMILE,...] [--turn DEGREES] [--faces]
-//!     [--portrait FILE.glb ...] [--views YAW:ELEVATION[:BLINK],...]
+//!     [--portrait FILE.glb ...] [--views YAW:ELEVATION[:BLINK],...] [--full]
 //! ```
 //!
 //! Residents grow from consecutive seeds, or come from a list of looks. Every sheet shows a row of
@@ -21,6 +21,7 @@
 //! For character reviews, each `--portrait` adds one row to portraits.png instead of dressing
 //! the crowd. Angles are in degrees, with negative elevation looking up from below the face.
 //! For example, `--portrait assets/models/silver.glb --views 55:-12,65:-6:0.55,90:0 --level`.
+//! `--full` shows them full length: with eight views it is the turnaround of the concept sheet.
 
 #[allow(dead_code)]
 #[path = "gallery/shapes.rs"]
@@ -64,6 +65,7 @@ struct Options {
     faces: bool,
     portraits: Vec<PathBuf>,
     views: Vec<(f32, f32, Option<f32>)>,
+    full: bool,
 }
 
 impl Options {
@@ -93,6 +95,7 @@ impl Options {
             faces: false,
             portraits: Vec::new(),
             views: Vec::new(),
+            full: false,
         };
         while let Some(flag) = args.next() {
             let mut value = || args.next().with_context(|| format!("{flag} needs a value"));
@@ -137,6 +140,7 @@ impl Options {
                         o.views.push((yaw, elevation, blink));
                     }
                 }
+                "--full" => o.full = true,
                 "--cell" => o.cell = value()?.parse()?,
                 "--frames" => o.frames = value()?.parse::<u32>()?.max(1),
                 "--face" => {
@@ -385,9 +389,15 @@ fn portraits(o: &Options, studio: &mut Studio, clips: &ClipLibrary, spot: Vec3) 
             let center = person.face(&palette) + spot;
             let orbit = Quat::from_rotation_y(-yaw.to_radians())
                 * Quat::from_rotation_x(elevation.to_radians());
-            let from = center + orbit * Vec3::NEG_Z * 3.4;
-            let view = camera(from, center, 6.6);
-            cells.push(studio.shoot((o.cell, o.cell), view, &[(&person, palette, spot, 0.)])?);
+            let (size, view) = if o.full {
+                let middle = spot + Vec3::Y * 0.93;
+                let from = middle + orbit * Vec3::NEG_Z * 6.0;
+                ((o.cell, o.cell * 8 / 5), camera(from, middle, 19.0))
+            } else {
+                let from = center + orbit * Vec3::NEG_Z * 3.4;
+                ((o.cell, o.cell), camera(from, center, 6.6))
+            };
+            cells.push(studio.shoot(size, view, &[(&person, palette, spot, 0.)])?);
         }
         rows.push(beside(&cells));
     }

@@ -3,8 +3,7 @@ separate eyes, lashes and brows, ears, neck and the facial morph targets."""
 
 import numpy as np
 
-from kit.geo import Part, catmull, curve, grid_tris, lerp, lin, place, resample, smoothstep, sweep, tube_profile, unit
-from kit.ornament import diamond_mount
+from kit.geo import Part, catmull, curve, grid_tris, lerp, lin, resample, smoothstep, unit
 from kit.paint import Canvas, blur, hexrgb, png
 
 SKIN_HEX = "#FFE7DB"
@@ -134,7 +133,7 @@ MOUTH_HALF = 0.0180
 def mouth_line(x):
     """Closed mouth: relaxed bow with raised corners."""
     a = np.abs(x) / MOUTH_HALF
-    return 1.4940 + 0.0040 * np.clip(a, 0, 1.3) ** 2.0 - 0.0003 * np.exp(-(x / 0.003) ** 2)
+    return 1.4936 + 0.0062 * np.clip(a, 0, 1.3) ** 2.0 - 0.0003 * np.exp(-(x / 0.003) ** 2)
 
 
 def lid(x, upper, dense=[None, None]):
@@ -582,7 +581,7 @@ def _lines():
     nl = np.column_stack([-tl[:, 1], tl[:, 0]])
     low2 = k + nl * (0.0015 * (1 - sk) ** 0.6)[:, None]
     # A low, soft arc in repose. The inner brow has room to drop in the focus pose.
-    b = catmull([(0.0190, 1.5860), (0.0255, 1.5878), (0.0350, 1.5898), (0.0455, 1.5912), (0.0560, 1.5911), (0.0640, 1.5898), (0.0705, 1.5865)], 17)
+    b = catmull([(0.0200, 1.5890), (0.0260, 1.5911), (0.0350, 1.5930), (0.0455, 1.5937), (0.0560, 1.5926), (0.0640, 1.5902), (0.0705, 1.5862)], 17)
     sb = np.linspace(0, 1, 17)
     tb = unit(np.gradient(b, axis=0))
     nb = np.column_stack([-tb[:, 1], tb[:, 0]])
@@ -638,7 +637,7 @@ def _mouth_inside():
 
 
 def _ears(ctx):
-    """Stylised ear: helix rim, bowl and lobe, plus the drop earrings."""
+    """Stylised ear: helix rim, bowl and lobe."""
     n = 22
     a = np.linspace(0, 2 * np.pi, n, endpoint=False)
     # Outline in the (back, up) plane: wide above, narrow lobe.
@@ -662,11 +661,6 @@ def _ears(ctx):
         if (f @ nrm).sum() < 0:
             p.tri = p.tri[:, ::-1]
         out.append(p)
-        lobe = base + up * -0.0268 + back * 0.001 + nrm * 0.0055
-        ring = np.array([lobe + [0, -0.0022 + 0.0030 * np.cos(q), 0.0030 * np.sin(q)] for q in np.linspace(0, 2 * np.pi, 9)[:-1]])
-        out.append(sweep(ring, np.broadcast_to([side * 1.0, 0, 0], ring.shape), tube_profile(0.0007, 5), closed=True, rect=ctx.plain, uv=(0.5, 0.5), outline=0.3))
-        for d in diamond_mount(0.0062, 0.0125, 0.0014, rim=0.74, gold=ctx.plain, inner_ring=False):
-            out.append(place(d, lobe + [side * 0.0005, -0.0150, 0], unit([side * 1.0, 0, 0.55])))
     return out
 
 

@@ -29,7 +29,6 @@ bones each parented to the previous one:
 | `spring_ribbon_{l,r}_<n>` | `Head` | Hair ribbons |
 | `spring_skirt_{l,r}_<strand>_<n>` | `pelvis` | Blue side cloths |
 | `spring_coat_<strand>_<n>` | `pelvis` | Coats (Soren, troopers) |
-| `spring_strap_{l,r}_<n>` | `pelvis` | Hanging hip straps |
 
 ## Materials
 
@@ -46,8 +45,20 @@ Morph targets on the head mesh: `blink`, `smile`, `focus`, `pain`, `mouth_open`.
 
 ## Silver — design reference
 
-`docs/concept/`. Adult woman, confident and athletic, 1.72 m with heels, about 7 heads tall in
-anime proportion. Silver-white hair with two braided buns, winged ornaments and very long twin
-tails that fade to sky blue and then lavender; violet eyes. Light silver plate armour with gold filigree
-and blue diamond crystals; blue side cloths with gold embroidery. The presentation is heroic: armour,
-silhouette and hair carry the design.
+The turnaround `docs/concept/silver_turnaround.webp` rules her shape and colours: face, hair and full
+figure from eight angles. The older sheets of `docs/concept/` show her weapons and mood. Adult woman,
+confident and athletic, 1.72 m with heels, about 7 heads tall in anime proportion.
+
+* Lavender-white hair, parted in a zigzag behind, with two smooth wrapped buns, a pair of pale leaves and a
+  teal stone at each one, large blue bows and very long wavy twin tails. Violet eyes, a slight smile.
+* Smooth silver plates with plain edges and teal diamonds. Gold is left for the cords of the breastplate and
+  the border and embroidery of the cloth. The back is bare under two crossed cords.
+* Black straps on the arms, garters and thigh bands over dark stockings, small wings at knees and ankles.
+* Vivid blue side cloths, open in front, with a slit behind and long pointed front corners.
+
+Compare a new build with the sheet at the same angles:
+
+```sh
+V=0:0,45:0,90:0,135:0,180:0,225:0,270:0,315:0
+cargo run --release -p slm-render --example lineup -- OUT --portrait assets/models/silver.glb --views $V --full
+```

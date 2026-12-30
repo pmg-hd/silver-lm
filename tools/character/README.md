@@ -4,7 +4,7 @@
 
 | Output | Script | Contents |
 | --- | --- | --- |
-| `assets/models/silver.glb` | `build_silver.py` | One skinned mesh with facial morph targets, the shared skeleton and the `spring_*` chains of hair, ribbons, straps and side cloths |
+| `assets/models/silver.glb` | `build_silver.py` | One skinned mesh with facial morph targets, the shared skeleton and the `spring_*` chains of hair, ribbons and side cloths |
 | `assets/models/weapons.glb` | `weapons.py` | Two rigid top level nodes, `sword` and `pistol` |
 
 ```sh
@@ -25,7 +25,7 @@ through an exporter does not keep the rest rotation of the bones, which the clip
 | --- | --- | --- | --- |
 | *Universal Animation Library 2 (Standard)* by Quaternius, `Mannequin_F.glb` | Names, hierarchy and rest orientation of the bones. Its mesh is not used | CC0 1.0 | <https://quaternius.com/packs/universalanimationlibrary2.html> |
 | MakeHuman `data` folder: `3dobjs/base.obj`, `rigs/default_weights.mhw` and the targets listed in `kit/body.py` | Topology and skin weights of the body under the armour | CC0 1.0 (assets of MakeHuman; the program itself is AGPL and is neither used nor distributed) | <https://github.com/makehumancommunity/makehuman> |
-| `docs/concept/*` | Reference for the design; no pixel of it ends in the model | Original work of the author | this repository |
+| `docs/concept/*`, above all `silver_turnaround.webp` | Reference for the design; no pixel of it ends in the model | Original work of the author | this repository |
 
 Neither input is stored in the repository. `ASSETS_LICENSE.md` lists them for the finished models.
 

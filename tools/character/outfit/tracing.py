@@ -160,7 +160,7 @@ class Ink:
         d = cKDTree(self.plate.at(*on)).query(self.grid.reshape(-1, 3))[0]
         return self.up(d.reshape(self.nu, self.nv))
 
-    def edge(self, sides, width, layer="gold", line=0.0013, bead=0.0004, inset=0.0, strength=1.0):
+    def edge(self, sides, width, layer="silver_edge", line=0.0013, bead=0.0004, inset=0.0, strength=1.0):
         """Flat band of constant width along the borders, closed by an ink line on the inner side."""
         d = np.min([self.distance(s) for s in sides.split()], 0) - inset
         w = width if np.ndim(width) == 0 else self.up(width)

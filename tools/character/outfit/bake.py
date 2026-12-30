@@ -24,7 +24,7 @@ def bake(ctx):
         "cloth_black": _mat((1, 1, 1), 0, 0.75, base="cloth_base", normal="cloth_normal"),
         "cloth_blue": _mat((1, 1, 1), 0, 0.8, base="cloth_base", normal="cloth_normal", two_sided=True),
         "metal_armor": _mat((1, 1, 1), 1, 1, base="metal_base", normal="metal_normal", orm="metal_orm"),
-        "crystal_blue": _mat(lin("#36AEF4"), 0, 0.08, emissive=(0.02, 0.16, 0.34)),
+        "crystal_blue": _mat(lin("#24A6CE"), 0, 0.08, emissive=(0.01, 0.15, 0.24)),
     }
     m.update(extra)
     return m, textures
@@ -63,7 +63,7 @@ def _metal(atlas):
     rng = np.random.default_rng(11)
     silver, gold = hexrgb(SILVER), hexrgb(GOLD)
     dark, groove = hexrgb("#4A4D59"), hexrgb("#6F7686")
-    edge, blue = hexrgb("#E9EEF6"), hexrgb("#3FB4F2")
+    edge, blue = hexrgb("#EEF2FC"), hexrgb("#3FB4F2")
     mail = hexrgb("#7C808C")
     for r in atlas.rects:
         c = Canvas(r)
@@ -105,7 +105,7 @@ def _cloth(atlas):
     base = np.zeros((n, n, 3), np.float32) + black
     nrm = np.zeros((n, n, 3), np.float32) + np.array([0, 0, 1], np.float32)
     rng = np.random.default_rng(12)
-    cols = {"blue": "#72ADD9", "blue_deep": "#6C9FC4", "gold": "#E3CDA3", "seam": "#6A6672", "lace": "#77737F", "ribbon": "#9FA8F0"}
+    cols = {"blue": "#2F8BE0", "blue_deep": "#2173C6", "gold": GOLD, "seam": "#6A6672", "lace": "#77737F", "ribbon": "#9FA8F0"}
     for r in atlas.rects:
         c = Canvas(r)
         if r.paint:

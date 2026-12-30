@@ -3,8 +3,8 @@
 from kit.geo import lin
 
 SKIN = lin("#FFE7DB")
-SILVER, GOLD = "#C8D0D8", "#E3CDA3"
-HAIR_WHITE, HAIR_SKY, HAIR_LAVENDER, HAIR_TIP = lin("#F3F2F7"), lin("#9FE2F4"), lin("#DDB2F0"), lin("#93D2F4")
+SILVER, GOLD = "#C3CDE2", "#E8BE78"
+HAIR_WHITE = lin("#F3F2F7")
 
 
 def add(ctx):

@@ -83,7 +83,7 @@ def outside(p, lift, exact=False):
 
 def build(ctx):
     atlas = _Atlas(_Skin(ctx))
-    out = _cap(atlas) + _fringe(ctx, atlas) + _nape(atlas)
+    out = _cap(atlas) + _fringe(ctx, atlas) + _nape(atlas) + [_parting()]
     for p in out:
         if not p.w:
             p.rigid("Head")
@@ -99,8 +99,8 @@ def build(ctx):
 
 # --- drawn textures ------------------------------------------------------------------------------
 
-BASE, LIGHT, DUSK = "#F2F0F7", "#FFFFFF", "#C4BFDC"
-INK, THIN = "#3C3748", "#7F7996"
+BASE, LIGHT, DUSK = "#E8E1F8", "#FFFFFF", "#B4A8DE"
+INK, THIN = "#463A66", "#8478AE"
 
 
 def _strands(n=512):
@@ -313,7 +313,7 @@ LINE = np.array([
     [(0.074, 1.6000, 0.0220), (0.100, 1.6230, 0.0180)], [(0.069, 1.6200, 0.0400), (0.087, 1.6500, 0.0480)],
     [(0.057, 1.6350, 0.0600), (0.062, 1.6690, 0.0750)], [(0.036, 1.6480, 0.0740), (0.036, 1.6760, 0.1000)],
     [(0.018, 1.6520, 0.0800), (0.018, 1.6780, 0.1050)], [(0.000, 1.6530, 0.0820), (0.000, 1.6810, 0.1100)]])
-POLE, TIE = np.array([0.0800, 1.5900, -0.0890]), np.array([0.1140, 1.5880, -0.0980])
+POLE, TIE = np.array([0.0800, 1.6160, -0.0850]), np.array([0.1160, 1.6240, -0.0950])
 
 
 def _cap(atlas):
@@ -386,6 +386,23 @@ def _cap(atlas):
 CAP_SOFT = [(["back", (0.0, 1.700), (0.0, 1.600), (0.0, 1.480)], 0.0050, 0.30)]
 
 
+# The parting behind, combed in a zigzag: x and height of its corners.
+PARTING = [(0.0, 1.7185), (0.0060, 1.7030), (-0.0055, 1.6870), (0.0055, 1.6700), (-0.0055, 1.6520), (0.0050, 1.6330), (-0.0045, 1.6130), (0.0035, 1.5930), (0.0, 1.5700), (0.0, 1.5000)]
+
+
+def _parting():
+    """Thin line laid over the seam of both halves of the cap, which share one mirrored drawing."""
+    k = np.array(PARTING)
+    p = np.vstack([np.linspace(a, b, 5)[:-1] for a, b in zip(k, k[1:])] + [k[-1:]])
+    half = 0.0011 * np.clip(np.minimum(np.arange(len(p)), np.arange(len(p))[::-1]) / 5, 0.1, 1)
+    # Deep enough behind to land on the back of the dome.
+    z = -np.sqrt(np.clip(1 - ((p[:, 1] - HC[1]) / RY).clip(0, 1) ** 2, 0.0, 1)) * RZ_B
+    g = np.stack([outside(np.column_stack([p[:, 0] + half * e, p[:, 1], z]), 0.0009, exact=True) for e in (-1, 1)], 1)
+    q = Part(g.reshape(-1, 3), grid_tris(len(p), 2), np.full((len(p) * 2, 2), 0.5), lin("#8C80B8"), mat="hair_main", outline=0.0)
+    q.n = _dome_normal(q.v)
+    return _facing(q, q.n)
+
+
 def _cap_lines():
     """Ink of the cap in the coordinates of the sheet: the arcs of the crown, the strands that rise
     behind the ear, the short strokes of the hairline and the parting."""
@@ -396,8 +413,7 @@ def _cap_lines():
              [(-0.0300, 1.4933), (-0.0396, 1.4953)], [(-0.0325, 1.4848), (-0.0395, 1.4882)], [(-0.0330, 1.4806), (-0.0400, 1.4835)],
              [(-0.0345, 1.4790), (-0.0420, 1.4812)], [(-0.0385, 1.4734), (-0.0412, 1.4778)], [(-0.0400, 1.4715), (-0.0440, 1.4765)]]
     nape = [[(x, 1.4725), (x + d, 1.4725 + h)] for x, d, h in ((0.0030, 0.0004, 0.010), (0.0072, 0.0012, 0.007), (0.0110, 0.0022, 0.012), (0.0155, 0.0024, 0.008), (0.0195, 0.0040, 0.011))]
-    return (front + [(["nape", *p], 0.0011, 0.96) for p in short] + [(["back", *p], 0.0011, 0.96) for p in nape]
-            + [(["back", (0.0, 1.7140), (0.0, 1.6400), (0.0, 1.5600), (0.0, 1.4740)], 0.0018, 0.96)])
+    return (front + [(["nape", *p], 0.0011, 0.96) for p in short] + [(["back", *p], 0.0011, 0.96) for p in nape])
 
 
 def _cap_strands(g, s, t, na):

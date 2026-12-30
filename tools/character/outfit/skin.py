@@ -32,7 +32,9 @@ def mail_field(v):
     """Chainmail yoke between the gorget and the pauldrons."""
     x, y, z = np.abs(v[:, 0]), v[:, 1], v[:, 2]
     edge = curve([0.0, 0.045, 0.065, 0.085, 0.105, 0.16], [1.392, 1.386, 1.374, 1.354, 1.334, 1.306])(x)
-    return np.where(z > -0.045, y - edge, y - 1.25) - 0.0
+    # The back stays bare below the shoulders.
+    back = curve([0.0, 0.05, 0.09, 0.12, 0.16], [1.372, 1.366, 1.350, 1.326, 1.300])(x)
+    return np.where(z > -0.045, y - edge, y - back)
 
 
 def yoke_field(ctx, v, head):
@@ -79,7 +81,6 @@ def build(ctx):
     th = np.degrees(np.arctan2(x, z + 0.005))
     line = np.where(th < 64, neckline(th) - 0.014, 1.225)
     chest = np.minimum(y - line, 1.40 - y)
-    chest = np.minimum(chest, 0.0015 * (120 - th))
     arms = np.minimum(np.minimum(0.12 * (arm + fore - 0.25), 0.1 * (0.62 - fore)), y - ARM_LOW)
     midriff = np.where(arm + fore < 0.3, np.minimum(y - 0.985, 1.180 - y), -1.0)
     legs = np.where(arm + fore < 0.2, np.minimum(0.985 - y, y - 0.672), -1.0)
@@ -93,7 +94,7 @@ def build(ctx):
     deg = np.degrees(np.arctan2(np.abs(sv[:, 0]), sv[:, 2] + 0.005))
     p.outline = 1 - smoothstep(75, 60, deg) * smoothstep(1.215, 1.235, sv[:, 1]) * smoothstep(1.42, 1.40, sv[:, 1])
     p.w = ctx.nearest_weights(sv)
-    ctx.model.add(p)
+    ctx.model.add(p, _navel(ctx))
 
     planar = lambda q: np.column_stack([np.clip(np.abs(q[:, 0]) / 0.16, 0, 1), np.clip((q[:, 1] - 0.84) / 0.16, 0, 1)])
     r = ctx.cloth.rect("bottoms", 0.16, 0.16, _paint_bottoms)
@@ -103,11 +104,23 @@ def build(ctx):
     ctx.model.add(*garment(ctx, lambda q: mail_edge, 0.0038, "metal_armor", mail, uv))
 
 
+def _navel(ctx):
+    """A short upright stroke, laid on the belly."""
+    cast = ctx.bvh(ctx.bone_weight("pelvis", "spine_01", "spine_02") > 0.3).tree
+    y = np.linspace(1.0715, 1.0560, 9)
+    half = 0.0021 * np.sin(np.pi * np.linspace(0.06, 0.97, 9)) ** 0.7
+    v = np.array([[(*cast.ray_cast([x, b, 0.4], [0, 0, -1])[0],) for x in (-h, 0, h)] for b, h in zip(y, half)]).reshape(-1, 3)
+    p = Part(v + [0, 0, 0.0007], [t for i in range(8) for j in range(2) for q in (3 * i + j,) for t in ((q, q + 3, q + 1), (q + 1, q + 3, q + 4))],
+             color=np.array(SKIN) * [0.62, 0.36, 0.34], mat="skin_body", angle=100, outline=0.0)
+    p.w = ctx.nearest_weights(p.v)
+    return p
+
+
 def _smooth_visible(ctx, v):
     """Pulls the skin under the stockings and sleeves so nothing pokes through."""
     v = v.copy()
     for s in (1, -1):
-        for bone, tail, y0, y1 in (("thigh", "calf", 0.700, 0.722),):
+        for bone, tail, y0, y1 in (("thigh", "calf", 0.748, 0.763),):
             side = "l" if s > 0 else "r"
             a, b = ctx.p(f"{bone}_{side}"), ctx.p(f"{tail}_{side}")
             d = unit(b - a)
@@ -116,6 +129,11 @@ def _smooth_visible(ctx, v):
             r = r - (r @ d)[:, None] * d
             k = smoothstep(y1, y0, v[m, 1])[:, None]
             v[m] -= unit(r) * 0.004 * k
+    # So does the bust under the cups.
+    from .torso import NECK_ANG, NECK_Y
+    a = np.degrees(np.arctan2(np.abs(v[:, 0]), v[:, 2] + 0.005))
+    k = smoothstep(0.004, 0.018, curve(NECK_ANG, NECK_Y)(a) - v[:, 1]) * smoothstep(1.150, 1.170, v[:, 1]) * smoothstep(68, 60, a)
+    v = v - np.column_stack([v[:, 0], np.zeros(len(v)), v[:, 2] + 0.02]) * (0.012 * k / np.hypot(v[:, 0], v[:, 2] + 0.02))[:, None]
     # The midriff slides under the breastplate when the torso twists.
     y = v[:, 1]
     k = smoothstep(1.146, 1.160, y) * smoothstep(1.20, 1.182, y) * (np.abs(v[:, 0]) < 0.16)

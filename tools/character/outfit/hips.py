@@ -1,12 +1,11 @@
-"""Belt, faulds, hanging straps and the blue side cloths, traced from the concept sheet."""
+"""Belt, faulds, garters and the blue skirt, from the concept sheets."""
 
 import numpy as np
 from scipy.ndimage import gaussian_filter, map_coordinates
 
 from kit.geo import Part, catmull, curve, frame_plate, gem, grid_normals, grid_tris, lerp, place, resample, rhombus, smoothstep, sweep, unit
-from kit.ornament import diamond_mount
 from kit.plate import Plate, Surf
-from .tracing import FRONT_HIPS as F, SIDE_HIPS as S, Column, Ink, coons, outline, sheet
+from .tracing import FRONT_HIPS as F, SIDE_HIPS as S, Column, Ink, coons, outline
 
 D = np.radians
 
@@ -106,23 +105,6 @@ def _belt(ctx):
     side = band.solid(0.0035, ctx.armor.rect("belt_band", *band.size(), paint_band), angle=30)
     parts = [side.rigid("pelvis")]
 
-    # Flat pointed plate that rises behind the end of the band.
-    peak = F([(1100, 278), (1160, 350), (1150, 420), (1066, 420), (1048, 380)])
-    size = np.ptp(peak, 0)
-
-    def paint_spike(c):
-        o = np.vstack([peak, peak[:1]]) - peak.min(0)
-        c.stroke(o, 0.0076, "gold", 0)
-        inner = np.array([(1100, 296), (1144, 350), (1136, 420), (1080, 420), (1064, 380)], float)
-        for name in ("dark", "ink"):
-            c.stroke(F(inner[[4, 0, 1]]) - peak.min(0), 0.0012, name, 0, strength=0.9)
-
-    v = np.column_stack([peak, 0.0910 + 0.12 * (peak[:, 1] - 1.045) - 0.15 * (peak[:, 0] - 0.082)])
-    uv = (peak - peak.min(0)) / size
-    n = len(peak)
-    spike = Part(np.vstack([v, v - [0, 0, 0.0028]]), [[0, i + 1, i] for i in range(1, n - 1)] + [t for i in range(n) for t in ([i, (i + 1) % n, n + i], [(i + 1) % n, n + (i + 1) % n, n + i])],
-                 np.vstack([uv, uv]), rect=ctx.armor.rect("belt_spike", *size, paint_spike), angle=12)
-    parts.append(spike.rigid("pelvis"))
     ctx.model.add_mirrored(*parts)
 
     # Winged centre piece: one plate behind, the diamond frame in front of it.
@@ -145,14 +127,11 @@ def _belt(ctx):
         k.edge("top bot", 0.0036)
         for s in ([(985, 440), (1030, 452), (1078, 442)], [(965, 470), (1010, 482), (1062, 476)], [(945, 500), (985, 515), (1035, 512)], [(925, 520), (945, 545), (962, 575)]):
             k.line(F(s), 0.0013, (0.1, 0.5))
-        k.gold(F([(1005, 470), (1022, 446), (1042, 430), (1060, 440), (1048, 455)]), 0.0018)
-        k.gold(F([(960, 520), (985, 498), (1010, 505)]), 0.0016)
 
     out.append(cen.solid(0.0035, ctx.armor.rect("belt_center", *cen.size(), paint_centre), angle=28).rigid("pelvis"))
     at, n = np.array([0.0, 0.9745, 0.1285]), unit([0, 0.10, 1.0])
     o = rhombus(0.060, 0.073, 0.15)
-    mount = [frame_plate(o, 0.80, 0.0036, thick=0.0012, rect=ctx.gold), frame_plate(o * 0.80, 0.70, 0.0030, thick=0.0012, rect=ctx.plain),
-             frame_plate(o * 0.56, 0.84, 0.0042, rect=ctx.gold), gem(rhombus(0.029, 0.036, 0.12), 0.0075, table=0.40)]
+    mount = [frame_plate(o, 0.80, 0.0036, thick=0.0012, rect=ctx.plain), gem(rhombus(0.046, 0.057, 0.12), 0.0080, table=0.40)]
     out += [place(p, at, n).rigid("pelvis") for p in mount]
 
     # Plate over the small of the back, under the ends of the band.
@@ -164,8 +143,6 @@ def _belt(ctx):
     def paint_back(c):
         k = Ink(c, back, lambda p: np.stack([np.abs(p[..., 0]), p[..., 1]], -1))
         k.edge("top bot", 0.0040)
-        k.gold([(0.004, 1.004), (0.016, 1.010), (0.022, 1.024), (0.012, 1.031), (0.008, 1.023)], 0.0020)
-        k.gold([(0.024, 1.012), (0.042, 1.016), (0.054, 1.030), (0.046, 1.037), (0.041, 1.030)], 0.0018)
 
     out.append(back.solid(0.0035, ctx.armor.rect("belt_back", *back.size(), paint_back)).rigid("pelvis"))
     ctx.model.add(*out)
@@ -180,7 +157,7 @@ def _belt(ctx):
         p.append(np.array(hit[0])), n.append(np.array(hit[1]))
     n = np.array(n) * np.sign(np.array(n)[:, 2:])
     cords = []
-    for dy, w, rect in ((0.0062, 0.0110, ctx.dark), (0.0, 0.0026, ctx.gold), (0.0125, 0.0016, ctx.gold)):
+    for dy, w, rect in ((0.0062, 0.0110, ctx.dark),):
         c = sweep(np.array(p) + [0, dy, 0] + n * 0.0015, n, [(-w / 2, 0.0), (-w / 2, 0.0022), (w / 2, 0.0022), (w / 2, 0.0)], rect=rect, uv=(0.5, 0.5), outline=0.4, cap=False)
         cords.append(c.blend(ctx.nearest_weights(c.v, ["pelvis", "thigh_l", "thigh_r"])))
     ctx.model.add_mirrored(*cords)
@@ -217,12 +194,13 @@ def _faulds(ctx):
             return ctx.clear(lay(q, off + bow * (1 - v) * np.clip(1 - np.abs(2 * u - 1), 0, 1)), 0.0120 + off)
         return Surf(f, us=finer(us), vs=vs)
 
-    # Shield-shaped lower plate.
-    bot = outline(S([(465, 780), (508, 840), (560, 900), (650, 960), (770, 1020), (820, 975), (872, 912), (920, 832), (955, 712)]),
+    # Lower plate: the shield of the profile, shortened to one band below the upper plate.
+    short = lambda pts: S([(z, y if y < 480 else 480 + (y - 480) * 0.66) for z, y in pts])
+    bot = outline(short([(465, 780), (508, 840), (560, 900), (650, 960), (770, 1020), (820, 975), (872, 912), (920, 832), (955, 712)]),
                   [0, 0.12, 0.25, 0.42, 0.60, 0.70, 0.80, 0.90, 1.0], False)
-    left = outline(S([(465, 780), (492, 762), (505, 722), (498, 680), (478, 645), (445, 612), (444, 565), (456, 520)]), [0, 0.10, 0.27, 0.42, 0.56, 0.70, 0.85, 1.0], False)
-    right = outline(S([(955, 712), (926, 682), (908, 645), (908, 600), (922, 560), (912, 520), (896, 484)]), [0, 0.17, 0.36, 0.54, 0.70, 0.85, 1.0], False)
-    top = outline(S([(456, 520), (520, 480), (585, 520), (640, 575), (712, 645), (775, 565), (826, 482), (896, 484)]), [0, 0.13, 0.27, 0.40, 0.57, 0.72, 0.86, 1.0], False)
+    left = outline(short([(465, 780), (492, 762), (505, 722), (498, 680), (478, 645), (445, 612), (444, 565), (456, 520)]), [0, 0.10, 0.27, 0.42, 0.56, 0.70, 0.85, 1.0], False)
+    right = outline(short([(955, 712), (926, 682), (908, 645), (908, 600), (922, 560), (912, 520), (896, 484)]), [0, 0.17, 0.36, 0.54, 0.70, 0.85, 1.0], False)
+    top = outline(short([(456, 520), (520, 480), (585, 520), (640, 575), (712, 645), (775, 565), (826, 482), (896, 484)]), [0, 0.13, 0.27, 0.40, 0.57, 0.72, 0.86, 1.0], False)
     us = [0, 0.06, 0.12, 0.19, 0.25, 0.33, 0.42, 0.51, 0.60, 0.65, 0.70, 0.75, 0.80, 0.85, 0.90, 0.95, 1.0]
     lower = plate(bot, left, right, top, 0.0, us, finer([0, 0.05, 0.10, 0.18, 0.27, 0.35, 0.42, 0.49, 0.56, 0.70, 0.85, 1.0]), 0.003)
 
@@ -230,17 +208,8 @@ def _faulds(ctx):
         k = Ink(c, lower, lambda p: p[..., [2, 1]])
         k.edge("bot", 0.0072)
         k.edge("left right", 0.0060)
-        k.gold(S([(545, 640), (560, 670), (552, 712), (536, 752), (545, 795), (578, 815), (606, 798), (606, 765), (585, 746), (566, 752)]), [0.0006, 0.0014, 0.0024, 0.0032, 0.0034, 0.0036, 0.0032, 0.0028, 0.0022], (0.1, 0.1))
         k.line(S([(488, 556), (530, 556), (560, 590), (560, 640), (552, 690)]), 0.0011, (0.3, 0.2))
-        k.gold(S([(838, 620), (858, 662), (884, 700), (884, 745), (862, 772), (840, 752), (846, 722), (866, 716)]), [0.0008, 0.0016, 0.0026, 0.0032, 0.0032, 0.0028, 0.0022], (0.1, 0.1))
         k.line(S([(888, 520), (850, 535), (828, 575), (838, 620), (858, 662)]), 0.0011, (0.3, 0.2))
-        # Pointed vine that follows the tip.
-        k.gold(S([(755, 932), (738, 905), (712, 884), (688, 878), (655, 888), (625, 880)]), 0.0024, (0.05, 0.3))
-        k.gold(S([(755, 932), (775, 905), (800, 880), (830, 868), (862, 870)]), 0.0024, (0.05, 0.3))
-        k.gold(S([(690, 880), (678, 852), (655, 842), (632, 822)]), 0.0024, (0.0, 0.5))
-        k.gold(S([(802, 880), (812, 850), (826, 826), (836, 795)]), 0.0024, (0.0, 0.5))
-        k.gold(S([(655, 888), (648, 908), (668, 918)]), 0.0018, (0.0, 0.4))
-        k.gold(S([(830, 868), (846, 850), (852, 832)]), 0.0018, (0.0, 0.4))
 
     out.append(weights(lower.solid(0.0035, ctx.armor.rect("fauld_lower", *lower.size(), paint_lower), angle=35)))
 
@@ -273,92 +242,35 @@ def _faulds(ctx):
         k = Ink(c, upper, lambda p: p[..., [2, 1]])
         k.edge("bot", 0.0062)
         k.edge("left right", 0.0050)
-        k.gold(S([(612, 575), (590, 530), (572, 490), (572, 445), (592, 415), (622, 420), (636, 448), (626, 462)]), [0.0008, 0.0016, 0.0028, 0.0038, 0.0040, 0.0036, 0.0024], (0.1, 0.15))
-        k.gold(S([(768, 568), (776, 520), (765, 478), (758, 440), (738, 412), (708, 418), (698, 446), (706, 462)]), [0.0008, 0.0016, 0.0028, 0.0038, 0.0040, 0.0036, 0.0024], (0.1, 0.15))
         k.line(S([(608, 500), (608, 480), (604, 472)]), 0.0012)
         k.line(S([(742, 492), (742, 475), (746, 466)]), 0.0012)
-        k.gold(S([(878, 478), (860, 465), (862, 442), (850, 432)]), 0.0020)
-        k.dot(S([(832, 430)]), 0.0022)
 
         # The part that turns to the front is drawn from the front.
         k = Ink(c, upper, lambda p: p[..., :2], where=lambda u, q: u < 0.30)
-        k.dot(F([(1280, 462)]), 0.0024)
-        k.gold(F([(1262, 512), (1276, 498), (1296, 494), (1310, 502)]), 0.0020)
-        k.gold(F([(1226, 474), (1236, 492), (1228, 510), (1214, 520)]), 0.0018)
 
     out.append(weights(upper.solid(0.0035, ctx.armor.rect("fauld_upper", *upper.size(), paint_upper), angle=35)))
 
-    # Pointed plate behind, under the back of the belt.
-    bot = lambda u: np.interp(u, [0, 0.30, 0.52, 0.70, 0.85, 1.0], [0.9430, 0.9140, 0.8960, 0.9170, 0.9200, 0.9080])
-    rear = Plate(W, lambda u: 1.012 - 0.004 * u, bot, D(127), D(180.5), lambda u, v: 0.0015 + 0.002 * (1 - v) - 0.011 * smoothstep(0.50, 0.95, v), us=[0, 0.15, 0.30, 0.41, 0.52, 0.61, 0.70, 0.85, 1.0], vs=[0, 0.12, 0.3, 0.55, 0.8, 1.0])
-
-    def paint_rear(c):
-        k = Ink(c, rear, lambda p: np.stack([p[..., 0], p[..., 1]], -1))
-        k.edge("bot", 0.0056)
-        k.edge("left", 0.0044)
-        x = lambda q: np.asarray(q, float) / 1000
-        k.gold(x([(66, 926), (62, 940), (70, 956), (84, 960), (88, 948), (79, 943)]), 0.0024)
-        k.gold(x([(54, 926), (44, 944), (30, 952), (20, 942), (27, 934)]), 0.0024)
-        k.gold(x([(4, 930), (12, 944), (10, 962), (4, 972)]), 0.0020)
-        k.dot(x([(48, 966)]), 0.0022)
-
-    out.append(weights(rear.solid(0.0035, ctx.armor.rect("fauld_back", *rear.size(), paint_rear), angle=30)))
     ctx.model.add_mirrored(*out)
 
 
-# --- hanging straps --------------------------------------------------------------------------------
+# --- garters ---------------------------------------------------------------------------------------
 
 def _straps(ctx):
-    """Two slim blue ribbons with a crystal and a pointed end hanging from the belt."""
-    rig = ctx.rig
-    top, lo = np.array([0.0850, 0.9740, 0.0995]), np.array([0.1010, 0.8635, 0.1190])
-    k = np.linspace(0, 1, 9)
-    path = lerp(top, lo, k[:, None]) + np.array([0, 0, 0.003]) * np.sin(np.pi * k)[:, None]
-    n = unit([0.50, 0.05, 1.0])
-    # The chain ends at the point of the tip, so that the whole tip stays clear of the thigh.
-    chain = [path[1], path[4], path[8] + unit(path[8] - path[7]) * 0.0265]
-    names = rig.add_chain("spring_strap_l", "pelvis", chain)
-    rig.add_chain("spring_strap_r", "pelvis", [mirror(p) for p in chain])
-    ctx.posed.update({b.name: rig.bind_matrix(b.name) for b in rig.bones[rig.base_count:]})
-
-    def weights(p):
-        s = (top[1] - p.v[:, 1]) / (top[1] - lo[1])
-        a, b = smoothstep(0.0, 0.18, s), smoothstep(0.35, 0.70, s)
-        return p.blend({"pelvis": 1 - a, names[0]: a * (1 - b), names[1]: a * b})
-
-    def paint(c):
-        c.layer("blue").fill(1.0)
-        for y in (0.0, c.h):
-            c.stroke([(0, y), (c.w, y)], 0.0030, "groove", 0, strength=0.75)
-        c.stroke([(c.w * 0.10, c.h * 0.15), (c.w * 0.22, c.h * 0.85), (c.w * 0.27, c.h * 0.2)], 0.0011, "groove", 0)
-        c.stroke([(c.w * 0.22, c.h * 0.85), (c.w * 0.40, c.h * 0.25)], 0.0009, "groove", 0, strength=0.7)
-
-    width = lerp(0.0072, 0.0092, k)
-    out = [sweep(path[1:], np.broadcast_to(n, path[1:].shape), [(-1, -0.12), (-1, 0.12), (1, 0.12), (1, -0.12), (-1, -0.12)], scale=width[1:],
-                 mat="cloth_blue", rect=ctx.cloth.rect("strap", 0.11, 0.018, paint), angle=30)]
-    # Ring and clasp.
-    ring = rhombus(0.013, 0.020, 0.0)
-    out.append(place(frame_plate(ring, 0.55, 0.0028, thick=0.002, rect=ctx.plain), path[0] + [0, -0.004, 0.002], n))
-    clasp = rhombus(0.0165, 0.0080)
-    clasp = np.array([(-0.0084, -0.0030), (0.0084, -0.0030), (0.0084, 0.0030), (-0.0084, 0.0030)])
-    out.append(place(_slab(clasp, 0.0030, ctx.gold), path[1] + n * 0.001, n))
-    # Chevron tip and crystal.
-    tip = np.array([(-0.0100, 0.0040), (0.0, -0.0080), (0.0100, 0.0040), (0.0100, -0.0080), (0.0, -0.0265), (-0.0100, -0.0080)])
-    down = unit(path[-1] - path[-2])
-    up = -down
-    out.append(place(_slab(tip, 0.0030, ctx.gold, fan=[[0, 5, 1], [5, 4, 1], [1, 4, 3], [1, 3, 2]]), path[-1] + n * 0.0008, n, up))
-    for d in diamond_mount(0.0135, 0.0270, 0.0032, rim=0.80, gold=ctx.gold, inner_ring=False):
-        out.append(place(d, path[-1] + n * 0.0016 + up * 0.005, n, up))
-    ctx.model.add_mirrored(*[weights(p) for p in out])
-
-
-def _slab(xy, height, rect, fan=None):
-    """Flat extruded outline, counter-clockwise, facing +Z."""
-    m = len(xy)
-    fan = fan or [[0, i, i + 1] for i in range(1, m - 1)]
-    v = np.vstack([np.column_stack([xy, np.full(m, height)]), np.column_stack([xy, np.full(m, -0.001)])])
-    t = [list(f) for f in fan] + [q for i in range(m) for q in ([i, m + i, m + (i + 1) % m], [i, m + (i + 1) % m, (i + 1) % m])]
-    return Part(v, t, rect=rect, angle=20)
+    """Slim grey straps between the belt and the stones of the thigh bands. They lie on the skin and move with it."""
+    cast = ctx.bvh(ctx.bone_weight("pelvis", "thigh_l", "spine_01") > 0.3)
+    y = np.linspace(0.962, 0.818, 15)
+    x = lerp(0.0800, float(ctx.p("thigh_l")[0]) + 0.0215, smoothstep(0.962, 0.840, y))
+    p, n = [], []
+    for a, b in zip(x, y):
+        hit = cast.tree.ray_cast([a, b, 0.4], [0, 0, -1])
+        p.append(np.array(hit[0])), n.append(np.array(hit[1]))
+    n = np.array(n) * np.sign(np.array(n)[:, 2:])
+    # Taut: it bridges the hollows of the hip.
+    p = np.array(p)
+    for _ in range(12):
+        p[1:-1, 2] = np.maximum(p[1:-1, 2], (p[:-2, 2] + p[2:, 2]) / 2)
+    strap = sweep(p + n * 0.0012, n, [(-0.0036, 0.0), (-0.0036, 0.0020), (0.0036, 0.0020), (0.0036, 0.0)], rect=ctx.plain, uv=(0.5, 0.5), outline=0.5, cap=False)
+    ctx.model.add_mirrored(strap.blend(ctx.nearest_weights(strap.v, ["pelvis", "thigh_l", "thigh_r"])))
 
 
 # --- side cloths -----------------------------------------------------------------------------------
@@ -368,14 +280,14 @@ SKIRT_BONES = 5
 
 # Ribs of the left cloth from its leading edge, around the outside, to the slit behind the legs.
 RIBS = [
-    [(0.114, 0.965, 0.074), (0.146, 0.869, 0.054), (0.178, 0.770, 0.022), (0.237, 0.670, -0.046), (0.282, 0.591, -0.104), (0.307, 0.515, -0.145), (0.320, 0.430, -0.170), (0.314, 0.338, -0.176)],
-    [(0.158, 0.965, 0.036), (0.196, 0.869, 0.008), (0.226, 0.780, -0.030), (0.276, 0.680, -0.105), (0.324, 0.600, -0.165), (0.352, 0.525, -0.206), (0.360, 0.455, -0.232), (0.352, 0.388, -0.246)],
-    [(0.171, 0.965, -0.008), (0.205, 0.869, -0.040), (0.234, 0.780, -0.078), (0.288, 0.688, -0.152), (0.337, 0.615, -0.212), (0.367, 0.555, -0.250), (0.380, 0.490, -0.276), (0.376, 0.432, -0.291)],
-    [(0.175, 0.965, -0.026), (0.206, 0.869, -0.056), (0.236, 0.780, -0.098), (0.293, 0.692, -0.172), (0.341, 0.624, -0.232), (0.371, 0.572, -0.270), (0.386, 0.526, -0.294), (0.388, 0.487, -0.305)],
-    [(0.140, 0.965, -0.078), (0.165, 0.869, -0.112), (0.194, 0.780, -0.150), (0.246, 0.700, -0.216), (0.296, 0.638, -0.270), (0.334, 0.596, -0.308), (0.360, 0.567, -0.334), (0.374, 0.540, -0.350)],
-    [(0.085, 0.965, -0.104), (0.098, 0.869, -0.138), (0.112, 0.780, -0.160), (0.146, 0.700, -0.192), (0.180, 0.625, -0.226), (0.208, 0.570, -0.248), (0.226, 0.525, -0.260), (0.238, 0.488, -0.266)],
-    [(0.045, 0.965, -0.108), (0.050, 0.869, -0.134), (0.056, 0.780, -0.140), (0.074, 0.700, -0.148), (0.094, 0.620, -0.164), (0.110, 0.560, -0.172), (0.124, 0.510, -0.178), (0.132, 0.468, -0.182)],
-    [(0.0015, 0.965, -0.106), (0.0015, 0.869, -0.122), (0.0015, 0.780, -0.104), (0.011, 0.700, -0.084), (0.021, 0.620, -0.080), (0.029, 0.550, -0.092), (0.034, 0.490, -0.104), (0.037, 0.440, -0.113)],
+    [(0.114, 0.965, 0.074), (0.150, 0.869, 0.050), (0.186, 0.770, 0.014), (0.246, 0.665, -0.050), (0.294, 0.575, -0.106), (0.326, 0.485, -0.148), (0.350, 0.385, -0.178), (0.366, 0.270, -0.196)],
+    [(0.158, 0.965, 0.036), (0.198, 0.869, 0.006), (0.230, 0.780, -0.034), (0.284, 0.680, -0.108), (0.334, 0.595, -0.170), (0.364, 0.515, -0.214), (0.382, 0.430, -0.244), (0.392, 0.345, -0.262)],
+    [(0.171, 0.970, -0.008), (0.206, 0.869, -0.040), (0.236, 0.780, -0.080), (0.292, 0.688, -0.154), (0.341, 0.612, -0.216), (0.372, 0.545, -0.256), (0.390, 0.478, -0.284), (0.396, 0.412, -0.300)],
+    [(0.175, 0.976, -0.026), (0.206, 0.869, -0.058), (0.236, 0.780, -0.102), (0.292, 0.692, -0.176), (0.338, 0.622, -0.236), (0.367, 0.565, -0.274), (0.382, 0.515, -0.300), (0.386, 0.470, -0.314)],
+    [(0.140, 0.996, -0.078), (0.166, 0.880, -0.114), (0.192, 0.780, -0.152), (0.238, 0.695, -0.214), (0.282, 0.625, -0.264), (0.314, 0.575, -0.298), (0.334, 0.535, -0.320), (0.344, 0.500, -0.332)],
+    [(0.085, 1.006, -0.100), (0.100, 0.885, -0.140), (0.116, 0.780, -0.166), (0.150, 0.695, -0.202), (0.186, 0.620, -0.236), (0.212, 0.560, -0.258), (0.230, 0.515, -0.270), (0.242, 0.478, -0.276)],
+    [(0.045, 1.006, -0.104), (0.050, 0.885, -0.138), (0.058, 0.780, -0.152), (0.088, 0.695, -0.166), (0.118, 0.615, -0.184), (0.142, 0.550, -0.196), (0.160, 0.500, -0.204), (0.172, 0.460, -0.210)],
+    [(0.0015, 1.004, -0.102), (0.0015, 0.900, -0.130), (0.0015, 0.815, -0.134), (0.0230, 0.720, -0.136), (0.0480, 0.635, -0.146), (0.0700, 0.565, -0.156), (0.0870, 0.505, -0.164), (0.0980, 0.455, -0.170)],
 ]
 RIB_AT = [0.0, 0.14, 0.265, 0.315, 0.43, 0.62, 0.80, 1.0]
 
@@ -472,35 +384,24 @@ def _cloth(ctx):
     # Canvas: u from the leading edge to the slit, v from the hem up to the belt.
     outer = Surf(lambda u, q: surface(u, 1 - np.asarray(q, float)), us=a, vs=v)
     lx, ly = outer.size()
-    C = lambda pts: np.column_stack([(-43 - (np.asarray(pts, float)[:, 0] - 940) / 2.926), 645 - np.asarray(pts, float)[:, 1] / 2.927]) / 742
+
+    def sprig(c, u, v, size, lean=0.0):
+        """Embroidered twig: a stem with three pairs of straight leaves, `size` tall, standing at (u, v)."""
+        up = np.array([np.sin(lean), np.cos(lean)])
+        side = np.array([up[1], -up[0]])
+        # The hem is wider than the cloth on average.
+        at = lambda a, b: np.array([c.w * u, c.h * v]) + (side * a + up * b) * size * [0.68, 1.0]
+        c.gold([at(0, 0), at(0, 1.0)], 0.0042, (0.1, 0.3), bead=0)
+        for b, reach in ((0.10, 0.46), (0.36, 0.40), (0.60, 0.30)):
+            for sg in (-1, 1):
+                c.gold([at(0, b), at(sg * reach, b + reach * 0.85)], 0.0040, (0.0, 0.4), bead=0)
 
     def paint_outer(c):
         c.layer("blue").fill(1.0)
         k = Ink(c, outer, lambda p: p[..., [2, 1]], ink="groove", where=lambda u, q: u < 0.46)
-        gu, gv = np.meshgrid(np.linspace(0, 1, k.nu), np.linspace(0, 1, k.nv), indexing="ij")
-        k.edge("left", 0.0075 + 0.0060 * smoothstep(0.75, 0.15, gv), bead=0)
-        k.edge("bot", 0.0135 - 0.0065 * smoothstep(0.42, 0.62, gu), bead=0)
-        k.edge("right", 0.0, line=0.0016, bead=0)
-        # Embroidery of the leading corner, drawn as in the profile.
-        k.gold(C([(1292, 745), (1270, 726), (1240, 728), (1222, 765), (1225, 820), (1252, 880), (1290, 935), (1325, 975), (1345, 990)]), [0.0030, 0.0048, 0.0052, 0.0048, 0.0052, 0.0056, 0.0050, 0.0040], (0.1, 0.1))
-        k.gold(C([(1336, 748), (1338, 728), (1362, 735), (1388, 775), (1398, 820), (1390, 856)]), [0.0026, 0.0044, 0.0048, 0.0044, 0.0036], (0.1, 0.15))
-        k.dot(C([(1303, 804)]), 0.0050)
-        k.gold(C([(1192, 848), (1225, 868), (1248, 905), (1244, 960), (1212, 1008)]), 0.0044, (0.0, 0.1))
-        k.gold(C([(1262, 900), (1290, 950), (1300, 1010), (1280, 1060), (1240, 1090)]), 0.0044, (0.0, 0.1))
-        k.gold(C([(1330, 978), (1296, 935), (1295, 900), (1325, 878), (1332, 898), (1316, 902)]), 0.0032, (0.0, 0.15))
-        k.gold(C([(1294, 905), (1290, 878), (1306, 856), (1316, 866)]), 0.0028, (0.0, 0.2))
-        k.gold(C([(1258, 1010), (1270, 1022), (1262, 1036), (1250, 1032)]), 0.0026, (0.2, 0.2))
-        # Second motif at the outer corner.
-        k = Ink(c, outer, lambda p: p[..., [2, 1]], ink="groove", where=lambda u, q: u < 0.425)
-        k.gold(C([(1482, 668), (1466, 654), (1476, 632), (1504, 634), (1516, 668), (1510, 710), (1488, 752), (1450, 796)]), [0.0028, 0.0040, 0.0042, 0.0040, 0.0038, 0.0034, 0.0030], (0.1, 0.1))
-        k.gold(C([(1514, 672), (1524, 646), (1545, 636)]), 0.0032, (0.0, 0.3))
-        # Small motif at the corner of the slit.
-        k = Ink(c, outer, lambda p: p[..., :2], ink="groove", where=lambda u, q: u > 0.60)
-        x = lambda q: np.asarray(q, float) / 1000
-        k.gold(x([(41, 474), (56, 480), (70, 470), (72, 452), (66, 440)]), 0.0032, (0.0, 0.1))
-        k.gold(x([(44, 494), (50, 520), (66, 530), (80, 518), (75, 502), (64, 506)]), 0.0032)
-        k.gold(x([(72, 456), (92, 452), (108, 462), (106, 478), (92, 480), (90, 468)]), 0.0032)
-        k.dot(x([(84, 498)]), 0.0032)
+        k.edge("left bot right", 0.0125, "gold", bead=0)
+        for u, v0, size, lean in ((0.085, 0.10, 0.075, 0.35), (0.430, 0.10, 0.060, 0.0), (0.905, 0.10, 0.075, 0.12)):
+            sprig(c, u, v0, size, lean)
         k = Ink(c, outer, lambda p: p[..., [2, 1]], ink="groove", where=lambda u, q: u < 0.46)
         for s, wd in (([(835, 1015), (960, 1180), (1090, 1310), (1210, 1440), (1320, 1580), (1440, 1760)], 0.0014), ([(1115, 1185), (1150, 1310), (1205, 1435)], 0.0011), ([(1120, 930), (1140, 1040), (1175, 1170)], 0.0013), ([(1235, 1165), (1270, 1250), (1315, 1340)], 0.0013)):
             k.line(S(s), wd, (0.15, 0.3), 0.8)
@@ -509,7 +410,8 @@ def _cloth(ctx):
 
     def paint_inner(c):
         c.layer("blue_deep").fill(1.0)
-        c.stroke([(0, 0), (0, c.h)], 0.0040, "gold", 0)
+        c.stroke([(0, 0), (0, c.h)], 0.0110, "gold", 0)
+        c.stroke([(0, 0), (c.w, 0)], 0.0110, "gold", 0)
         for q, y0, y1 in ((0.10, 0.30, 0.75), (0.24, 0.10, 0.60), (0.52, 0.06, 0.66), (0.66, 0.10, 0.80), (0.82, 0.06, 0.62)):
             c.stroke([(c.w * q, c.h * y1), (c.w * (q + 0.014), c.h * (y0 + y1) / 2), (c.w * (q - 0.006), c.h * y0)], 0.0022, "groove", 0, (0.3, 0.3), 0.6)
 

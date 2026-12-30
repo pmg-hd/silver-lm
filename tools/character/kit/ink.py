@@ -92,7 +92,7 @@ class Ink:
         self.stroke(q, w + 2 * line, "dark", 0.0, taper, 0.9, face, smooth)
         self.stroke(q, w, "gold", bead, taper, 1.0, face, smooth)
 
-    def rim(self, sides, width=0.0022, layer="gold", line=0.0006, bead=0.0004, outer=0.0):
+    def rim(self, sides, width=0.0022, layer="silver_edge", line=0.0006, bead=0.0004, outer=0.0):
         """Flat border along the edges (names or polylines): an optional outer contour, the band and an ink line
         on its inner side."""
         e = np.vstack([self.edge(s) if isinstance(s, str) else s for s in (sides.split() if isinstance(sides, str) else sides)])
