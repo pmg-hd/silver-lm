@@ -237,6 +237,10 @@ impl EffectQueue {
                 self.flash(pos, Vec3::new(1.0, 0.7, 0.4), 3.2 * scale, 0.08);
                 rumble(0.45 * scale, 0.25, 0.08)
             }
+            PistolReload { pos } => {
+                self.burst(FxKind::AetherBurst, pos, Vec3::ZERO, 0.15);
+                rumble(0.08, 0.12, 0.06)
+            }
             PistolShot { muzzle, dir, .. } => {
                 self.burst(FxKind::MuzzleFlashBlue, muzzle, dir, 1.0);
                 self.flash(muzzle, AETHER, 5.0, 0.08);
