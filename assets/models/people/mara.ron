@@ -1,0 +1,18 @@
+(
+    height:1.0,
+    face:(face_sharp:0.48, face_long:-0.27, cheeks:0.45, eyes_big:0.48, eyes_narrow:0.79,
+          eyes_up:0.92, lips_full:0.6, mouth_wide:0.58, brow_low:0.60),
+    ink_gain:1.25, lip_tint:Some("#ffd3cf"), brow_lift:1.0, rest_smile:0.55, smile_bias:0.94, gaze:Some((-0.32,0.1)), skin:"#ffdab9", hair_root:"#aa391a", hair_tip:"#ffd7a0",
+    iris:"#227556", iris_lower:Some("#acf66b"), leather:"#6e3f34", metal:"#ffd079",
+    brows:"arched", hair:"mara",
+    worn:[
+        (piece:"top:mara", main:"#fff0d7", second:"#252434", accent:"#d49463"),
+        (piece:"bottom:fitted",main:"#35314a", second:"#594147"),
+        (piece:"shoes:ankle",main:"#532f30",second:"#bc7545",accent:"#ecac53"),
+        (piece:"over:mara",main:"#153d49",second:"#f27a3f",accent:"#248992"),
+        (piece:"extra:mara_coat",main:"#185564",second:"#da6d32",accent:"#419ba0"),
+        (piece:"extra:mara_freckles",main:"#bd7253"),
+        (piece:"extra:mara_belt", main:"#b76841", second:"#432732", accent:"#ecae65"),
+        (piece:"extra:mara_crook",main:"#a76331",second:"#47212c",accent:"#fff8b7"),
+    ],
+)

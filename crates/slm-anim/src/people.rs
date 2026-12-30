@@ -77,6 +77,10 @@ impl Wardrobe {
             "height is {}, a scale around 1",
             look.height
         );
+        ensure!(
+            (0.0..=2.0).contains(&look.ink_gain),
+            "ink_gain must be between 0 and 2"
+        );
         let worn = self.wear(look)?;
         let hidden = |region: &Piece| {
             let hides = |p: &&Piece| p.hides.iter().any(|h| region.name == format!("skin:{h}"));
@@ -84,9 +88,19 @@ impl Wardrobe {
         };
 
         ensure!(look.smile_bias.is_finite() && look.smile_bias.abs() <= 1.0, "invalid smile bias");
-        let figure = Figure::new(&shapes, look.height, look.smile_bias);
+        ensure!(look.brow_lift.is_finite() && look.brow_lift.abs() <= 1.0, "invalid brow lift");
+        ensure!((0.0..=0.65).contains(&look.rest_smile), "invalid resting smile");
+        if let Some(gaze) = look.gaze {
+            ensure!(gaze.iter().all(|v| v.abs() <= 1.0), "invalid gaze");
+        }
+        let figure = Figure::new(&shapes, look.height, look.smile_bias, look.rest_smile);
         let mut skeleton = figure.skeleton(&self.skeleton, &self.joint_shapes);
         let palette = paint::Palette::new(look);
+        let lip_colour = look.lip_tint.and_then(|tint| {
+            let head = self.skeleton.find("Head")?;
+            let head_y = self.skeleton.joints[head].inverse_bind.inverse().w_axis.y;
+            Some((tint, head_y))
+        });
         let (mut visible, mut volume) = (Vec::new(), Vec::new());
         let mut add = |piece: &Piece, parts: Vec<SkinnedPart>, show: bool| {
             // Hats and bags would inflate the body that hair and cloth collide with.
@@ -94,9 +108,28 @@ impl Wardrobe {
                 volume.extend(parts.iter().map(outline_of));
             }
             if show {
-                let paints = piece.parts.iter().map(|p| palette.of(piece, p));
-                let painted = parts.into_iter().zip(paints);
-                visible.extend(painted.map(|(part, paint)| paint::apply(part, paint)));
+                visible.extend(parts.into_iter().zip(&piece.parts).map(|(part, source)| {
+                    let mut part = paint::apply(part, palette.of(piece, source), look.ink_gain);
+                    if let Some(gaze) = look.gaze {
+                        paint::gaze(&mut part, gaze, look.height);
+                    }
+                    if source.mesh.material.name == "face_lash" && look.ink_gain > 0.0 {
+                        paint::lashes(&mut part, source, look);
+                    }
+                    if piece.kind() == "brows" && look.brow_lift != 0.0 {
+                        for vertex in &mut part.mesh.vertices {
+                            let x = vertex.position[0] / look.height;
+                            if x * look.brow_lift > 0.0 {
+                                let arch = 1.0 - ((x.abs() - 0.048) / 0.05).powi(2).min(1.0);
+                                vertex.position[1] += 0.008 * arch * look.height * look.brow_lift.abs();
+                            }
+                        }
+                    }
+                    if let Some((tint, head_y)) = lip_colour {
+                        paint::lips(&mut part, source, tint, head_y);
+                    }
+                    part
+                }));
             }
         };
         // Regions of skin share their borders, so their normals are worked out together.

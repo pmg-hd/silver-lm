@@ -127,3 +127,25 @@ way to close, which is what `blink+eyes_big` is for.
 Run `check.py`; look at `preview.py --piece` from the front, with `--back`, `--motion`, `--motion --front` and
 `--clip Crouch_Idle_Loop`, and next to the heroine with `--silver`. Heavy men, slim elders and strong men are
 where garments fail first.
+
+
+## Named residents of Aurelia
+
+The approved drawings and their alternatives live in [docs/concept](../../docs/concept/README.md).
+Use the [concept-fidelity review](../../.agents/skills/concept-fidelity/SKILL.md) for every change.
+The named tailors extend the baked body in bind space. Python and NumPy are sufficient
+to rebuild them from an existing complete kit. Run from the repository root.
+
+~~~powershell
+python tools/people/signatures.py --only ines --out target/ines-preview
+cargo run -p slm-render --example lineup -- target/ines-preview/pose --kit target/ines-preview/people.gltf --looks assets/models/people/ines.ron --talk --back --silver --cell 640
+python tools/people/signatures.py
+python tools/people/check.py
+cargo test -p slm-anim --lib named_residents
+~~~
+
+The first two commands isolate a single tailor. The third rebuilds all named buffers
+in the shared manifest. Reserve --draft for private previews. Use separate output
+folders to compare revisions. Add new names to signatures.DESIGNS, the resident recipes
+and poses, the wardrobe test and the review cast. Keep each signed piece tagged
+signature so passers-by cannot draw it at random.

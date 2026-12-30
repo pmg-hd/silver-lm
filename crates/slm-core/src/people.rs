@@ -182,9 +182,24 @@ pub struct Look {
     /// Optional second pigment for the pool of light below the pupil.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub iris_lower: Option<Paint>,
+    /// Extra lip colour along the painted mouth line in the base head.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lip_tint: Option<Paint>,
     /// Signed bias of the smile toward one cheek. Zero keeps the kit expression.
     #[serde(skip_serializing_if = "none")]
     pub smile_bias: f32,
+    /// Raise one brow at rest. Positive lifts the character's right brow.
+    #[serde(skip_serializing_if = "none")]
+    pub brow_lift: f32,
+    /// Extra outline width relative to the authored strokes. Zero keeps the original.
+    #[serde(skip_serializing_if = "none")]
+    pub ink_gain: f32,
+    /// Fraction of the smile held at rest. Full expression stays unchanged.
+    #[serde(skip_serializing_if = "none")]
+    pub rest_smile: f32,
+    /// Resting direction in the head frame. Positive is her right and up.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gaze: Option<[f32; 2]>,
     pub leather: Paint,
     pub metal: Paint,
     /// Names without their kind; empty for none.
@@ -211,7 +226,12 @@ impl Default for Look {
             hair_tip: Paint::hex(0x8a5a3c),
             iris: Paint::hex(0x6f8fae),
             iris_lower: None,
+            lip_tint: None,
             smile_bias: 0.0,
+            brow_lift: 0.0,
+            ink_gain: 0.0,
+            rest_smile: 0.0,
+            gaze: None,
             leather: Paint::hex(0x7a5236),
             metal: Paint::hex(0xd9b566),
             brows: String::new(),

@@ -3,7 +3,7 @@
 //! ```text
 //! cargo run -p slm-render --example lineup -- OUT_DIR [--kit FILE.glb] [--folk NAME|FILE.ron]
 //!     [--seed 0] [--count 12] [--looks FILE.ron] [--row 6] [--clip NAME [--clip-time SECONDS]]
-//!     [--clips FILE.glb] [--back] [--motion [--front]] [--level] [--silver] [--cell 300] [--frames 8]
+//!     [--clips FILE.glb] [--back] [--motion [--front] | --talk] [--level] [--silver] [--cell 300] [--frames 8]
 //!     [--face BLINK,SMILE,...] [--turn DEGREES] [--faces]
 //!     [--portrait FILE.glb ...] [--views YAW:ELEVATION[:BLINK],...]
 //! ```
@@ -38,7 +38,7 @@ use slm_core::glam::{EulerRot, Mat4, Quat, Vec3};
 use slm_core::people::{self, Folk, Look};
 use slm_core::scene::{ModelId, SceneFrame, SkinnedInstance};
 use slm_core::settings::{GraphicsSettings, PhysicsRate, Preset};
-use slm_core::view::{ActorKind, ActorView, BodyState, CameraView, Expression, Fx, Loadout};
+use slm_core::view::{ActorKind, ActorView, BodyState, CameraView, Expression, Fx, Loadout, Motion, Passerby, Resident};
 use slm_render::Renderer;
 
 struct Options {
@@ -54,6 +54,7 @@ struct Options {
     clips: Option<PathBuf>,
     back: bool,
     motion: bool,
+    talk: bool,
     front: bool,
     level: bool,
     silver: bool,
@@ -83,6 +84,7 @@ impl Options {
             clips: None,
             back: false,
             motion: false,
+            talk: false,
             front: false,
             level: false,
             silver: false,
@@ -119,6 +121,7 @@ impl Options {
                 "--clips" => o.clips = Some(value()?.into()),
                 "--back" => o.back = true,
                 "--motion" => o.motion = true,
+                "--talk" => o.talk = true,
                 "--front" => o.front = true,
                 "--level" => o.level = true,
                 "--silver" => o.silver = true,
@@ -159,6 +162,7 @@ impl Options {
 }
 
 struct Person {
+    kind: ActorKind,
     asset: CharacterAsset,
     model: ModelId,
     head: usize,
@@ -167,6 +171,7 @@ struct Person {
 impl Person {
     fn new(asset: CharacterAsset, renderer: &mut Renderer) -> Result<Self> {
         Ok(Self {
+            kind: ActorKind::Silver,
             model: renderer.add_skinned_model(&asset.model),
             head: asset.skeleton.find("Head").context("no head bone")?,
             asset,
@@ -224,11 +229,7 @@ impl<'a> Walker<'a> {
             animator: Animator::new(&person.asset, clips),
             view: ActorView {
                 id: id as _,
-                kind: if person.asset.model.name == "resident" {
-                    ActorKind::Resident(slm_core::view::Resident::Iria)
-                } else {
-                    ActorKind::Silver
-                },
+                kind: person.kind,
                 position: Vec3::ZERO,
                 rotation: Quat::from_rotation_y(yaw),
                 body,
@@ -253,6 +254,7 @@ impl<'a> Walker<'a> {
             body.turn_rate = rate;
             self.view.position += body.velocity * STEP;
             self.time += STEP;
+            body.time += STEP;
             let env = AnimEnv {
                 wind: Vec3::new(0.9, 0.0, 0.5) * (1.0 + (self.time * 1.7).sin() * 0.5),
                 time: self.time,
@@ -459,7 +461,18 @@ fn main() -> Result<()> {
             asset.model.parts.len(),
             look.pieces().join(" ")
         );
-        crowd.push(Person::new(asset, &mut renderer)?);
+        let mut person = Person::new(asset, &mut renderer)?;
+        // Named looks carry tools. Exercise their real holds in the review sheets.
+        person.kind = match look.hair.as_str() {
+            "mara" => ActorKind::Resident(Resident::Mara),
+            "alba" => ActorKind::Resident(Resident::Alba),
+            "ines" => ActorKind::Resident(Resident::Ines),
+            "teo" => ActorKind::Resident(Resident::Teo),
+            "iria" => ActorKind::Resident(Resident::Iria),
+            _ if look.male > 0.5 => ActorKind::Passerby(Passerby::Porter),
+            _ => ActorKind::Passerby(Passerby::Shopper),
+        };
+        crowd.push(person);
     }
     let silver = if o.silver {
         Some(Person::new(
@@ -515,11 +528,17 @@ fn main() -> Result<()> {
                     }
                     None => {
                         let mut walker = Walker::new(person, &clips, i as u64, turn, o.face);
+                        if o.talk && person.kind != ActorKind::Silver {
+                            walker.view.body.motion = Motion::Talk;
+                        }
                         walker.live((0.0, 0.0, 1.2 + i as f32 * 0.21));
                         Ok(walker.palette())
                     }
                 })
                 .collect::<Result<_>>()?;
+            // Give the staff and the skirts room at the edges of a named line-up.
+            let named = row.iter().any(|person| matches!(person.kind, ActorKind::Resident(_)));
+            let spacing = if named { 1.16 } else { SPACING };
             let middle = (row.len() - 1) as f32 * 0.5;
             let turned = |yaw: f32| -> Vec<Vec<Mat4>> {
                 let round = Mat4::from_rotation_y(yaw);
@@ -528,7 +547,7 @@ fn main() -> Result<()> {
             };
             let place = |palettes: &[Vec<Mat4>], yaw: f32| -> Vec<Standing<'_>> {
                 // Seen from -Z, the first one is on the left.
-                let side = |i: usize| Vec3::X * (middle - i as f32) * SPACING;
+                let side = |i: usize| Vec3::X * (middle - i as f32) * spacing;
                 let people = row.iter().zip(palettes).enumerate();
                 people
                     .map(|(i, (person, p))| (*person, p.clone(), spot + side(i), turn + yaw))
@@ -537,7 +556,7 @@ fn main() -> Result<()> {
             // The frame is as wide as the row and tall enough for a hat.
             let size = (o.cell * row.len() as u32, o.cell * 11 / 5);
             let distance = 4.8;
-            let tall = SPACING * 11.0 / 5.0;
+            let tall = spacing * 11.0 / 5.0;
             let fov = 2.0 * (tall * 0.5 / distance).atan().to_degrees();
             let center = spot + Vec3::Y * 0.93;
             let view = camera(center + Vec3::new(0.0, 0.3, -distance), center, fov);
@@ -547,7 +566,7 @@ fn main() -> Result<()> {
             }
             if o.back {
                 // They turn round, the light stays.
-                let cast = place(&turned(PI * 0.86), PI * 0.86);
+                let cast = place(&turned(PI), PI);
                 rows.push(studio.shoot(size, view, &cast)?);
             }
             let mut faces = Vec::new();

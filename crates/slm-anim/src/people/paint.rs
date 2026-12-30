@@ -83,7 +83,7 @@ fn flat(paint: Paint) -> Tint {
 }
 
 /// Bakes the tint and the colour of the material into the vertices.
-pub(super) fn apply(mut part: SkinnedPart, tint: Tint) -> SkinnedPart {
+pub(super) fn apply(mut part: SkinnedPart, tint: Tint, ink_gain: f32) -> SkinnedPart {
     let base = part.mesh.material.base_color;
     part.mesh.material.base_color = [1.0, 1.0, 1.0, base[3]];
     for vertex in &mut part.mesh.vertices {
@@ -108,8 +108,65 @@ pub(super) fn apply(mut part: SkinnedPart, tint: Tint) -> SkinnedPart {
             color[0] * base[0],
             color[1] * base[1],
             color[2] * base[2],
-            width,
+            // Zero-width strokes (moving lips, eyelids) must stay invisible.
+            width * (1.0 + ink_gain),
         ];
     }
     part
+}
+
+/// Move the iris and its catchlights together along the shallow eye bowl.
+/// The small displacement follows the local tangent so neither slips behind
+/// the whites on the far side of the face.
+pub(super) fn gaze(part: &mut SkinnedPart, [u, v]: [f32; 2], height: f32) {
+    if !matches!(part.mesh.material.name.as_str(), "face_iris" | "face_eye_shine") {
+        return;
+    }
+    let dx = u * 0.003 * height;
+    let dy = v * 0.002 * height;
+    for vertex in &mut part.mesh.vertices {
+        let [nx, ny, nz] = vertex.normal;
+        vertex.position[0] += dx;
+        vertex.position[1] += dy;
+        if nz.abs() > 0.25 {
+            vertex.position[2] -= (nx * dx + ny * dy) / nz;
+        }
+    }
+}
+
+/// Taper the wing past the outer canthus. Only the tips of the strips move,
+/// so the rim of the eye still follows the original blink and smile targets.
+pub(super) fn lashes(part: &mut SkinnedPart, source: &Part, look: &Look) {
+    let lift = look.ink_gain * (1.0 - look.male.clamp(0.0, 1.0)) * look.height;
+    for (v, rest) in part.mesh.vertices.iter_mut().zip(&source.mesh.vertices) {
+        let x = rest.position[0];
+        let wing = smoothstep(0.0688, 0.079, x.abs()) * lift;
+        v.position[0] += x.signum() * wing * 0.0018;
+        v.position[1] += wing * 0.0035;
+    }
+}
+
+/// Match the two lips in bind space, before height, age and facial morphs
+/// move them apart. The cavity, teeth, whites and surrounding skin stay intact.
+pub(super) fn lips(part: &mut SkinnedPart, source: &Part, tint: Paint, head_y: f32) {
+    if source.mesh.material.name != "face_head" {
+        return;
+    }
+    let dye = tint.linear();
+    for (v, rest) in part.mesh.vertices.iter_mut().zip(&source.mesh.vertices) {
+        let [x, y, z] = rest.position;
+        // Invert skull.to_design. The source drawing sets Head at 1.489 m.
+        let y = y - head_y + 1.489;
+        if z >= 0.0 || x.abs() > 0.022 || (y - 1.496).abs() > 0.009 {
+            continue;
+        }
+        // See mouth_line in tools/people/pieces/head.py.
+        let line = 1.4952 + 0.003 * (x / 0.0168).powi(2) - 0.0003 * (-(x / 0.003).powi(2)).exp();
+        let distance = (y - line).abs();
+        let strength = (1.0 - smoothstep(0.0004, 0.0025, distance))
+            * (1.0 - smoothstep(0.014, 0.021, x.abs()));
+        for (channel, pigment) in v.color[..3].iter_mut().zip(dye) {
+            *channel *= 1.0 + (pigment - 1.0) * strength;
+        }
+    }
 }

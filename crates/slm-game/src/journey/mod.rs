@@ -231,8 +231,13 @@ impl Journey {
                     let (position, _, _) = person(r);
                     sim.camera.play_shot(Shot {
                         eye: position + Vec3::new(1.50, 1.53, 0.93),
-                        target: position + Vec3::new(0.40, 1.34, -0.44),
-                        fov_y: 0.77,
+                        // Leave space on the left for the hanging lantern.
+                        target: position + if r == Resident::Mara {
+                            Vec3::new(0.33, 1.34, -0.35)
+                        } else {
+                            Vec3::new(0.40, 1.34, -0.44)
+                        },
+                        fov_y: if r == Resident::Mara { 1.01 } else { 0.77 },
                         blend_in: 0.36,
                         hold: 3600.,
                         blend_out: 0.32,
@@ -276,7 +281,14 @@ impl Journey {
                 id: 5000 + i as u32,
                 kind: ActorKind::Resident(r),
                 position,
-                rotation: Quat::from_rotation_y(slm_core::math::yaw_of(facing)),
+                // Turn a shoulder into the shot while looking back at Silver.
+                rotation: Quat::from_rotation_y(slm_core::math::yaw_of(facing)
+                    + match (r, talking) {
+                        (Resident::Teo, true) => -0.56,
+                        (Resident::Ines, true) => 0.23,
+                        (Resident::Mara, true) => -0.19,
+                        _ => 0.0,
+                    }),
                 body: BodyState {
                     motion: if talking {
                         Motion::Talk
@@ -289,8 +301,17 @@ impl Journey {
                         smile: match self.page.filter(|_| talking) {
                             Some(Page::History) => 0.26,
                             Some(Page::PaidLight | Page::PaidPatrol) => 0.86,
-                            _ if talking => 0.63,
-                            _ => 0.37,
+                            _ => match (r, talking) {
+                                (Resident::Alba, true) => 0.94,
+                                (Resident::Alba, false) => 0.78,
+                                (Resident::Ines, true) => 0.46,
+                                (Resident::Ines, false) => 0.24,
+                                (Resident::Teo, true) => 0.77,
+                                (Resident::Mara, false) => 0.58,
+                                (Resident::Mara, true) => 0.84,
+                                (_, true) => 0.63,
+                                (_, false) => 0.37,
+                            },
                         },
                         mouth_open: if talking {
                             let syllable = (time * 13.0).sin() * 0.5 + 0.5;

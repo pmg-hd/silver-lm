@@ -1,0 +1,17 @@
+(
+    height:1.04, face:(face_long:0.06, face_sharp:0.36, cheeks:0.14, eyes_big:0.44, eyes_narrow:0.81, eyes_up:0.91, brow_low:0.32, lips_full:0.18, mouth_wide:0.30), ink_gain:1.25, lip_tint:Some("#ffdad4"), rest_smile:0.2, smile_bias:0.46, gaze:Some((0.82,0.79)),
+    skin:"#ffe1d5", hair_root:"#1b193a", hair_tip:"#827dbf", iris:"#993934", iris_lower:Some("#ffba3f"),
+    metal:"#ffcc71", leather:"#613136", brows:"soft", hair:"ines",
+    worn:[
+        (piece:"top:ines",main:"#fff1da",second:"#fef0df",accent:"#dcbda5"),
+        (piece:"bottom:fitted",main:"#302d42"),
+        (piece:"over:ines",main:"#28253e",second:"#191931",accent:"#ffebc5"),
+        (piece:"extra:ines_quill",main:"#fff1cd"),
+        (piece:"extra:ines_pages",main:"#fff0d9",second:"#d1a987"),
+        (piece:"extra:ines_mail",main:"#ffefdd",accent:"#c72635"),
+        (piece:"extra:ines_mantle",main:"#313050",second:"#16132a"),
+        (piece:"extra:ines_post",main:"#fff2de",accent:"#c32637"),
+        (piece:"extra:ines_ledger",main:"#f8da97",second:"#ca8d5e",accent:"#b32934"),
+        (piece:"shoes:ankle",main:"#432935"),
+    ],
+)

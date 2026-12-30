@@ -683,37 +683,40 @@ def _paint_face(n):
     to = lambda pts: np.asarray(pts, float) + [WIN / 2, -WIN_Y]
     spot = lambda x, y, a, b: np.exp(-.5 * (((ax - x) / a) ** 2 + ((Y - y) / b) ** 2))
     img = np.full((n, n, 3), SKIN, np.float32)
-    img = _over(img, "#F4A39A", .32 * spot(.0485, 1.5285, .0125, .0062))
+    img = _over(img, "#F4A39A", .23 * spot(.0485, 1.5285, .0125, .0062))
     img = _over(img, "#F0A596", .24 * np.exp(-.5 * ((X / .006) ** 2 + ((Y - 1.5160) / .0035) ** 2)))
     for s in (1, -1):
         for i in range(4):
             x0 = .0405 + .0044 * i
             c.stroke(to([(s * x0 - .0012, 1.5255), (s * x0 + .0014, 1.5312)]), .0006, "blush", 0, (.4, .4))
         crease = catmull([(.0240, 1.5640), (.0278, 1.5698), (.0342, 1.5748), (.0415, 1.5777), (.0495, 1.5790)], 24)
-        c.stroke(to(crease * [s, 1]), .0009, "crease", 0, (.35, .6))
+        c.stroke(to(crease * [s, 1]), .0011, "crease", 0, (.35, .6))
         c.stroke(to(crease * [s, 1] - [0, .0022]), .0050, "lid", 0, (.3, .3))
         c.stroke(to(catmull([(.0310, 1.5405), (.0390, 1.5375), (.0480, 1.5370)], 16) * [s, 1]), .0008, "bag", 0, (.5, .5))
         c.stroke(to(catmull([(.0098, 1.5650), (.0076, 1.5560), (.0066, 1.5450)], 16) * [s, 1]), .0040, "bridge", 0, (.5, .7))
-    img = _over(img, "#EE8078", .34 * c.layers["blush"])
+    img = _over(img, "#EE8078", .24 * c.layers["blush"])
     img = _over(img, "#E3A59B", .60 * blur(c.layers["lid"], 5 * q))
     img = _over(img, "#E3AFA6", .45 * blur(c.layers["bag"], 1.5 * q))
     img = _over(img, "#EBBFB4", .22 * blur(c.layers["bridge"], 4 * q))
-    img = _over(img, "#A35E56", .85 * c.layers["crease"])
-    # Nose: a small shadow below the tip and a light above it.
-    c.stroke(to(catmull([(-.0024, 1.5172), (.0004, 1.5160), (.0032, 1.5176)], 12)), .0012, "nose", 0, (.45, .45))
-    img = _over(img, "#80504A", .72 * c.layers["nose"])
-    c.stroke(to([(-.0014, 1.5236), (-.0007, 1.5268)]), .0018, "gleam", 0, (.4, .4))
-    img = img + (1.0 - img) * (.85 * blur(c.layers["gleam"], 1.2 * q))[..., None]
+    img = _over(img, "#964B42", .92 * c.layers["crease"])
+    # A tapered mark below the tip. Leave a break before the highlight so
+    # both survive a few levels of mip filtering in the conversation camera.
+    c.stroke(to([(-.0016, 1.5144), (.0005, 1.5175), (.0013, 1.5196)]),
+             [.0004, .0024, .0006], "nose", 0, (.15, .2))
+    img = _over(img, "#602A2B", .98 * c.layers["nose"])
+    c.stroke(to([(-.0023, 1.5221), (-.0016, 1.5256), (-.0007, 1.5295)]),
+             [.0008, .0029, .0006], "gleam", 0, (.25, .25))
+    img += (1.0 - img) * c.layers["gleam"][..., None]
     xs = np.linspace(-MOUTH_HALF, MOUTH_HALF, 40)
     c.stroke(to(np.column_stack([xs * .66, mouth_line(xs * .30) - .0033])), .0033, "lip", 0, (.5, .5))
     c.stroke(to(np.column_stack([xs * .72, mouth_line(xs * .72) + .0012])), .0022, "lip", 0, (.5, .5))
-    img = _over(img, "#E88880", .44 * blur(c.layers["lip"], 5 * q))
+    img = _over(img, "#EA8176", .26 * blur(c.layers["lip"], 3.5 * q))
     c.stroke(to([(-.0040, 1.4908), (.0010, 1.4906)]), .0010, "wet", 0, (.5, .5))
     img = img + (1.0 - img) * (.55 * blur(c.layers["wet"], 1.5 * q))[..., None]
-    c.stroke(to(np.column_stack([xs, mouth_line(xs)])), [.0007, .0014, .0010, .0005, .0010, .0014, .0007], "mouth", 0, (.12, .12))
-    img = _over(img, "#6A3A3C", .92 * c.layers["mouth"])
+    c.stroke(to(np.column_stack([xs, mouth_line(xs)])), [.0008, .0018, .0015, .0007, .0015, .0018, .0008], "mouth", 0, (.12, .12))
+    img = _over(img, "#492329", .99 * c.layers["mouth"])
     c.stroke(to([(-.0050, 1.4850), (.0050, 1.4850)]), .0012, "chin", 0, (.5, .5))
-    return _over(img, "#DE9C8C", .48 * blur(c.layers["chin"], 2 * q))
+    return _over(img, "#DE9C8C", .22 * blur(c.layers["chin"], 2 * q))
 
 
 def _paint_white(w, h):

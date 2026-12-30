@@ -1,0 +1,4 @@
+interface:
+  display_name: "Fidelidad al boceto"
+  short_description: "Cotejá cada NPC con el boceto y la escena del juego"
+  default_prompt: "Usá $concept-fidelity para revisar el personaje contra su boceto aprobado."

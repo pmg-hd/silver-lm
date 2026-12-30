@@ -159,6 +159,16 @@ cloth. `--clip NAME` holds a library clip, `--face 1,0,0,0,0` an expression.
    A boot heel can also show through a long skirt from behind. Seated, skirts fall over the knees, but an
    apron still stands out stiffly from the lap.
 
+## Named residents in Aurelia
+
+The approved [design index](concept/README.md) preserves all alternatives. Each
+resident has a recipe in assets/models/people, a Python tailor for original geometry
+and a corresponding pose in slm-anim. The optional lip_tint colours vertices along
+the mouth in face space before the expression animates them. Leave it out for the
+base skin. Geometry checks and [visual acceptance](../.agents/skills/concept-fidelity/SKILL.md)
+are separate steps. A positive brow_lift in [-1, 1] lifts the right brow at rest,
+a negative value lifts the left, and zero retains the base expression. See the [build commands](../tools/people/README.md#named-residents-of-aurelia).
+
 ## Iria at the sluice
 
 The approved sheet is in [docs/concept/iria.jpeg](concept/iria.jpeg). The game and
@@ -189,3 +199,18 @@ Matplotlib and psutil. Run `python tools/people/iria_pattern.py` and inspect the
 changed dimensions before rebuilding Iria. Normal kit regeneration reads the saved
 measurements directly. After a recut, review the bent elbow, cuff opening, belt
 attachments and back hem in the conversation and both directions of `lineup --motion`.
+
+### Portraits and movement
+
+The optional look parameters have neutral defaults. `ink_gain` adds up to twice
+the original stroke width while preserving zero-width edges. `rest_smile` takes a
+fraction of the smile target (0–0.65) into the bind shape and reduces the remaining
+delta to preserve the full expression. `smile_bias` and `brow_lift` are signed.
+`gaze:Some((x,y))` moves the pupils and highlights along the eye surface. Positive
+values point towards the character's right and up. Both values must stay within ±1.
+
+Mara's freckles and Alba's smile creases use the same triangle and barycentric weights
+for every morph of the skin under them. Rebuild with tools/people/signatures.py.
+The skin atlas comes from tools/people/pieces/head.py and applies to the whole
+resident kit. The heroine has her own head and textures. Test the exposed iris,
+mouth seam, nose and neutral expression in dialogue as well as the calibration sheet.

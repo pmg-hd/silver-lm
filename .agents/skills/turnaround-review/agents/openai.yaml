@@ -1,0 +1,4 @@
+interface:
+  display_name: "Revisión de personajes en cuatro vistas"
+  short_description: "Cotejar perfiles, acabado y actuación con el diseño elegido"
+  default_prompt: "Usá $turnaround-review para contrastar el modelo en el motor con los bocetos y documentar los defectos."

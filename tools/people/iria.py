@@ -70,6 +70,9 @@ def coat(p):
 
 
 class Tailor:
+    signature = 'iria'
+    sex = 'f'
+
     def __init__(self, path, draft):
         self.path = path
         self.draft = draft
@@ -82,8 +85,10 @@ class Tailor:
         self.data = bytearray()
         self.armature = g['nodes'][g['scenes'][0]['nodes'][0]]
         # Replace only our own appendices on subsequent runs.
-        if g['buffers'][-1]['uri'] == 'iria.bin':
-            g['buffers'].pop()
+        if self.signature == 'iria' and any(b['uri']=='iria.bin' for b in g['buffers']):
+            # All signature buffers are appended in the order in signatures.py.
+            first_buffer = next(i for i,b in enumerate(g['buffers']) if b['uri']=='iria.bin')
+            del g['buffers'][first_buffer:]
             start = next(i for i,v in enumerate(g['bufferViews']) if v['buffer']==len(g['buffers']))
             first = next(i for i,v in enumerate(g['accessors']) if v.get('bufferView',-1)>=start)
             node = next(i for i,n in enumerate(g['nodes']) if n['name']=='hair:iria')
@@ -137,11 +142,11 @@ class Tailor:
         self.pending.clear()
         self.armature['children'].append(len(g['nodes']))
         g['nodes'].append(dict(name=name,mesh=len(g['meshes']),skin=0,
-                               extras=dict(tags=['signature','f'],hides=list(hides))))
+                               extras=dict(tags=['signature',self.sex],hides=list(hides))))
         g['meshes'].append(dict(name=name,primitives=prim))
 
     def write(self):
-        data = self.path.with_name('iria.bin')
+        data = self.path.with_name(self.signature + '.bin')
         data.write_bytes(self.data)
         self.g['buffers'].append(dict(uri=data.name,byteLength=len(self.data)))
         lines = [f'"{k}":[\n'+',\n'.join(json.dumps(x,separators=(',',':')) for x in v)+'\n]'
@@ -615,4 +620,8 @@ if __name__ == '__main__':
     parser.add_argument('path',type=Path,nargs='?',default=Path('assets/models/people/people.gltf'))
     parser.add_argument('--draft',action='store_true')
     args = parser.parse_args()
-    Tailor(args.path,args.draft).build()
+    from signatures import assemble
+    if args.draft:
+        assemble(args.path, names=(), draft=True)
+    else:
+        assemble(args.path)
