@@ -518,7 +518,7 @@ fn a_dance_among_soldiers_who_fight_back() {
 fn one_hand_parry_answers_the_attacker_at_contact() {
     for (turn, lead) in [(0.0, t::PARRY_LEAD), (1.6, 0.10), (-1.6, 0.03)] {
         let mut ring = Ring::new(&[at(turn, 1.7), at(2.7, 4.5)]);
-        ring.step(Buttons::UNARMED, Vec2::ZERO);
+        ring.step(Buttons::empty(), Vec2::ZERO);
         ring.still = false;
         ring.swing(0, lead);
         ring.step(Buttons::PARRY, Vec2::ZERO);
@@ -558,7 +558,7 @@ fn one_hand_parry_answers_the_attacker_at_contact() {
 #[test]
 fn a_hand_counter_can_be_steered_straight_into_the_next_target() {
     let mut ring = Ring::new(&[at(0.0, 1.5), at(1.4, 5.0), at(-1.0, 4.0)]);
-    ring.step(Buttons::UNARMED, Vec2::ZERO);
+    ring.step(Buttons::empty(), Vec2::ZERO);
     ring.still = false;
     ring.swing(0, 0.09);
     ring.step(Buttons::PARRY, Vec2::ZERO);
@@ -575,7 +575,7 @@ fn a_hand_counter_can_be_steered_straight_into_the_next_target() {
 #[test]
 fn a_hand_counter_cannot_hit_someone_who_left_its_reach() {
     let mut ring = Ring::new(&[at(0.0, 1.5), at(1.4, 1.5)]);
-    ring.step(Buttons::UNARMED, Vec2::ZERO);
+    ring.step(Buttons::empty(), Vec2::ZERO);
     ring.still = false;
     ring.swing(0, 0.09);
     ring.step(Buttons::PARRY, Vec2::ZERO);
@@ -594,7 +594,7 @@ fn only_a_fresh_perfect_hand_parry_can_start_the_return() {
     for (style, lead) in [
         (Buttons::SWORD, 0.12),
         (Buttons::PISTOLS, 0.12),
-        (Buttons::UNARMED, t::PARRY_WINDOW + 0.04),
+        (Buttons::empty(), t::PARRY_WINDOW + 0.04),
     ] {
         let mut ring = Ring::new(&[at(0.0, 1.5), at(2.2, 4.0)]);
         ring.step(style, Vec2::ZERO);
@@ -612,7 +612,7 @@ fn only_a_fresh_perfect_hand_parry_can_start_the_return() {
         assert_eq!(ring.health(0), t::BRAWLER_HEALTH);
     }
     let mut ring = Ring::new(&[at(0.0, 1.6), at(-1.6, 1.7)]);
-    ring.step(Buttons::UNARMED, Vec2::ZERO);
+    ring.step(Buttons::empty(), Vec2::ZERO);
     ring.still = false;
     ring.swing(0, 0.08);
     ring.swing(1, 0.14);
@@ -631,7 +631,7 @@ fn only_a_fresh_perfect_hand_parry_can_start_the_return() {
 #[test]
 fn a_lethal_hand_counter_can_still_knock_over_a_second_attacker() {
     let mut ring = Ring::new(&[at(0.0, 1.4), Vec3::new(1.0, 0.0, -4.2)]);
-    ring.step(Buttons::UNARMED, Vec2::ZERO);
+    ring.step(Buttons::empty(), Vec2::ZERO);
     ring.still = false;
     ring.pad.sim.enemies.get_mut(ring.ids[0]).unwrap().health = 5.0;
     ring.swing(0, 0.1);
@@ -661,7 +661,7 @@ fn a_lethal_hand_counter_can_still_knock_over_a_second_attacker() {
 
 #[test]
 fn the_spinning_kick_and_sword_finisher_launch_a_brawler() {
-    for (style, blows) in [(Buttons::UNARMED, 3), (Buttons::SWORD, 4)] {
+    for (style, blows) in [(Buttons::empty(), 3), (Buttons::SWORD, 4)] {
         let mut ring = Ring::new(&[at(0.0, 1.35), at(2.0, 5.0)]);
         ring.step(style, Vec2::ZERO);
         ring.still = false;
@@ -681,7 +681,7 @@ fn the_spinning_kick_and_sword_finisher_launch_a_brawler() {
 #[test]
 fn only_the_soldier_in_the_direction_of_the_kick_takes_its_weight() {
     let mut ring = Ring::new(&[at(0.0, 1.35), at(1.7, 1.1)]);
-    ring.step(Buttons::UNARMED, Vec2::ZERO);
+    ring.step(Buttons::empty(), Vec2::ZERO);
     ring.still = false;
     for _ in 0..3 {
         ring.hit_ahead();
@@ -697,7 +697,7 @@ fn only_the_soldier_in_the_direction_of_the_kick_takes_its_weight() {
 #[test]
 fn a_kick_is_no_substitute_for_parrying_a_committed_blow() {
     let mut ring = Ring::new(&[at(0.0, 1.35), at(2.0, 5.0)]);
-    ring.step(Buttons::UNARMED, Vec2::ZERO);
+    ring.step(Buttons::empty(), Vec2::ZERO);
     ring.still = false;
     ring.hit_ahead();
     ring.hit_ahead();

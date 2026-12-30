@@ -88,7 +88,6 @@ enum Opt {
 enum Bound {
     Move,
     Look,
-    Styles,
     Button(Buttons),
 }
 
@@ -152,7 +151,8 @@ const CONTROLS: &[Row] = &[
     Row::Binding(Bound::Button(Buttons::SPRINT), "bind.sprint"),
     Row::Binding(Bound::Button(Buttons::DODGE), "bind.dodge"),
     Row::Binding(Bound::Button(Buttons::CROUCH), "bind.crouch"),
-    Row::Binding(Bound::Styles, "bind.style"),
+    Row::Binding(Bound::Button(Buttons::SWORD), "bind.sword"),
+    Row::Binding(Bound::Button(Buttons::PISTOLS), "bind.pistols"),
     Row::Binding(Bound::Button(Buttons::LIGHT), "bind.light"),
     Row::Binding(Bound::Button(Buttons::HEAVY), "bind.heavy"),
     Row::Binding(Bound::Button(Buttons::PARRY), "bind.parry"),
@@ -847,7 +847,10 @@ impl Options {
                 (key, values)
             }
             Row::Language(_, _) => ("options.language", None),
-            Row::Binding(Bound::Styles | Bound::Button(Buttons::PARRY), key) => (key, None),
+            Row::Binding(Bound::Button(Buttons::SWORD | Buttons::PISTOLS), _) => {
+                ("bind.style", None)
+            }
+            Row::Binding(Bound::Button(Buttons::PARRY), key) => (key, None),
             Row::Binding(..) => ("options.bindings", None),
             _ => return,
         };
@@ -1071,7 +1074,6 @@ fn draw_row(cx: &mut Cx<'_>, settings: &mut Settings, row: Row, area: Rect, on: 
                     Bound::Move if device == InputDevice::KeyboardMouse => (Glyph::Move, 29.0),
                     Bound::Move => (Glyph::Move, 42.0),
                     Bound::Look => (Glyph::Look, 42.0),
-                    Bound::Styles => (Glyph::Styles(None, 3), 38.0),
                     Bound::Button(button) => (glyphs::for_button(button, device), 38.0),
                 };
                 glyphs::draw(cx.canvas, glyph, device, Vec2::new(x, middle), h);

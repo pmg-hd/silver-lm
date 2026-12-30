@@ -33,6 +33,7 @@ fn before_a_crate(distance: f32) -> Pad {
 }
 
 fn cut_it_down(pad: &mut Pad) {
+    pad.tap(Buttons::SWORD);
     let before = crates(&mut pad.sim).len();
     for _ in 0..4 {
         pad.tap(Buttons::LIGHT);
@@ -75,6 +76,7 @@ fn quarry_cargo_breaks_on_the_cutting_floor() {
 #[test]
 fn bullets_wear_a_crate_down() {
     let mut pad = before_a_crate(5.0);
+    pad.tap(Buttons::PISTOLS);
     let standing = crates(&mut pad.sim).len();
     pad.hold(Buttons::AIM | Buttons::FIRE, 0.2);
     for _ in 0..30 {
@@ -112,6 +114,7 @@ fn casings_land_beside_her_and_disappear() {
         0.0,
         &[],
     ));
+    pad.tap(Buttons::PISTOLS);
     for _ in 0..6 {
         pad.step(Buttons::AIM | Buttons::FIRE, Vec2::ZERO);
         pad.hold(Buttons::AIM, 0.25);
@@ -167,6 +170,7 @@ fn there_is_an_end_to_it() {
 #[test]
 fn pieces_are_heard_until_they_rest() {
     let mut pad = before_a_crate(1.5);
+    pad.tap(Buttons::SWORD);
     let mut heard = 0;
     let rubs = |pad: &Pad| {
         let mut out = Vec::new();

@@ -20,15 +20,14 @@ bitflags! {
         const PARRY     = 1 << 5;
         /// Hold to raise both pistols.
         const AIM       = 1 << 6;
-        /// Fires the pistols. On mouse it shares the physical button with LIGHT; the application
-        /// sets FIRE instead of LIGHT while AIM is held.
+        /// Dedicated pistol trigger. The primary attack (LIGHT) also fires with pistols drawn.
         const FIRE      = 1 << 7;
         const GRAPPLE   = 1 << 8;
         const INTERACT  = 1 << 9;
         const HEAL      = 1 << 10;
         const LOCK_ON   = 1 << 11;
         const PAUSE     = 1 << 12;
-        const UNARMED   = 1 << 13;
+        /// Toggle the named weapon. Selecting the equipped weapon frees both hands.
         const SWORD     = 1 << 14;
         const PISTOLS   = 1 << 15;
 
@@ -38,8 +37,6 @@ bitflags! {
         const UI_RIGHT  = 1 << 19;
         const UI_ACCEPT = 1 << 20;
         const UI_BACK   = 1 << 21;
-        const STYLE_PREV = 1 << 22;
-        const STYLE_NEXT = 1 << 23;
     }
 }
 

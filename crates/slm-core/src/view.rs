@@ -194,10 +194,20 @@ pub struct DuetView {
     pub clock: f32,
 }
 
+/// Contextual follow-ups to a weapon change in combat.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SwitchAttack {
+    RisingSlash,
+    LungeSlash,
+    SpinKick,
+    Backflip,
+}
+
 /// Input of the animation system for one actor.
 #[derive(Clone, Debug)]
 pub struct BodyState {
     pub motion: Motion,
+    pub switch_attack: Option<SwitchAttack>,
     /// Seconds since `motion` was entered.
     pub time: f32,
     /// Normalised progress for motions with a fixed duration, else 0.
@@ -233,6 +243,7 @@ impl Default for BodyState {
     fn default() -> Self {
         Self {
             motion: Motion::Ground,
+            switch_attack: None,
             time: 0.0,
             progress: 0.0,
             velocity: Vec3::ZERO,
@@ -262,11 +273,11 @@ pub struct Expression {
     pub mouth_open: f32,
 }
 
-/// Primary combat input. Quick aim and situational finishers can still use other weapons.
+/// Silver's selected fighting style, independent of weapon ownership.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CombatStyle {
-    Unarmed,
     #[default]
+    Unarmed,
     Sword,
     Pistols,
 }
@@ -277,7 +288,7 @@ pub struct Loadout {
     pub unarmed: bool,
     pub has_sword: bool,
     pub has_pistols: bool,
-    /// 0 = sword stored (dissolved into aether at the hip), 1 = in the right hand.
+    /// 0 = sword stored on the back, 1 = in the right hand.
     pub sword_out: f32,
     /// 0 = holstered on the thighs, 1 = in both hands.
     pub pistols_out: f32,

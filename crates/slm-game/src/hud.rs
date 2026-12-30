@@ -49,7 +49,7 @@ pub fn model(sim: &Sim) -> HudModel {
         vials: player.vials,
         oxygen: diving.then_some(player.oxygen),
         player_anchor: player.drawn_feet() + Vec3::Y * 0.95,
-        prompts: sim.director.prompts(),
+        prompts: sim.director.prompts(player.style),
         subtitle: sim.story.subtitle(),
         grapple,
         card: sim.story.card(),

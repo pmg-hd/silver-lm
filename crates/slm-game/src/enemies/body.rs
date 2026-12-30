@@ -1318,7 +1318,11 @@ impl Enemy {
         self.stagger = 1.0;
         self.aim = None;
         self.low = false;
-        self.enter(Act::Open);
+        // A mid-air shield break must keep gravity and the landing response.
+        // Open is a standing pose and its ground probe cannot reach the floor.
+        if !self.is_juggled() {
+            self.enter(Act::Open);
+        }
         events.push(GameEvent::EnemyStagger { pos: self.center() });
     }
 

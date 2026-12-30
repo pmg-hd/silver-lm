@@ -1,9 +1,13 @@
 //! Attachment frames for weapons and effects.
 
 use glam::{Mat3, Mat4, Quat, Vec3};
+use slm_core::math::smoothstep;
+use slm_core::view::{ActorKind, ActorView, Motion};
 
 use crate::asset::CharacterAsset;
-use crate::skeleton::{LEFT, RIGHT};
+use crate::ik::{self, Reach};
+use crate::layers;
+use crate::skeleton::{Humanoid, LEFT, RIGHT, Rig};
 use crate::springs::Frame;
 
 /// World-space attachment frames. -Z of a hand socket points along the held weapon's barrel/blade.
@@ -29,6 +33,45 @@ pub struct Sockets {
     pub chest: Mat4,
 }
 
+// The hand settles on the grip for a beat. The weapon changes parent only during that beat,
+// so the same reversible movement works when the player changes their mind halfway through.
+const CONTACT: f32 = 0.40;
+const LIFT: f32 = 0.46;
+
+fn sword_rest(pistols: f32) -> Mat4 {
+    use std::f32::consts::FRAC_PI_2;
+    // Tuck the hilt inward when the pistols come up, clear of the reticle.
+    let t = smoothstep(0.0, 1.0, pistols);
+    let offset = Vec3::new(0.29, 0.21, 0.34).lerp(Vec3::new(0.05, 0.10, 0.34), t);
+    Mat4::from_translation(offset)
+        * Mat4::from_rotation_z(-0.65 + 0.29 * t)
+        * Mat4::from_rotation_x(-FRAC_PI_2)
+        * Mat4::from_rotation_z(FRAC_PI_2)
+}
+
+impl Sockets {
+    /// Stowed above the right shoulder. The hand reaches for this same transform.
+    pub fn sword_on_back(&self, pistols: f32) -> Mat4 {
+        self.chest * sword_rest(pistols)
+    }
+
+    /// Share carried by the hand. Scripted actions already have their own hand choreography.
+    pub fn transfer(actor: &ActorView, progress: f32) -> Option<f32> {
+        let free = actor.kind == ActorKind::Silver
+            && actor.body.reach.is_none()
+            && actor.body.switch_attack.is_none()
+            && matches!(
+                actor.body.motion,
+                Motion::Ground
+                    | Motion::Crouch
+                    | Motion::JumpStart
+                    | Motion::Air
+                    | Motion::Land { .. }
+            );
+        free.then(|| smoothstep(CONTACT, LIFT, progress))
+    }
+}
+
 /// A frame fixed to a joint.
 #[derive(Clone, Copy, Debug)]
 struct Mount {
@@ -38,6 +81,10 @@ struct Mount {
 }
 
 impl Mount {
+    fn on_rig(&self, rig: &Rig) -> Mat4 {
+        rig.transform(self.joint) * Mat4::from_rotation_translation(self.rotation, self.position)
+    }
+
     fn place(&self, frames: &[Frame]) -> Mat4 {
         let frame = &frames[self.joint];
         let rotation = (frame.rotation * self.rotation).normalize();
@@ -67,6 +114,70 @@ fn facing(forward: Vec3, up: Vec3) -> Quat {
 }
 
 impl Mounts {
+    /// Meet the actual grip on the animated chest or thigh, allowing for the wrist-to-fist
+    /// offset. The sword arm sweeps out around the shoulder, both gun hands lift clear of
+    /// the thigh clips before turning the muzzles forward.
+    pub fn draw(&self, rig: &mut Rig, h: &Humanoid, actor: &ActorView) {
+        let blade = actor.loadout.sword_out > 0.0;
+        let p = actor.loadout.sword_out.max(actor.loadout.pistols_out);
+        if p <= 0.0 || p >= 1.0 || Sockets::transfer(actor, p).is_none() {
+            return;
+        }
+        let weight = smoothstep(0.0, CONTACT, p) * (1.0 - smoothstep(LIFT, 1.0, p));
+        for side in [RIGHT, LEFT] {
+            let (mount, grip, arc, pole) = if blade {
+                if side == LEFT {
+                    break;
+                }
+                (
+                    self.sword,
+                    self.chest.on_rig(rig) * sword_rest(0.0),
+                    Vec3::new(1.65, if p > LIFT { 1.15 } else { 0.18 }, -0.05),
+                    Vec3::new(1.0, 0.4, -0.25),
+                )
+            } else {
+                let lift = if p > LIFT { 0.92 } else { 0.0 };
+                (
+                    self.pistols[side],
+                    self.holsters[side].on_rig(rig),
+                    layers::mirrored(side, Vec3::new(0.35, lift, 0.0)),
+                    layers::mirrored(side, Vec3::new(0.8, -0.1, 1.0)),
+                )
+            };
+            let (_, turn, center) = grip.to_scale_rotation_translation();
+            let rotation = turn * mount.rotation.inverse();
+            let wrist = center - rotation * mount.position;
+            let length = layers::arm_length(rig, h, side);
+            let target = wrist + arc * length * (1.0 - weight);
+            // A running thigh can carry a grip just beyond the wrist. Let the shoulder
+            // follow it instead of stretching the arm or pulling the gun out of its clip.
+            if !blade {
+                let shoulder = rig.position(h.upperarm[side]);
+                let toward = wrist - shoulder;
+                let joint = h.clavicle[side];
+                let axis = (shoulder - rig.position(joint))
+                    .cross(toward)
+                    .normalize_or_zero();
+                let stretch = smoothstep(0.90, 1.08, toward.length() / length);
+                rig.turn(
+                    joint,
+                    Quat::from_scaled_axis(axis * (0.42 * stretch * weight)),
+                );
+            }
+            ik::arm(
+                rig,
+                h,
+                side,
+                &Reach {
+                    target,
+                    rotation: Some(rotation),
+                    pole: Some(pole),
+                    weight,
+                },
+            );
+        }
+    }
+
     pub fn new(asset: &CharacterAsset, scale: f32) -> Self {
         let (skeleton, h) = (&asset.skeleton, &asset.humanoid);
         let bind = |joint: usize| skeleton.joints[joint].inverse_bind.inverse();

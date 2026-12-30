@@ -633,6 +633,10 @@ impl Camera {
         dt: f32,
     ) {
         const ANTICIPATION: f32 = 0.24;
+        /// Metres per second when closing in for a predicted obstruction.
+        const PREVIEW_SPEED: f32 = 12.0;
+        /// Response time for a column already obstructing the wide view.
+        const RETREAT_TIME: f32 = 0.03;
         /// Where a leap ends is known from its first moment.
         const FLIGHT: f32 = 0.5;
         let (yaw, pitch) = self.angles(1.0);
@@ -719,7 +723,11 @@ impl Camera {
         let hurry = distance / orbit_lead;
         let free = free_from(here, duck).min(free_from(here, self.now.duck));
         let mut next = if free < clear {
-            approach(clear, free, hurry * dt)
+            // The wide crowd view lags behind her. When a column is within
+            // a stride, retract sooner so she cannot slip behind it mid-punch.
+            let close = 1.0 - smoothstep(0.5, 1.5, free);
+            let retreat = (clear - free) * self.crowd * close / RETREAT_TIME;
+            approach(clear, free, hurry.max(retreat) * dt)
         } else {
             damp(clear, free, 3.0, dt).min(distance)
         };
@@ -733,7 +741,9 @@ impl Camera {
         // a group darted in at every column long before it was in the way.
         let mut expect = |free: f32, soon: f32| {
             if free < clear {
-                let pace = way.map_or(hurry, |_| hurry.min((clear - free) / soon));
+                let pace = way.map_or(hurry, |_| {
+                    hurry.min((clear - free) / soon).min(PREVIEW_SPEED)
+                });
                 next = next.min(approach(clear, free, pace * dt));
             }
         };

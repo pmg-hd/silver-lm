@@ -42,7 +42,7 @@ use slm_core::duet::{Mark, duet};
 use slm_core::events::GameEvent;
 use slm_core::input::Buttons;
 use slm_core::math::{approach, damp, damp_vec3, flat, wrap_angle, yaw_forward, yaw_of};
-use slm_core::view::{CombatStyle, Motion};
+use slm_core::view::{CombatStyle, Motion, SwitchAttack};
 
 pub use air::Air;
 pub use arms::{Arms, Guns};
@@ -224,8 +224,8 @@ pub struct Player {
     /// Enough enemies around her for the moves of a crowd.
     pub crowded: bool,
     pub style: CombatStyle,
-    /// An explicit choice always wins over the introductory group encounter.
-    style_chosen: bool,
+    /// Active only for the action that consumed a recent draw.
+    switch_attack: Option<SwitchAttack>,
     /// Whoever is close but behind a corner: her hand does not reach him.
     walled: Vec<slm_core::view::ActorId>,
     /// In a crowd her head stays on the threat: who strikes next, or whoever is close.
@@ -301,8 +301,8 @@ impl Player {
             grabbed: None,
             flow: Flow::default(),
             crowded: false,
-            style: CombatStyle::Sword,
-            style_chosen: false,
+            style: CombatStyle::Unarmed,
+            switch_attack: None,
             walled: Vec::new(),
             watched: None,
             points: Vec3::ZERO,
@@ -376,6 +376,7 @@ impl Player {
 
     /// Changes move. Timers of the new state start at zero.
     pub fn enter(&mut self, state: State) {
+        self.switch_attack = None;
         self.state = state;
         self.time = 0.0;
         self.entered = true;

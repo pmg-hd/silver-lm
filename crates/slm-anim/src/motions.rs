@@ -6,7 +6,7 @@
 use glam::{Quat, Vec3};
 use slm_core::duet::{SoloId, solo};
 use slm_core::math::{damp, flat, smoothstep};
-use slm_core::view::{ActorKind, ActorView, BodyState, LeapStyle, Motion, Side};
+use slm_core::view::{ActorKind, ActorView, BodyState, LeapStyle, Motion, Side, SwitchAttack};
 
 use crate::clips::{ClipId, ClipLibrary, Retarget};
 use crate::duet;
@@ -366,6 +366,14 @@ impl Performer {
         }
         let p = body.progress.clamp(0.0, 1.0);
         let t = body.time.max(0.0);
+        if let Some(attack) = body.switch_attack {
+            return match attack {
+                SwitchAttack::RisingSlash => melee::draw_cut(shot, p, true),
+                SwitchAttack::LungeSlash => melee::draw_cut(shot, p, false),
+                SwitchAttack::SpinKick => melee::strike(shot, 2, p),
+                SwitchAttack::Backflip => melee::backflip(shot, p),
+            };
+        }
         let mut take = match body.motion {
             Motion::Ground => self.ground(shot),
             Motion::Crouch => self.crouch(shot),
@@ -867,11 +875,10 @@ fn heroine_idle<'a>(shot: &'a Shot<'a>, idle: f32, ready: f32) -> Rig<'a> {
         ArmPose::relaxed(side).apply(&mut rig, h, side, 1.0);
         Grip::RELAXED.apply(&mut rig, h, side, 1.0);
     }
-    if shot.actor.loadout.pistols_out < 0.5 {
-        let rest_hand = smoothstep(4.0, 4.9, idle);
-        if rest_hand > 0.0 {
-            hand_on_hip(shot, &mut rig, rest_hand);
-        }
+    let rest_hand =
+        smoothstep(4.0, 4.9, idle) * (1.0 - smoothstep(0.0, 0.4, shot.actor.loadout.pistols_out));
+    if rest_hand > 0.0 {
+        hand_on_hip(shot, &mut rig, rest_hand);
     }
     layers::face_direction(
         &mut rig,

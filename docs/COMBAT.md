@@ -124,13 +124,28 @@ slowed to fit. Heavies keep deflect and riposte. A fresh timed guard reflects a 
 shooter. In sword style a sustained guard also stops subsequent rounds from the front. Each
 produces a metal impact without granting a new riposte or restarting hit stop.
 
-The entry gallery unlocks fists before the first of two six-soldier patrols. Two punches lead into a spinning kick, repeating until
-the altar unlocks the blade. From then on the fourth hit is a sword finisher and the heavy
-attack can launch. The twin altar beyond the shield bearer enables aimed fire in all styles. A perfect unarmed
-guard against a brawler in front or to the side starts a short counterattack. Kicks, counters
-and finishers can throw a body into others. In pistol style the primary button shoots too,
-with a buffered first round while the pistols come up. Choosing a style resets the next combo
-step and preserves the attack already in flight.
+### Combat styles
+
+Silver starts with Iris. The entry gallery unlocks two punches and a spinning kick before the
+first patrol. A perfect unarmed guard against a brawler in front or to the side starts a
+short counterattack. Kicks, counters and finishers can throw a body into others.
+
+The shrine unlocks Athena (1 or D-pad left). The twin altar unlocks Artemis (2 or D-pad
+right). Press the active weapon's button to return to Iris. Press the other button to swap
+directly. Each press preserves the current attack, combo memory and target lock. Sword
+attacks use a four-cut chain. With pistols, the primary button fires from the hip and the
+aim button raises both guns for a precise shot.
+
+A single signed draw value runs from pistols in hand through empty hands to sword in hand.
+The reach uses the arms while the legs keep moving. A normal draw takes 0.22 s, or 0.16 s
+per weapon near an alert enemy. An attack can shorten the reach to 0.05 s per weapon.
+Defensive inputs take priority. Swimming, climbing and grappling temporarily free the hands.
+
+With an alert opponent nearby, a primary attack within 0.38 s of switching can turn the
+motion into an attack. Iris to Athena rises through the target. Artemis to Athena closes
+the gap. Athena to Iris finishes with a spinning kick. Iris to Artemis fires on the descent
+of a backward somersault. Aiming, obstructions or a drop behind Silver keep the shot on
+the ground. A weapon button alone never starts an attack.
 
 In sword style, holding an opening light cut pauses its wind-up after 0.10 s. Release early
 to finish the original slash. After another 0.56 s the blade automatically delivers a
@@ -417,7 +432,7 @@ Flat, closed, with something to throw people at.
 * `Enemies::new` puts the statue, the camp and the Warden in the world: the arena starts without them.
 * `leap`: 5 brawlers that rarely attack. `counter`: 3, always one behind. `throw`: 4, crates and columns near.
   The next group comes by itself. `waves`: the real thing.
-* Story encounters are skipped, both barriers up, sword and pistols in hand, director and story not stepped.
+* Story encounters are skipped, both barriers up, both weapons available and stowed, director and story not stepped.
   Six crates through a `spawn_crate` taken out of `populate` (`sg/level.rs:176`), removed and respawned with
   each retry. `retry_spot` (`sg/sim.rs:344`) already handles this hall.
 * **It must never touch saved progress**: no `GameEvent::Checkpoint` (`sg/sim.rs:254`, saved in

@@ -135,7 +135,7 @@ impl Story {
         }
         self.voice.drop_rest(Cue::ShrineEcho);
         self.voice.cue(Cue::SwordTaken);
-        self.show("card.stances", "card.stances.subtitle", 10.0);
+        self.show("card.styles", "card.styles.subtitle", 10.0);
     }
 
     // The story sets the arena and weapon prerequisites. A statue still needs a

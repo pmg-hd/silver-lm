@@ -294,6 +294,8 @@ pub enum Physical {
     PadStickRight,
     PadUp,
     PadDown,
+    PadLeft,
+    PadRight,
 }
 
 /// Default bindings: single source of truth for the input mapper and for prompt glyphs.
@@ -308,6 +310,10 @@ pub fn binding(button: Buttons) -> (Physical, Physical) {
         (Key("Shift"), PadEast)
     } else if button == Buttons::CROUCH {
         (Key("C"), PadL3)
+    } else if button == Buttons::SWORD {
+        (Key("1"), PadLeft)
+    } else if button == Buttons::PISTOLS {
+        (Key("2"), PadRight)
     } else if button == Buttons::LIGHT {
         (MouseLeft, PadWest)
     } else if button == Buttons::HEAVY {

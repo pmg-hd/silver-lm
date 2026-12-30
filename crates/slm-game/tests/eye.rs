@@ -118,14 +118,16 @@ fn watch(drill: Drill, seed: u64, seconds: f32) -> Watch {
 fn whoever_strikes_is_in_the_picture_or_announced() {
     let (mut seen, mut told) = (0, 0);
     for drill in Drill::ALL {
-        for seed in 1..4 {
+        // Include leaps where the follow-up punch goes around a column.
+        let seeds = if drill == Drill::Leap { 9 } else { 3 };
+        for seed in 1..=seeds {
             let w = watch(drill, seed, 60.0);
             println!("{} {seed}: {w:?}", drill.name());
             assert_eq!(w.missed, 0, "{drill:?} {seed}");
             assert_eq!(w.walls, 0, "Silver was hidden in {drill:?} {seed}");
             // The thumb of the bot turns at most this fast, and the camera adds its own.
             assert!(w.whip < 2.6, "{drill:?} {seed}: {}", w.whip);
-            // Landing right in front of a column still makes it hurry: up to 2.3 % of a run.
+            // Even when she lands in front of a column, the rush should be brief.
             let rush = w.rush as f32 * STEP / w.time;
             assert!(rush < 0.03, "{drill:?} {seed}: {rush}");
             seen += w.seen;

@@ -582,11 +582,11 @@ impl Director {
         }
     }
 
-    pub fn prompts(&self) -> Vec<Prompt> {
+    pub fn prompts(&self, style: slm_core::view::CombatStyle) -> Vec<Prompt> {
         self.shown
             .iter()
             .map(|shown| {
-                let (glyph, label) = glyph(shown.topic);
+                let (glyph, label) = glyph(shown.topic, style);
                 Prompt {
                     id: shown.topic.id(),
                     anchor: shown.anchor,

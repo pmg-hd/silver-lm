@@ -78,6 +78,17 @@ impl ArmPose {
         }
     }
 
+    /// Low ready. Keep the two muzzles outside the legs and let the wrists follow the stride.
+    pub fn pistol_low(side: usize, stride: f32, run: f32) -> Self {
+        let swing = sign(side) * stride;
+        let direction = Vec3::new(0.15, -0.82, -0.56 - 0.22 * run + 0.22 * swing);
+        Self {
+            hand: Vec3::new(0.31, -0.82 + 0.23 * run, -0.29 - 0.10 * run + 0.20 * swing),
+            elbow: Vec3::new(0.58, -0.35, 1.0),
+            rotation: hand_rotation(mirrored(side, direction), Vec3::new(0.0, 0.56, -0.82)),
+        }
+    }
+
     /// A heavy blade carried low, tip ahead of the feet.
     pub fn heavy_low() -> Self {
         Self {

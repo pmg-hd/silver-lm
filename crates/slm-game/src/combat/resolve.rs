@@ -31,8 +31,7 @@ pub(super) fn surface(kind: ActorKind) -> SurfaceKind {
 // --- Silver against enemies ---------------------------------------------------------------------
 
 fn impact(sim: &mut Sim, pos: Vec3, dir: Vec3, surface: SurfaceKind, heavy: bool) {
-    let hit = if !sim.player.arms.sword || matches!(sim.player.state, State::Attack(a) if a.unarmed)
-    {
+    let hit = if !sim.player.using_sword() {
         GameEvent::MeleeHit { pos, dir, heavy }
     } else {
         GameEvent::SwordHit {

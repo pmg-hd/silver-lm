@@ -138,6 +138,7 @@ impl Player {
             State::Roll { .. } => roll_progress(self.time),
             State::Dodge(_) => dodge_progress(self.time),
             State::Slide(_) => (self.time / metrics::SLIDE_TIME).min(1.0),
+            State::Air(_) if self.backflipping() => (self.time / air::FLIP_TIME).min(1.0),
             State::Air(_) if self.motion == Motion::JumpStart => {
                 (self.time / air::TAKE_OFF).min(1.0)
             }
@@ -218,6 +219,7 @@ impl Player {
         };
         let body = BodyState {
             motion: self.motion,
+            switch_attack: self.switch_attack,
             time: self.motion_time,
             progress: self.progress(),
             velocity: self.vel,
@@ -242,8 +244,12 @@ impl Player {
             body,
             loadout: slm_core::view::Loadout {
                 unarmed: self.arms.fists
-                    && self.style == slm_core::view::CombatStyle::Unarmed
-                    && !self.guns.raised,
+                    && !self.using_sword()
+                    && (self.style == slm_core::view::CombatStyle::Unarmed
+                        || matches!(
+                            self.state,
+                            State::Attack(_) | State::Leap(_) | State::Counter(_)
+                        )),
                 ..self.arms.view()
             },
             fx: Fx {

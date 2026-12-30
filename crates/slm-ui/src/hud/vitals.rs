@@ -1,13 +1,13 @@
 //! Health, aether, vials, combat style and oxygen.
 
 use glam::Vec2;
-use slm_core::input::InputDevice;
+use slm_core::input::{Buttons, InputDevice};
 use slm_core::view::CombatStyle;
 
 use super::HudCx;
 use crate::anim::{Feel, Spring, lerp, smooth};
 use crate::draw::{Align, Ink, Rect, Shape};
-use crate::glyphs::{self, Glyph};
+use crate::glyphs;
 use crate::theme::*;
 
 /// A value that shows itself only when it matters.
@@ -268,7 +268,16 @@ impl Vitals {
     }
 }
 
-/// The three hotkeys double as a selector. On a pad, either horizontal arm cycles.
+/// Iris is always available. Only the two weapons have buttons.
+fn weapon_buttons(styles_unlocked: u8) -> &'static [(CombatStyle, Buttons)] {
+    const WEAPONS: &[(CombatStyle, Buttons)] = &[
+        (CombatStyle::Sword, Buttons::SWORD),
+        (CombatStyle::Pistols, Buttons::PISTOLS),
+    ];
+    let count = usize::from(styles_unlocked.saturating_sub(1));
+    &WEAPONS[..count.min(WEAPONS.len())]
+}
+
 fn draw_style(cx: &mut HudCx<'_>, selected: CombatStyle) {
     use CombatStyle::{Pistols, Sword, Unarmed};
     let label = cx.text.get(match selected {
@@ -276,22 +285,27 @@ fn draw_style(cx: &mut HudCx<'_>, selected: CombatStyle) {
         Sword => "combat.sword",
         Pistols => "combat.pistols",
     });
-    let glyph = Glyph::Styles(
-        Some(selected),
-        if cx.model.styles_unlocked == 0 {
-            3
-        } else {
-            cx.model.styles_unlocked
-        },
-    );
     let h = if cx.device == InputDevice::KeyboardMouse {
         36.0
     } else {
         40.0
     };
-    let w = glyphs::width(cx.canvas, glyph, cx.device, h);
-    glyphs::draw(cx.canvas, glyph, cx.device, Vec2::X * (w * 0.5), h);
-    let at = Vec2::X * (w + 14.0);
+    let mut x = 0.0;
+    for &(style, button) in weapon_buttons(cx.model.styles_unlocked) {
+        let glyph = glyphs::for_button(button, cx.device);
+        let w = glyphs::width(cx.canvas, glyph, cx.device, h);
+        let center = Vec2::X * (x + w * 0.5);
+        let active = selected == style;
+        if active {
+            let rim = Rect::centered(center, Vec2::new(w, h)).grow(2.0);
+            cx.canvas.add(Shape::round(rim, 10.0).border(2.0, AETHER));
+        }
+        let saved = cx.canvas.push(Vec2::ZERO, if active { 1.0 } else { 0.6 });
+        glyphs::draw(cx.canvas, glyph, cx.device, center, h);
+        cx.canvas.pop(saved);
+        x += w + 10.0;
+    }
+    let at = Vec2::X * (x + 4.0);
     let width = cx.canvas.measure(label, VALUE).min(HEALTH_WIDTH - at.x);
     let shade = Rect::centered(at + Vec2::X * width * 0.5, Vec2::new(width + 14.0, 26.0));
     cx.canvas
@@ -333,6 +347,19 @@ fn bar(cx: &mut HudCx<'_>, at: Vec2, width: f32, height: f32, fill: f32, trail: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_style_indicator_only_offers_unlocked_weapons() {
+        assert!(weapon_buttons(1).is_empty());
+        assert_eq!(weapon_buttons(2), &[(CombatStyle::Sword, Buttons::SWORD)]);
+        assert_eq!(
+            weapon_buttons(3),
+            &[
+                (CombatStyle::Sword, Buttons::SWORD),
+                (CombatStyle::Pistols, Buttons::PISTOLS)
+            ]
+        );
+    }
 
     fn run(meter: &mut Meter, value: f32, wanted: bool, seconds: f32) -> f32 {
         let mut shown = 0.0;

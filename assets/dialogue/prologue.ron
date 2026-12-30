@@ -251,7 +251,7 @@
         (key: "line.think.parry", speaker: Silver, delay: 0.2, duration: 4.0),
     ]),
     (on: Stuck(LightCombo), lines: [
-        (key: "line.think.attack", speaker: Silver, delay: 0.2, duration: 2.9),
+        (key: "line.think.attack", speaker: Silver, delay: 0.2, duration: 3.6),
     ]),
     (on: Stuck(Launcher), lines: [
         (key: "line.think.launch", speaker: Silver, delay: 0.2, duration: 3.1),

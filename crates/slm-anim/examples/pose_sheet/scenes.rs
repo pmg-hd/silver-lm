@@ -1,7 +1,7 @@
 //! Scripted actors that exercise every motion the way the simulation drives them.
 
 use glam::{Quat, Vec3};
-use slm_core::view::{ActorKind, ActorView, BodyState, Fx, Loadout, Motion, Side};
+use slm_core::view::{ActorKind, ActorView, BodyState, Fx, Loadout, Motion, Side, SwitchAttack};
 
 mod pairs;
 
@@ -188,6 +188,23 @@ fn ground() -> Vec<Scene> {
         scene("idle", BARE, 7.0, |_, _| {}),
         scene("idle sword", SWORD, 7.0, |_, _| {}),
         scene("idle pistols", PISTOLS, 2.0, |_, _| {}),
+        scene("draw sword", FISTS, 0.22, |t, a| {
+            a.loadout.unarmed = t < 0.0;
+            a.loadout.sword_out = (t / 0.22).clamp(0.0, 1.0);
+        }),
+        scene("draw pistols", FISTS, 0.22, |t, a| {
+            a.loadout.unarmed = t < 0.0;
+            a.loadout.pistols_out = (t / 0.22).clamp(0.0, 1.0);
+        }),
+        scene("switch weapons", SWORD, 0.38, |t, a| {
+            a.loadout.sword_out = (1.0 - t / 0.16).clamp(0.0, 1.0);
+            a.loadout.pistols_out = ((t - 0.16) / 0.22).clamp(0.0, 1.0);
+        }),
+        scene("switch running", SWORD, 0.32, |t, a| {
+            moving(a, Vec3::NEG_Z * 7.0, t);
+            a.loadout.sword_out = (1.0 - t / 0.16).clamp(0.0, 1.0);
+            a.loadout.pistols_out = (t / 0.16 - 1.0).clamp(0.0, 1.0);
+        }),
         scene("idle look", BARE, 2.0, |t, a| {
             a.body.look_at = Some(Vec3::new(5.0 * (t * 3.0).sin(), 2.0, -2.0));
         }),
@@ -427,7 +444,32 @@ fn combat() -> Vec<Scene> {
             act(a, motion, duration, t);
         })
     };
+    let cut = |name, from: Loadout, attack| {
+        scene(name, from, 0.46, move |t, a| {
+            act(a, Motion::Light { step: 0 }, 0.46, t);
+            if matches!(a.body.motion, Motion::Light { .. }) {
+                a.body.switch_attack = Some(attack);
+            }
+            a.loadout.unarmed = from.unarmed && t < 0.0;
+            a.loadout.pistols_out = (from.pistols_out - t / 0.05).clamp(0.0, from.pistols_out);
+            a.loadout.sword_out = (t / 0.05 - from.pistols_out).clamp(0.0, 1.0);
+        })
+    };
     vec![
+        cut("switch rise", FISTS, SwitchAttack::RisingSlash),
+        cut("switch lunge", PISTOLS, SwitchAttack::LungeSlash),
+        scene("switch flip", FISTS, 0.56, |t, a| {
+            a.loadout.unarmed = t < 0.0;
+            a.loadout.pistols_out = (t / 0.16).clamp(0.0, 1.0);
+            act(a, Motion::Air, 0.56, t);
+            let p = a.body.progress;
+            if a.body.motion == Motion::Air {
+                a.body.switch_attack = Some(SwitchAttack::Backflip);
+                a.body.grounded = false;
+                a.body.aim = (p >= 0.62).then_some(Vec3::new(0.0, -0.24, -0.97).normalize());
+                a.position.y = 3.6 * p * (1.0 - p);
+            }
+        }),
         acting("jab", FISTS, Motion::Melee { step: 0 }, 0.38),
         acting("cross", FISTS, Motion::Melee { step: 1 }, 0.41),
         acting("spinning kick", FISTS, Motion::Melee { step: 2 }, 0.56),

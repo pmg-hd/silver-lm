@@ -6,7 +6,7 @@ use common::{Pad, clear_field, sim_with};
 use glam::{Vec2, Vec3};
 use slm_core::events::{GameEvent, Thing};
 use slm_core::input::Buttons;
-use slm_core::view::Motion;
+use slm_core::view::{CombatStyle, Motion};
 use slm_game::STEP;
 use slm_game::combat::shots::Bullet;
 use slm_game::combat::{PlayerActs, tuning as t};
@@ -16,11 +16,19 @@ use slm_game::scenario::Drill;
 use slm_game::sim::Sim;
 use slm_level::terrain;
 
+/// Begin the sword drills with Athena selected, just as a player would.
+fn with_sword(sim: Sim) -> Pad {
+    let mut pad = Pad::new(sim);
+    pad.tap(Buttons::SWORD);
+    assert_eq!(pad.sim.player.style, CombatStyle::Sword);
+    pad
+}
+
 /// Duel ring in front of the shrine.
 fn duel(distance: f32) -> Pad {
     let guardian = slm_level::layout().guardian;
     let z = guardian.z + distance;
-    Pad::new(sim_with(
+    with_sword(sim_with(
         terrain::point(0.0, z),
         0.0,
         &[Encounter::Guardian],
@@ -66,7 +74,7 @@ fn a_held_opener_breaks_a_knights_shield_and_can_be_cancelled() {
     assert!(!guardian(&pad.sim).shield);
 
     for button in [Buttons::PARRY, Buttons::DODGE] {
-        let mut pad = Pad::new(clear_field());
+        let mut pad = with_sword(clear_field());
         pad.hold(Buttons::LIGHT, 0.4);
         pad.tap(button);
         assert!(!matches!(pad.sim.player.state, State::Attack(_)));
@@ -79,8 +87,25 @@ fn a_held_opener_breaks_a_knights_shield_and_can_be_cancelled() {
 }
 
 #[test]
+fn a_shield_broken_mid_combo_does_not_leave_the_knight_suspended() {
+    let mut pad = awake_duel(4.0);
+    let id = Encounter::Guardian.first_id();
+    let knight = pad.sim.enemies.get_mut(id).unwrap();
+    let floor = knight.pos.y;
+    knight.shield = true;
+    knight.act = Act::Juggled;
+    knight.pos.y += 2.8;
+    knight.vel = Vec3::ZERO;
+    assert!(knight.tear_shield(&mut pad.sim.events).is_some());
+    assert!(knight.is_juggled());
+    pad.until(1.0, "the knight to land", |sim| guardian(sim).is_floored());
+    assert!((guardian(&pad.sim).pos.y - floor).abs() < 0.1);
+    assert!(!guardian(&pad.sim).shield);
+}
+
+#[test]
 fn mashing_gives_the_whole_combo() {
-    let mut pad = Pad::new(clear_field());
+    let mut pad = with_sword(clear_field());
     let mut swings = Vec::new();
     for i in 0..240 {
         // Six presses per second, never in time with the moves.
@@ -97,7 +122,7 @@ fn mashing_gives_the_whole_combo() {
         }
     }
     let combos: Vec<u8> = swings.iter().map(|s| s.1).collect();
-    assert_eq!(&combos[..5], &[0, 1, 2, 3, 0], "{swings:?}");
+    assert!(combos.starts_with(&[0, 1, 2, 3, 0]), "{swings:?}");
     let first_four = swings[3].0 - swings[0].0;
     assert!((0.7..1.15).contains(&first_four), "{first_four}");
 }
@@ -109,7 +134,7 @@ fn any_moment_of_a_cut_turns_into_a_dodge_or_a_parry() {
             (Buttons::DODGE, Motion::Dodge { dir: Vec3::Z }),
             (Buttons::PARRY, Motion::ParryStance),
         ] {
-            let mut pad = Pad::new(clear_field());
+            let mut pad = with_sword(clear_field());
             pad.tap(Buttons::LIGHT);
             pad.wait(moment);
             pad.tap(button);
@@ -122,16 +147,17 @@ fn any_moment_of_a_cut_turns_into_a_dodge_or_a_parry() {
 
 #[test]
 fn a_finished_cut_turns_into_a_jump_or_pistols() {
-    let mut pad = Pad::new(clear_field());
+    let mut pad = with_sword(clear_field());
     pad.tap(Buttons::LIGHT);
     pad.wait(0.12);
     pad.tap(Buttons::JUMP);
     pad.wait(0.1);
     assert!(!pad.sim.player.grounded(), "{:?}", pad.sim.player.state);
 
-    let mut pad = Pad::new(clear_field());
+    let mut pad = with_sword(clear_field());
     pad.tap(Buttons::LIGHT);
-    pad.hold(Buttons::AIM | Buttons::FIRE, 0.6);
+    pad.hold(Buttons::PISTOLS | Buttons::AIM | Buttons::FIRE, 0.6);
+    assert_eq!(pad.count(|e| matches!(e, GameEvent::SwordSwing { .. })), 1);
     let shots = pad.count(|e| matches!(e, GameEvent::PistolShot { .. }));
     assert!((2..=4).contains(&shots), "{shots}");
     let hands: Vec<bool> = pad
@@ -183,6 +209,8 @@ fn the_altar_only_grants_the_sword() {
     assert!(pad.acts.contains(PlayerActs::TAKE_WEAPONS));
     assert!(pad.sim.player.arms.sword && !pad.sim.player.arms.pistols);
     assert!(!pad.sim.level.sword_in_altar);
+    assert_eq!(pad.sim.player.style, CombatStyle::Unarmed);
+    pad.tap(Buttons::SWORD);
     pad.tap(Buttons::LIGHT);
     pad.wait(0.05);
     assert_eq!(pad.motion(), Motion::Light { step: 0 });
@@ -366,7 +394,7 @@ fn lone_trooper(distance: f32) -> (Pad, u32) {
     sim.enemies.wake(Encounter::Camp, &mut sim.events);
     let at = terrain::point(0.0, -134.0 - distance);
     sim.enemies.get_mut(id).unwrap().pos = at;
-    (Pad::new(sim), id)
+    (with_sword(sim), id)
 }
 
 #[test]
@@ -397,7 +425,8 @@ fn launcher_air_combo_and_pistols_keep_somebody_up() {
     pad.hold(Buttons::HEAVY, 0.05);
     pad.wait(0.25);
     let fall = 2.0 * t::LAUNCH_SPEED / t::JUGGLE_GRAVITY;
-    pad.hold(Buttons::AIM | Buttons::FIRE, fall + 0.8);
+    pad.hold(Buttons::PISTOLS | Buttons::AIM | Buttons::FIRE, fall + 0.8);
+    assert!(pad.acts.contains(PlayerActs::SHOOT_HIT));
     assert!(pad.sim.enemies.get(id).unwrap().is_juggled());
     pad.hold(Buttons::AIM | Buttons::FIRE, 6.0);
     assert!(
@@ -522,6 +551,7 @@ fn a_locked_view_does_not_whip_when_the_target_passes_overhead() {
 fn an_encounter_is_won_the_moment_the_last_one_falls() {
     let (mut pad, id) = lone_trooper(6.0);
     pad.sim.enemies.get_mut(id).unwrap().health = 1.0;
+    pad.tap(Buttons::PISTOLS);
     // With a bullet: those arrive after the enemies have moved.
     for _ in 0..(6.0 / STEP) as u32 {
         pad.step(Buttons::AIM | Buttons::FIRE, Vec2::ZERO);
@@ -543,7 +573,7 @@ fn arena(distance: f32) -> Pad {
     let feet = layout.warden + Vec3::Z * distance;
     let mut sim = sim_with(feet, 0.0, &[Encounter::Warden]);
     sim.enemies.wake(Encounter::Warden, &mut sim.events);
-    Pad::new(sim)
+    with_sword(sim)
 }
 
 #[test]
@@ -745,6 +775,7 @@ fn drones_fly_in_and_fall_to_the_pistols() {
     sim.enemies.spawn(Encounter::Drones, &mut sim.physics);
     let mut pad = Pad::new(sim);
     pad.sim.debug.immortal = true;
+    pad.tap(Buttons::PISTOLS);
     pad.wait(6.0);
     for drone in pad.sim.enemies.of(Encounter::Drones) {
         let height = drone.pos.y - terrain::height(drone.pos.x, drone.pos.z);
@@ -831,10 +862,12 @@ fn the_sword_answers_at_once_after_shooting() {
     for pause in [0.02, 0.1, 0.3, 0.45] {
         for button in [Buttons::LIGHT, Buttons::HEAVY] {
             let mut pad = Pad::new(clear_field());
-            pad.hold(Buttons::AIM | Buttons::FIRE, 0.4);
+            pad.hold(Buttons::PISTOLS | Buttons::AIM | Buttons::FIRE, 0.4);
+            assert!(pad.count(|e| matches!(e, GameEvent::PistolShot { .. })) > 0);
             pad.wait(pause);
-            pad.tap(button);
+            pad.tap(Buttons::SWORD | button);
             pad.wait(0.05);
+            assert_eq!(pad.sim.player.style, CombatStyle::Sword);
             let swings = matches!(pad.sim.player.state, State::Attack(_));
             assert!(swings, "{button:?} {pause} s later: {:?}", pad.motion());
         }
@@ -846,7 +879,7 @@ fn the_vial_is_remembered_and_not_spilt() {
     // Asked for in the middle of a cut or a dodge.
     for button in [Buttons::LIGHT, Buttons::DODGE] {
         for moment in [0.02, 0.1, 0.2] {
-            let mut pad = Pad::new(clear_field());
+            let mut pad = with_sword(clear_field());
             (pad.sim.player.health, pad.sim.player.vials) = (0.3, 1);
             pad.tap(button);
             pad.wait(moment);
@@ -856,7 +889,7 @@ fn the_vial_is_remembered_and_not_spilt() {
         }
     }
     // Clicking on while she drinks.
-    let mut pad = Pad::new(clear_field());
+    let mut pad = with_sword(clear_field());
     (pad.sim.player.health, pad.sim.player.vials) = (0.3, 1);
     pad.tap(Buttons::HEAL);
     for _ in 0..8 {
@@ -871,6 +904,7 @@ fn the_vial_is_remembered_and_not_spilt() {
 #[test]
 fn the_vial_works_while_aiming() {
     let mut pad = Pad::new(clear_field());
+    pad.tap(Buttons::PISTOLS);
     (pad.sim.player.health, pad.sim.player.vials) = (0.3, 1);
     pad.hold(Buttons::AIM, 0.8);
     assert!(pad.sim.player.guns.aiming);
@@ -1036,7 +1070,7 @@ fn a_silent_takedown_leaves_the_others_calm() {
     let behind = patrol.points[0] - slm_core::math::yaw_forward(patrol.yaw) * 2.2;
     let feet = terrain::point(behind.x, behind.z);
     let sim = sim_with(feet, patrol.yaw, &[Encounter::Camp]);
-    let mut pad = Pad::new(sim);
+    let mut pad = with_sword(sim);
     pad.hold(Buttons::CROUCH, 0.3);
     pad.step(Buttons::CROUCH | Buttons::LIGHT, Vec2::ZERO);
     pad.wait(1.3);
@@ -1130,7 +1164,8 @@ fn an_alarm_reaches_the_whole_camp() {
     let sim = sim_with(post + Vec3::Z * 9.0, 0.0, &[Encounter::Camp]);
     let mut pad = Pad::new(sim);
     pad.sim.debug.immortal = true;
-    pad.hold(Buttons::AIM | Buttons::FIRE, 0.4);
+    pad.hold(Buttons::PISTOLS | Buttons::AIM | Buttons::FIRE, 0.4);
+    assert!(pad.acts.contains(PlayerActs::SHOOT_HIT));
     pad.wait(3.0);
     assert!(pad.sim.enemies.of(Encounter::Camp).all(|e| e.alert));
     assert!(pad.sim.combat.fighting);
@@ -1232,6 +1267,7 @@ fn health_returns_only_in_peace_and_vials_work_on_the_move() {
 /// Random but legal input at every fight of the level.
 fn chaos(seed: u64, seconds: f32) -> (Vec3, u64) {
     let mut rng = slm_core::math::Rng::new(seed);
+    let actions = Buttons::from_bits_truncate(0xFFF) | Buttons::SWORD | Buttons::PISTOLS;
     let mut digest = 0u64;
     let spots = [
         (terrain::point(0.0, -137.0), Encounter::Guardian),
@@ -1254,8 +1290,8 @@ fn chaos(seed: u64, seconds: f32) -> (Vec3, u64) {
         let (mut held, mut stick) = (Buttons::empty(), Vec2::ZERO);
         for i in 0..(seconds / STEP) as u32 {
             if i % 11 == 0 {
-                held = Buttons::from_bits_truncate(rng.next_u64() as u32 & 0xFFF)
-                    & Buttons::from_bits_truncate(rng.next_u64() as u32 & 0xFFF);
+                let bits = (rng.next_u64() & rng.next_u64()) as u32;
+                held = Buttons::from_bits_truncate(bits) & actions;
                 stick = rng.in_circle(1.0);
                 pad.sim
                     .camera

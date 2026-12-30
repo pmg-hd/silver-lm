@@ -176,10 +176,7 @@ impl Sim {
         let foes = combat::aim::foes(&self.enemies, self.combat.lock);
         self.combat.begin();
         self.player.timing_assist = self.gameplay.timing_assist;
-        let brawl =
-            self.scenario.is_arena() || self.enemies.status(Encounter::Quarry) == Status::Fighting
-            || self.enemies.status(Encounter::Relief) == Status::Fighting;
-        self.player.select_style(&mut self.controls, brawl);
+        self.player.select_style(&mut self.controls);
         self.player.step(&mut Ctx {
             dt: dt * haste,
             controls: &mut self.controls,
