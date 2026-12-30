@@ -16,6 +16,10 @@ animator and the renderer cannot tell the difference.
 
 ## Look and style
 
+What a character has to look like, and the visual checks before showing one, are in the
+[art direction](../.claude/skills/character-art-direction/SKILL.md). Whoever has a name and a conversation keeps the body and
+the skeleton of the kit and gets hair, eyes, a garment and a prop of their own.
+
 Ordinary humans drawn like Silver: clean cel shading, large expressive eyes, thin outlines, about
 seven heads tall. No pointed ears, horns or glowing marks. Skin covers the natural range from very
 fair to very dark. Hair and eyes use the whole anime palette: natural colours are the most common,

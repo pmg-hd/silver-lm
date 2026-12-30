@@ -1,5 +1,8 @@
 # Characters
 
+This is the technical side. Style, tools and aesthetic review:
+[art direction](../.claude/skills/character-art-direction/SKILL.md).
+
 ## Skeleton
 
 Every humanoid (Silver, echoes, guardians, troopers, Soren) uses the skeleton of Quaternius'
