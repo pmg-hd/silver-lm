@@ -374,11 +374,14 @@ fn reach_balcony() -> Game {
 }
 
 #[test]
-fn the_balcony_shot_owns_silver_and_the_camera_through_the_card() {
+fn the_shot_owns_silver_and_the_camera_until_the_landing_roll_ends() {
     let mut game = reach_balcony();
     let mut idle = reach_balcony();
     let mut saw_title = false;
-    for i in 0..1800 {
+    let mut saw_swing = false;
+    let mut saw_roll = false;
+    let mut saved = 0;
+    for i in 0..2160 {
         let buttons = match i % 4 {
             0 => Buttons::JUMP | Buttons::DODGE,
             1 => Buttons::AIM | Buttons::FIRE,
@@ -399,7 +402,7 @@ fn the_balcony_shot_owns_silver_and_the_camera_through_the_card() {
                 .iter()
                 .any(|e| matches!(e, GameEvent::PlayerRespawn { .. }))
         );
-        if i < 240 {
+        {
             let reference = idle.update(&InputFrame::default(), FRAME);
             assert_eq!(view.camera, reference.camera);
             assert_eq!(view.actors[0].position, reference.actors[0].position);
@@ -408,6 +411,22 @@ fn the_balcony_shot_owns_silver_and_the_camera_through_the_card() {
         }
         let sim = game.sim();
         let player = &sim.player;
+        if saw_title {
+            saw_swing |= matches!(player.state, slm_game::player::State::Swing(_));
+            saw_roll |= matches!(player.state, slm_game::player::State::Roll { .. });
+            saved += game
+                .view()
+                .events
+                .iter()
+                .filter(|e| **e == GameEvent::Checkpoint)
+                .count();
+            if game.finished() {
+                break;
+            }
+            if sim.story.card().is_none() {
+                continue;
+            }
+        }
         assert!(player.grounded() && slm_level::layout().finale.contains(player.pos));
         if i >= 240 {
             assert!(
@@ -416,18 +435,44 @@ fn the_balcony_shot_owns_silver_and_the_camera_through_the_card() {
                 player.pos
             );
             assert!(player.speed() < 0.01);
-            let city = (slm_level::layout().aurelia - player.pos).normalize();
+            let city = (slm_level::layout().aurelia - player.pos)
+                .with_y(0.0)
+                .normalize();
             assert!(player.facing().dot(city) > 0.999);
         }
         saw_title |= sim
             .story
             .card()
             .is_some_and(|c| c.title_key == "card.final");
-        if game.finished() {
-            break;
-        }
     }
-    assert!(saw_title && game.finished());
+    assert!(saw_title && saw_swing && saw_roll && game.finished());
+    assert_eq!(saved, 1);
+    assert_eq!(game.sim().level.checkpoint, CheckpointId::Aqueduct);
+    assert!(game.sim().finale.is_none());
+    assert!(game.sim().level.escape_time().is_none());
+    assert_eq!(game.sim().story.card().unwrap().title_key, "card.chapter");
+    assert!(game.sim().player.grounded());
+    let z = game.sim().player.pos.z;
+    for _ in 0..60 {
+        game.update(
+            &InputFrame {
+                move_axis: Vec2::Y,
+                ..Default::default()
+            },
+            FRAME,
+        );
+    }
+    assert!(game.sim().player.pos.z < z - 3.0);
+    game.restart_checkpoint();
+    wait(&mut game, 1.0);
+    assert!(game.sim().player.grounded() && game.sim().finale.is_none());
+    let mut loaded = at(CheckpointId::Aqueduct);
+    wait(&mut loaded, 1.0);
+    assert_eq!(game.sim().player.pos, loaded.sim().player.pos);
+    assert!(loaded.sim().player.grounded() && loaded.sim().finale.is_none());
+    assert!(loaded.sim().player.arms.pistols);
+    assert!(loaded.sim().story.card().is_none());
+    assert!(loaded.sim().level.escape_time().is_none());
 }
 
 #[test]

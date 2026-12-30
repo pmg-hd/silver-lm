@@ -64,7 +64,7 @@ pub fn build() -> StaticScene {
     StaticScene {
         models,
         grass,
-        water: vec![l.water],
+        water: vec![l.water, crate::valley::RIVER],
         waterfalls,
         lights: lights(),
         ambient_motes: motes(),
@@ -80,8 +80,8 @@ fn unique_art() -> Canvas {
         .par_iter()
         // Crates break, so the simulation spawns them as props.
         .filter(|s| s.look != Look::Crate && module(s).is_none())
-        // These colliders are dressed by the garden's groves and crystal clusters.
-        .filter(|s| !matches!(s.name, "court_tree" | "altar_crystal"))
+        // These colliders have custom geometry in the garden or at the sluice.
+        .filter(|s| !matches!(s.name, "court_tree" | "altar_crystal" | "sluice_gate"))
         .map(dress::dress)
         .collect();
     let builders: [fn() -> Canvas; 6] = [
@@ -200,7 +200,7 @@ fn repeated_art() -> Vec<garden::Grove> {
     let builders: [fn() -> Vec<garden::Grove>; 6] = [
         colonnades,
         garden::plants,
-        skyline::islands,
+        crate::valley::build,
         skyline::aqueducts,
         skyline::aurelia,
         || {

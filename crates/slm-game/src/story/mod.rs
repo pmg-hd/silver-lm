@@ -93,6 +93,7 @@ fn first_after(id: CheckpointId) -> Moment {
         CheckpointId::Hall => Moment::Hall,
         CheckpointId::EscapeStart | CheckpointId::EscapeMiddle => Moment::BridgeSwing,
         CheckpointId::EscapeSwing => Moment::Tower,
+        CheckpointId::Aqueduct => Moment::Finale,
     }
 }
 
@@ -131,6 +132,7 @@ pub struct Story {
     /// Slow part of the fracture, without tremors.
     fracture: f32,
     clock: f32,
+    pub(crate) departure: Option<f32>,
     finished: bool,
 }
 
@@ -143,7 +145,7 @@ impl Story {
             self.places(sim);
             self.battles(sim, first, dt);
             self.escape(sim, dt);
-            self.finale(sim);
+            self.finale(sim, dt);
         }
         self.letterbox = damp(self.letterbox, self.staging(), 2.5, dt);
         self.memories(sim, dt);
@@ -151,7 +153,10 @@ impl Story {
         if let Some(title) = &mut self.title {
             title.time += dt;
             if title.time >= title.duration {
-                self.finished |= sim.finale.is_some();
+                if title.title == "card.final" {
+                    self.departure = Some(0.0);
+                    self.voice.cue(Cue::Departure);
+                }
                 self.title = None;
             }
         }
@@ -186,6 +191,8 @@ impl Story {
 
     /// The player starts from a checkpoint (debugging, or a restart after the story moved on).
     pub fn start_from(&mut self, id: CheckpointId) {
+        self.departure = None;
+        self.finished = id == CheckpointId::Aqueduct;
         let next = first_after(id);
         self.told
             .extend(Moment::ALL.into_iter().filter(|m| *m < next));
@@ -382,7 +389,7 @@ impl Story {
     /// Silver's mark between the echoes, clear of the balustrade.
     pub(crate) const BALCONY_MARK: Vec3 = Vec3::new(0.4, 12.0, -345.8);
 
-    fn finale(&mut self, sim: &mut Sim) {
+    fn finale(&mut self, sim: &mut Sim, dt: f32) {
         let Some(time) = sim.finale else {
             return;
         };
@@ -408,14 +415,57 @@ impl Story {
                 blend_out: 1.0,
             });
         }
+        if let Some(t) = self.departure {
+            self.departure = Some(t + dt);
+            self.follow_descent(sim, t);
+            return;
+        }
         let said = !self.voice.pending(Cue::Finale);
         if said && time > 5.0 && self.title.is_none() && !self.finished {
-            self.echoes.iter_mut().for_each(Echo::fade);
             self.show("card.final", "card.final.subtitle", 9.0);
         }
     }
 
-    /// True once the final card has been shown.
+    /// Move from the title composition to a chase shot. Track the simulated
+    /// body so the camera follows the actual pendulum and touchdown.
+    fn follow_descent(&mut self, sim: &mut Sim, t: f32) {
+        if t == 0.0 {
+            self.echoes.iter_mut().for_each(Echo::fade);
+            sim.camera.snap(&sim.physics, sim.player.pos, Some(0.0));
+        }
+        let p = sim.player.pos;
+        let start = Vec3::new(-1.2, 14.7, -335.6);
+        let pull = smoothstep(0.0, 2.9, t);
+        let dive = smoothstep(-348.0, -357.0, p.z);
+        let home = smoothstep(-363.0, -382.0, p.z);
+        let offset = Vec3::new(-1.2, 2.4, 4.3)
+            .lerp(Vec3::new(-5.0, 4.2, 4.1), dive)
+            .lerp(Vec3::new(0.5, 2.5, 4.4), home);
+        let eye = start.lerp(p + offset, pull);
+        let aim = (slm_level::layout().aurelia - start)
+            .normalize()
+            .lerp((p + Vec3::Y - eye).normalize(), pull);
+        if sim.level.checkpoint != CheckpointId::Aqueduct {
+            sim.camera.play_shot(Shot {
+                eye,
+                target: eye + aim,
+                fov_y: 0.72 + pull * 0.23 + dive * (1.0 - home) * 0.18,
+                blend_in: 0.0,
+                hold: 0.0,
+                blend_out: 0.48,
+            });
+        } else if matches!(sim.player.state, State::Ground) {
+            self.finished = true;
+            self.departure = None;
+            self.escape = None;
+            sim.finale = None;
+            sim.controls.flush();
+            sim.controls.pause();
+            self.show("card.chapter", "card.road", 4.5);
+        }
+    }
+
+    /// The prologue is complete once Silver recovers control on the aqueduct.
     pub fn finished(&self) -> bool {
         self.finished
     }
@@ -425,7 +475,7 @@ impl Story {
     /// The fracture grows along the level; tremors make it flare up for a moment.
     fn sky(&mut self, sim: &mut Sim, dt: f32) {
         let z = sim.player.pos.z;
-        let target = if sim.finale.is_some() {
+        let target = if sim.finale.is_some() || self.finished {
             0.5
         } else if let Some(t) = sim.level.escape_time() {
             let way = smoothstep(-235.0, -330.0, z);

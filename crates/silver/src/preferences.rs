@@ -41,14 +41,6 @@ pub fn save_progress(checkpoint: CheckpointId) {
 }
 
 /// The story was told to its end: nothing left to continue.
-pub fn clear_progress() {
-    let path = directory().join(PROGRESS);
-    match std::fs::remove_file(&path) {
-        Err(e) if e.kind() != ErrorKind::NotFound => log::warn!("cannot remove {}: {e}", path.display()),
-        _ => {}
-    }
-}
-
 /// Finds a checkpoint by name, in any case.
 pub fn checkpoint(name: &str) -> Option<CheckpointId> {
     let mut all = slm_level::layout().checkpoints.iter().map(|c| c.id);

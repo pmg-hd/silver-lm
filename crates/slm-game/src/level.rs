@@ -286,6 +286,14 @@ impl LevelState {
         }
     }
 
+    /// Crossing to the aqueduct retires the moving bridge, including on Continue.
+    pub fn end_escape(&mut self) {
+        self.escape = None;
+        for slab in &mut self.slabs {
+            slab.state = SlabState::Gone;
+        }
+    }
+
     pub fn escape_time(&self) -> Option<f32> {
         self.escape
     }

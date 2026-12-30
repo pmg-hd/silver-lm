@@ -347,7 +347,9 @@ fn fuzz(seed: u64) {
                 about()
             );
 
-            if game.finished() || game.sim().finale.is_some() {
+            // Stop only while the shot owns the controls. The aqueduct
+            // checkpoint is playable after the prologue has finished.
+            if game.sim().finale.is_some() {
                 break;
             }
             let sim = game.sim();

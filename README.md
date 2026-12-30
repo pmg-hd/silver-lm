@@ -1,10 +1,12 @@
 <p align="center"><img src="docs/concept/silver_title.png" alt="Silver and the Last Meridian" width="560"></p>
 
 **Silver and the Last Meridian** is a third-person anime action adventure: parkour, sword and dual
-pistols among floating ruins, written in Rust with SDL3, wgpu and rapier3d.
+pistols among clifftop ruins, written in Rust with SDL3, wgpu and rapier3d.
 
 This repository currently holds the first milestone: **the prologue, _The Temple of Dawn_**, a playable
 introduction that teaches every basic move without pausing the game or stopping to explain a button.
+The closing shot continues into [the Aqueduct Road](docs/AURELIA.md#the-aqueduct-road).
+Silver saves on landing and can explore the first four spans up to the closed sluice.
 
 *Created by Pablo Medina. Code under the [MIT licence](LICENSE).*
 

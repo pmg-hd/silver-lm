@@ -213,7 +213,7 @@ impl Game {
         })
     }
 
-    /// True once the final card has finished.
+    /// True after the prologue hands control back on the aqueduct.
     pub fn finished(&self) -> bool {
         self.sim.finished()
     }

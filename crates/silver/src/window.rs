@@ -72,16 +72,47 @@ fn pause_if_playing(ui: &mut Ui) {
     }
 }
 
+/// A small software version of the loading crystal, independent of fonts, assets,
+/// adapter selection and pipeline compilation. Coordinates follow the UI's 1080p canvas.
+fn first_paint(window: &Window, events: &sdl3::EventPump) -> Result<()> {
+    use sdl3::{pixels::Color, rect::Rect};
+    let mut surface = window.surface(events)?;
+    let (w, h) = (surface.width() as i32, surface.height() as i32);
+    let scale = (h as f32 / 1080.0).min(w as f32 / 1920.0);
+    let px = |v: f32| (v * scale).round() as i32;
+    let (x, y) = (w / 2, h / 2 - px(30.0));
+    surface.fill_rect(None, Color::RGB(12, 22, 39))?;
+    for radius in [62.0, 74.0] {
+        for i in 0..720 {
+            let a = i as f32 * std::f32::consts::TAU / 720.0;
+            let color = if i % 360 < 160 { Color::RGB(171, 208, 236) } else { Color::RGB(44, 64, 84) };
+            let size = px(1.5).max(1) as u32;
+            surface.fill_rect(Rect::new(x + px(radius * a.cos()), y + px(radius * a.sin()), size, size), color)?;
+        }
+    }
+    let tip = px(31.0).max(1);
+    for row in -tip..=tip {
+        let half = px(17.0 * (1.0 - row.abs() as f32 / tip as f32)).max(1) as u32;
+        surface.fill_rect(Rect::new(x - half as i32, y + row, half, 1), Color::RGB(182, 232, 255))?;
+        surface.fill_rect(Rect::new(x, y + row, half, 1), Color::RGB(79, 195, 247))?;
+    }
+    surface.finish()?;
+    Ok(())
+}
+
 pub fn run(mut settings: Settings, scenario: Scenario) -> Result<()> {
     let assets = slm_core::assets::root();
     ensure!(assets.join("locales").is_dir(), anyhow::anyhow!("no assets in {}", assets.display()).context(Failure::Files));
     let sdl = sdl3::init()?;
     let video = sdl.video()?;
-    let pads = sdl.gamepad()?;
+    // Use the native framebuffer for the first paint, before wgpu owns the window.
+    sdl3::hint::set("SDL_FRAMEBUFFER_ACCELERATION", "0");
+    let mut events = sdl.event_pump()?;
     // The title is the product name, identical in every language.
     let (width, height) = opening_size(&video);
     let mut window = video
         .window("Silver and the Last Meridian", width, height)
+        .hidden()
         .position_centered()
         .resizable()
         .high_pixel_density()
@@ -93,6 +124,15 @@ pub fn run(mut settings: Settings, scenario: Scenario) -> Result<()> {
     }
     window.set_fullscreen(settings.graphics.fullscreen)?;
 
+    window.show();
+    events.pump_events();
+    if let Err(e) = first_paint(&window, &events) {
+        log::warn!("initial loading frame: {e}");
+    }
+    // SAFETY: first_paint has dropped its only surface borrow. Do not mix SDL
+    // software presentation with the graphics backend on the same window.
+    unsafe { sdl3::sys::video::SDL_DestroyWindowSurface(window.raw()) };
+    let pads = sdl.gamepad()?;
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
     // SAFETY: `renderer` (which owns the surface) is dropped before `window`: it is declared later.
     let surface = unsafe {
@@ -119,7 +159,6 @@ pub fn run(mut settings: Settings, scenario: Scenario) -> Result<()> {
     let mut session: Option<Session> = None;
     let mut _playback = None;
     let mut input = InputMapper::new();
-    let mut events = sdl.event_pump()?;
     let started = Instant::now();
     let mut last = started;
     let mut fullscreen = settings.graphics.fullscreen;
@@ -203,7 +242,7 @@ pub fn run(mut settings: Settings, scenario: Scenario) -> Result<()> {
         }
         if let Some(s) = &mut session {
             // The title screen keeps the world alive; menus opened during play freeze it.
-            let running = playing || ui.screen() == Screen::Title || s.game.finished();
+            let running = playing || ui.screen() == Screen::Title;
             let step = if running { dt } else { 0.0 };
             let game_input = if playing {
                 frame_input
@@ -237,12 +276,6 @@ pub fn run(mut settings: Settings, scenario: Scenario) -> Result<()> {
             }
             // Nothing slides while the world stands still, not even when the audio menu can be heard.
             s.audio.rub(if running { s.stage.rubs() } else { &[] });
-            if playing && s.game.finished() {
-                ui.show(Screen::Credits);
-                progress = None;
-                preferences::clear_progress();
-                ui.offer_continue(false);
-            }
         }
         let empty = SceneFrame { time, dt, ..SceneFrame::default() };
         let (scene, hud) = match &session {

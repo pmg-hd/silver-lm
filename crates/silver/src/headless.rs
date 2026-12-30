@@ -113,6 +113,7 @@ pub fn run(mut settings: Settings, scenario: Scenario, options: &Options) -> Res
         game.debug_teleport(checkpoint);
     }
 
+    let started_after_prologue = game.finished();
     let frame = 1.0 / options.fps as f32;
     let dt = frame * options.speed;
     let aspect = options.size.0 as f32 / options.size.1 as f32;
@@ -203,7 +204,9 @@ pub fn run(mut settings: Settings, scenario: Scenario, options: &Options) -> Res
                 child.stdin.as_mut().context("ffmpeg closed its input")?.write_all(image.as_raw())?;
             }
         }
-        if game.finished() {
+        // Capture the handoff as well as the flight. Once control returns the
+        // bot has finished its route and the chapter card is still fading in.
+        if !started_after_prologue && game.finished() && game.view().hud.card.is_none() {
             println!("prologue finished at t={time:.1}s");
             break;
         }

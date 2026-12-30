@@ -19,6 +19,7 @@ pub use props::pistol_holster;
 mod sanctum;
 mod scene;
 mod skyline;
+mod valley;
 mod temple;
 
 use glam::{Mat4, Vec3};

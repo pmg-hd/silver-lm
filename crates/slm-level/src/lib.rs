@@ -247,6 +247,7 @@ pub enum CheckpointId {
     EscapeStart,
     EscapeMiddle,
     EscapeSwing,
+    Aqueduct,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -606,7 +607,14 @@ fn build() -> Layout {
     b.aabb("escape_beam", LeaningSlab, [-3.2, 3.2], [5.15, 9.0], [-257.6, -256.4]);
     b.aabb("escape_glyph_wall", GlyphWall, [-3.3, -2.3], [0.5, 9.4], [-276.5, -262.6]);
     b.floor("tower_balcony", [-6.0, 6.0], [-348.0, -333.0], 12.0, 6.0);
-    b.aabb("tower_rail", Railing, [-6.0, 6.0], [12.0, 12.95], [-348.0, -347.6]);
+    for x in [[-6.0, -1.4], [1.4, 6.0]] {
+        b.aabb("tower_rail", Railing, x, [12.0, 12.95], [-348.0, -347.6]);
+    }
+    b.aabb("sluice_gate", Wall, [-3.6, 3.6], [AQUEDUCT_Y, AQUEDUCT_Y + 6.8], [-432.0, -431.2]);
+    b.floor("aqueduct", [-3.5, 3.5], [-432.0, -376.0], AQUEDUCT_Y, 1.2);
+    for x in [[-3.5, -3.1], [3.1, 3.5]] {
+        b.aabb("channel_wall", Railing, x, [AQUEDUCT_Y, AQUEDUCT_Y + 0.8], [-432.0, -376.0]);
+    }
     for x in [-5.0, 5.0] {
         for z in [-335.0, -346.0] {
             b.drum("tower_column", Column, Vec3::new(x, 12.0, z), 0.5, 6.5);
@@ -685,6 +693,7 @@ fn build() -> Layout {
             position: Vec3::new(0.0, 14.5, -333.4),
             landing: Some(Vec3::new(0.0, 12.0, -334.6)),
         },
+        GrapplePoint { kind: GrappleKind::Swing, position: AQUEDUCT_RING, landing: None },
     ];
 
     let slab = |z0: f32, z1: f32, y: f32| Zone::new(Vec3::new(-8.0, y - 1.0, z1), Vec3::new(8.0, y + 5.0, z0));
@@ -707,6 +716,7 @@ fn build() -> Layout {
         point(CheckpointId::EscapeStart, slab(-230.0, -239.0, 4.0), [0.0, 4.0, -234.0]),
         point(CheckpointId::EscapeMiddle, slab(-275.0, -280.0, 4.0), [0.0, 4.0, -276.5]),
         point(CheckpointId::EscapeSwing, slab(-311.0, -317.5, 4.5), [0.0, 4.5, -312.5]),
+        point(CheckpointId::Aqueduct, slab(-376.0, -432.0, AQUEDUCT_Y), [0.0, AQUEDUCT_Y, -390.0]),
     ];
 
     Layout {
@@ -762,9 +772,12 @@ fn build() -> Layout {
             Vec3::new(2.8, 5.0, -237.0),
         ],
         finale: Zone::new(Vec3::new(-6.0, 11.0, -348.0), Vec3::new(6.0, 18.0, -337.0)),
-        aurelia: Vec3::new(60.0, 10.0, -1150.0),
+        aurelia: Vec3::new(60.0, -68.0, -1150.0),
     }
 }
+
+pub const AQUEDUCT_Y: f32 = -8.0;
+pub const AQUEDUCT_RING: Vec3 = Vec3::new(0.4, 6.5, -367.0);
 
 /// Height under which a fall is a failure for a given `z`.
 pub fn kill_height(z: f32) -> f32 {

@@ -127,7 +127,7 @@ fn floor(canvas: &mut Canvas, solid: &Solid, h: Vec3, r: &mut Rng) {
         }
     }
     match solid.name {
-        "soren_balcony" | "hall_floor" | "tower_balcony" => {}
+        "soren_balcony" | "hall_floor" | "tower_balcony" | "aqueduct" => {}
         "corridor_floor" | "upper_terrace" => {
             let extent = move |a: f32| {
                 let d = Vec2::from_angle(a).abs();

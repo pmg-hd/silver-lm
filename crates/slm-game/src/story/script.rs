@@ -60,6 +60,7 @@ pub enum Cue {
     BridgeSwing,
     Tower,
     Finale,
+    Departure,
     // --- Barks ---
     TrooperSuspicious,
     TrooperAlert,

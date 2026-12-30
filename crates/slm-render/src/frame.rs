@@ -340,7 +340,7 @@ pub fn build(inputs: &FrameInputs<'_>) -> (FrameUniforms, History) {
         ambient_up: v(palette.ambient_up),
         ambient_side: v(palette.ambient_side),
         ambient_down: v(palette.ambient_down),
-        fog: Vec4::new(0.0021, 0.045, -26.0, 0.90),
+        fog: Vec4::new(0.0017, 0.036, -55.0, 0.90),
         wind: atmosphere.wind.extend(atmosphere.wind.length()),
         atmosphere: Vec4::new(
             atmosphere.fracture.clamp(0.0, 1.0),

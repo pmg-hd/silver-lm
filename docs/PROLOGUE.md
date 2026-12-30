@@ -72,6 +72,20 @@ Options → Gameplay → Hints: *Adaptive* (default), *Echoes only*, *Off*.
 | 11 | Fracture | The bridge falls | — | Every traversal move at speed; no hints, except the glyph of an obstacle that caused three falls in a row |
 | 12 | Balcony | Silver joins the echoes facing Aurelia. Title card | — | Once she steps onto the final balcony, the shot directs her last strides and the camera through the title. Restarting the checkpoint restores control. |
 
+### Handoff to Act 1
+
+The title stays on the balcony. As it fades, the camera moves in behind Silver, follows her
+off the cliff and swings out to show the gorge. The normal jump, grapple and landing motors
+run throughout. The aqueduct saves on touchdown. After the roll, the camera and controls
+belong to the player and the first chapter card appears. The broken bridge stays down.
+
+The current [Aqueduct Road](AURELIA.md#the-aqueduct-road) ends at the sluice. To preview
+the transition from the last escape checkpoint, use the normal headless bot.
+
+```sh
+cargo run -p silver -- --headless --checkpoint EscapeSwing --seconds 40 --every 30 --out target/arrival
+```
+
 ### First wall run
 
 The first low slab opens onto 13 m of level ground. Silver can finish a full slide, stand up

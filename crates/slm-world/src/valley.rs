@@ -1,0 +1,157 @@
+//! Terrain beyond the playable masonry. The gorge opens into a floodplain
+//! around Aurelia, with a gravel bar on the inside of the bend.
+
+use glam::{Mat4, Vec2, Vec3};
+use slm_core::math::{Rng, smoothstep};
+use slm_core::scene::WaterBody;
+
+use crate::garden::Grove;
+use crate::kit::noise::{fbm2, noise2};
+use crate::kit::{Canvas, Mat, at, at_yaw, sweep};
+use crate::organic::{boulder, bush};
+
+pub const RIVER: WaterBody = WaterBody {
+    center: Vec2::new(0., -290.),
+    half_extent: Vec2::new(225., 560.),
+    level: -27.,
+};
+
+fn elevation(p: Vec2) -> f32 {
+    let (x, z) = (p.x, p.y);
+    let bend = (z + 365.) * 0.036;
+    let wall = fbm2(p * 0.023, 80, 3);
+    let detail = noise2(p * 0.084, 32);
+    let ridge = fbm2(p * 0.009, 31, 4);
+    let city = smoothstep(165., 56., (z + 617.).abs());
+    let axis = (13. * bend.sin() + 6. * (bend * 2.1).sin()) * (1. - city) + 20. * city;
+    let side = (x - axis).abs();
+    let channel = side - (13. + 7. * bend.cos() + 124. * city + wall * 8.);
+    let banks = smoothstep(-8., 20., channel);
+    let cliffs = smoothstep(18., 59., channel + 12. * wall);
+    let foothills = 24. + 22. * ridge + 10. * wall + 2. * detail;
+    let mut y = RIVER.level - 4. + banks * (11. + 5. * wall + 2. * detail) + cliffs * foothills;
+    // The broad island is a single connected mass beneath the seven districts.
+    let town = (Vec2::new(x - 20., z + 617.) / Vec2::new(120., 74.)).length();
+    y = y.max(-34. + smoothstep(1.07, 0.83, town + 0.04 * wall) * (20. + 2. * detail));
+    // Long scalloped ridges and high, broken summits beyond the wooded slopes.
+    let outer = side.max((z + 270.).abs() - 296.);
+    let peaks = smoothstep(105., 455., outer + 64. * ridge);
+    y += peaks * (100. + 93. * ridge + 31. * wall.abs());
+    // Keep the ruins clear, including both flanks of the garden and training courts.
+    let near = smoothstep(-384., -342., z) * smoothstep(150., 113., z);
+    let clear = smoothstep(90., 31., x.abs()) * near;
+    y = y.min(70. - clear * 84. + peaks * 280.);
+    // A narrow shoulder meeting the far end of the aqueduct, then softer hills.
+    let shelf = smoothstep(-403., -439., z)
+        * smoothstep(-510., -455., z)
+        * smoothstep(28., 5., (x - 5. * bend.sin()).abs());
+    let approach = -34. + shelf * (27. + 2.0 * detail);
+    // Leave the collision deck clear and join the hillside at the sluice.
+    let deck =
+        smoothstep(13., 4., x.abs()) * smoothstep(-450., -431., z) * smoothstep(-354., -376., z);
+    y.max(approach).min(145. - 154. * deck)
+}
+
+fn canopy() -> Canvas {
+    let mut c = Canvas::default();
+    sweep(
+        c.on(Mat::Bark),
+        &[Vec3::NEG_Y * 0.45, Vec3::Y * 0.64],
+        5,
+        |t| 0.068 - 0.04 * t,
+        |_, _| [0.76, 0.72, 0.63, 1.],
+    );
+    c.place(&bush(1., false, 486), at(Vec3::Y * 0.47));
+    c
+}
+
+pub fn build() -> Vec<Grove> {
+    let mut land = Canvas::default();
+    let mut trees = Vec::new();
+    let mut shrubs = Vec::new();
+    let mut stones = Vec::new();
+    let mut r = Rng::new(0xADE1);
+    // Sample most densely directly under the route. Shared borders prevent cracks.
+    let xs: Vec<_> = (-84..=84)
+        .map(|i: i32| {
+            let d = i as f32;
+            d * (2.25 + (d / 38.).powi(2))
+        })
+        .collect();
+    let zs: Vec<_> = (-146..=124)
+        .map(|i: i32| {
+            let d = i as f32;
+            -290. + d * (3.0 + (d / 84.).powi(2))
+        })
+        .collect();
+    let mesh = land.on(Mat::Highland);
+    let stride = xs.len() as u32;
+    for (j, &z) in zs.iter().enumerate() {
+        for (i, &x) in xs.iter().enumerate() {
+            // Break up regular diagonals without crossing a neighbouring row.
+            let p = Vec2::new(x, z) + r.in_circle(0.64);
+            let (x, z) = (p.x, p.y);
+            let y = elevation(p);
+            let id = mesh.vertex(Vec3::new(x, y, z), Vec3::Y, p, [1.; 4]);
+            if i > 0 && j > 0 {
+                mesh.quad(id - stride - 1, id - 1, id, id - stride);
+            }
+        }
+    }
+    mesh.smooth_normals();
+    for v in &mut mesh.vertices {
+        let [x, y, z] = v.position;
+        let p = Vec2::new(x, z);
+        let normal = v.normal[1];
+        let patch = fbm2(p * 0.046, 88, 2);
+        let green = smoothstep(0.57, 0.89, normal + 0.18 * patch)
+            * smoothstep(-26., -20., y)
+            * smoothstep(112., 38., y);
+        let meadow = Vec3::new(0.34, 0.72, 0.29)
+            .lerp(Vec3::new(0.96, 1.24, 0.41), smoothstep(-0.38, 0.59, patch));
+        let rock = Vec3::new(0.66, 0.72, 0.78) * (1. + 0.22 * (0.6 * y + patch).sin());
+        let tint = rock
+            .lerp(meadow, green)
+            .lerp(Vec3::new(1.32, 1.08, 0.67), smoothstep(-22., -26., y))
+            .lerp(
+                Vec3::new(1.7, 1.86, 2.),
+                smoothstep(87., 140., y + patch * 21.),
+            );
+        v.color = tint.extend(1.).to_array();
+        // Talus at the foot of the crags. Mix shrubs into the sheltered,
+        // gentler banks without putting any on the masonry or in the river.
+        if z < -350. && z > -535. && x.abs() < 78. && x.abs() > 7. && y > -28. {
+            let xf = at_yaw(Vec3::new(x, y, z), r.range(0., std::f32::consts::TAU));
+            if normal < 0.76 || y < -24. {
+                let s = r.range(0.75, 2.55);
+                stones.push(xf * Mat4::from_scale(Vec3::splat(s)));
+            } else if r.unit() < 0.58 && y > -25.0 {
+                let s = r.range(1.2, 3.7);
+                shrubs.push(xf * Mat4::from_scale(Vec3::splat(s)));
+            }
+        }
+        if green < 0.62
+            || (x.abs() < 36. && z > -435.)
+            || (x.abs() < 9. && z > -500.)
+            || x.abs() > 207.
+            || (z + 620.).abs() < 75.
+            || y < -23.
+        {
+            continue;
+        }
+        let density = smoothstep(-0.22, 0.46, noise2(p * 0.031, 99));
+        if r.unit() < density * 0.31 {
+            let h = r.range(3.1, 7.8);
+            let xf = at_yaw(Vec3::new(x, y, z), r.range(0., std::f32::consts::TAU));
+            trees.push(xf * Mat4::from_scale(Vec3::new(h * 0.83, h, h * 0.83)));
+        }
+    }
+    let mut scree = Canvas::default();
+    boulder(&mut scree, Vec3::ZERO, Vec3::new(1.35, 0.86, 1.14), &mut r);
+    vec![
+        ("valley", land, vec![Mat4::IDENTITY]),
+        ("woodland", canopy(), trees),
+        ("river_shrubs", bush(1., false, 848), shrubs),
+        ("scree", scree, stones),
+    ]
+}

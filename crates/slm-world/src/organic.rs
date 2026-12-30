@@ -60,7 +60,7 @@ impl Rocks {
         });
     }
 
-    /// Floating mass of crags hanging from a flat footprint that something else covers. `extent`
+    /// Bedrock below a flat footprint that something else covers. `extent`
     /// maps a direction to the radius of the footprint, `depth` is the length of the longest crag.
     pub fn hang(
         &mut self,
@@ -78,14 +78,15 @@ impl Rocks {
             let size = (rim * r.range(0.26, 0.40)).clamp(0.8, 5.5);
             // Tangent-aligned slabs read as rock strata wrapped around the mass.
             let radius = (rim - size * 0.55).max(0.0) * t;
-            let long = depth * (1.0 - 0.72 * t.powf(1.4)) * r.range(0.72, 1.08);
+            let long = (depth * (1.0 - 0.72 * t.powf(1.4)) * r.range(0.72, 1.08))
+                .max(center.y + 36.0);
             let half = Vec3::new(
                 size * r.range(0.8, 1.2),
                 long * 0.5,
                 size * r.range(0.7, 1.0),
             );
             let top = center + d * radius - Vec3::Y * r.range(0.0, 0.35);
-            self.crag(top, half, -d * long * 0.16 * t, r);
+            self.crag(top, half, d * size * 0.55 * t, r);
             if t < 0.8
                 && let Some(crag) = self.0.last_mut()
             {

@@ -135,6 +135,10 @@
         (key: "line.finale.mine", speaker: Silver, delay: 0.8, duration: 2.0),
     ]),
 
+    (on: Departure, priority: Story, lines: [
+        (key: "line.departure", speaker: Silver, duration: 3.6),
+    ]),
+
     // --- Barks -------------------------------------------------------------------------------
     (on: TrooperSuspicious, priority: Bark, once: false, pick: One, every: 8.0, lines: [
         (key: "line.trooper.what", speaker: Trooper, duration: 1.6),

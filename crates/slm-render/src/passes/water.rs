@@ -117,7 +117,12 @@ fn grid(quality: Quality, body: &WaterBody, eye: Vec3) -> (u32, u32) {
     };
     let away = (Vec2::new(eye.x, eye.z) - body.center).abs() - body.half_extent;
     let doublings = (away.max_element() / 14.0).max(1.0).log2().floor().min(3.0);
-    let cell = cell * doublings.exp2();
+    let cell = if body.half_extent.max_element() > 100.0 {
+        // The distant river never needs a swimming pool's ripple density.
+        3.0
+    } else {
+        cell * doublings.exp2()
+    };
     let count = |half: f32| ((half * 2.0 / cell).ceil() as u32).clamp(2, 512);
     (count(body.half_extent.x), count(body.half_extent.y))
 }
@@ -277,8 +282,11 @@ impl WaterPass {
 
     fn nearest_index(&self, camera: Vec3) -> Option<usize> {
         let distance = |lake: &Lake| {
-            let (center, radius) = lake.sphere();
-            center.distance(camera) - radius
+            // Distance to the water itself. A river's bounding sphere can
+            // contain the entire level, including a smaller lake above it.
+            let b = &lake.body;
+            let delta = (Vec2::new(camera.x, camera.z) - b.center).abs() - b.half_extent;
+            delta.max(Vec2::ZERO).length_squared() + (camera.y - b.level).powi(2)
         };
         (0..self.lakes.len())
             .min_by(|&a, &b| distance(&self.lakes[a]).total_cmp(&distance(&self.lakes[b])))

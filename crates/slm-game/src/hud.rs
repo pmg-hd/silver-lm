@@ -32,7 +32,8 @@ fn hand(sim: &Sim) -> Option<GrappleMarker> {
 pub fn model(sim: &Sim) -> HudModel {
     let player = &sim.player;
     let diving = player.oxygen < 0.995;
-    let grapple = hand(sim).filter(|_| player.grapple.is_idle() && sim.has_begun());
+    let grapple =
+        hand(sim).filter(|_| sim.finale.is_none() && player.grapple.is_idle() && sim.has_begun());
     HudModel {
         style: (player.arms.sword || player.arms.fists).then_some(player.style),
         styles_unlocked: if player.arms.pistols {

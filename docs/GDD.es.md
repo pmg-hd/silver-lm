@@ -12,9 +12,9 @@
 
 ## 1. Visión General y Lore
 
-### El Mundo: El Archipiélago de Aetheris
+### El mundo de Aetheris
 
-Hace siglos, una civilización que unía la ingeniería de piedra clásica con cristales de **éter azul** fracturó la gravedad del planeta al intentar ascender. En el presente, **Aetheris** no es un páramo destruido: es un mundo vivo, luminoso y en plena edad de oro, compuesto por continentes y archipiélagos flotantes sostenidos por una red de núcleos gravitacionales llamada **El Último Meridiano**.
+Hace siglos, una civilización que unía la ingeniería de piedra con cristales de **éter azul** construyó **El Último Meridiano**, una red de cinco núcleos que estabiliza la gravedad de Aetheris. Sus anillos aún se ven en el cielo sobre montañas, valles fluviales y pueblos prósperos. Los templos se alzan sobre riscos y los acueductos salvan gargantas profundas. Las islas se encuentran en ríos, lagos y mares.
 
 Sin embargo, el Meridiano ha comenzado a desestabilizarse. Ciudades prósperas, bosques de árboles colosales y llanuras de césped alto conviven ahora bajo la amenaza de una catástrofe inminente (**La Fractura**): si los cinco núcleos primarios colapsan, el cielo se desplomará sobre el mundo habitado.
 
@@ -47,9 +47,10 @@ Sin embargo, el Meridiano ha comenzado a desestabilizarse. Ciudades prósperas, 
 
 El juego combina **zonas vivas y habitadas** con **ruinas clásicas de exploración**.
 
-* **Aurelia, la Ciudad Suspendida (Hub principal):** Metrópolis luminosa de mármol blanco, canales de agua cristalina, mercados animados y puentes de éter. Aquí Silver acepta misiones secundarias, mejora su equipo, cocina/sintetiza consumibles y cambia su apariencia.
-* **Llanuras y Bosques de las Corrientes:** Amplias zonas verdes con **césped dinámico y zonas de césped alto** que permiten cobertura y sigilo. Aldeas aliadas en peligro por temblores y patrullas del Sindicato.
-* **Los Templos del Alba (Ruinas):** Estructuras de piedra antigua flotantes, muros escalables, acertijos ambientales con el gancho de energía y guardianes mecánicos de piedra y plata.
+* **Los Templos del Alba (Ruinas):** Santuarios de piedra en lo alto de las sierras, muros escalables, acertijos ambientales con el gancho de energía y guardianes mecánicos de piedra y plata.
+* **[Camino del Acueducto](AURELIA.md#the-aqueduct-road):** Después del título, Silver salta desde el balcón, se balancea con el gancho y aterriza sobre el acueducto. El jugador recupera el control al terminar la voltereta. A partir de la esclusa, la senda prevista baja por la garganta, atraviesa un bosque de ribera y desemboca entre molinos y huertas. En el camino, las patrullas del Sindicato se refuerzan por oleadas. Silver conserva los puños, la espada y las pistolas. El último tramo hasta el puente sur transcurre en calma.
+* **[Aurelia](AURELIA.md) (Pueblo central del Acto 1):** Isla fluvial de canales, tejados azules y puentes de piedra. Silver puede recorrerla libremente desde su llegada, conversar, entablar relaciones, mejorar su equipo, preparar consumibles y cambiar su apariencia. Conserva el muelle y los accesos oeste, este y del Observatorio.
+* **Valle de las Corrientes:** Al oeste de Aurelia, una zona independiente de praderas, bosques y aldeas amenazadas por los temblores y el Sindicato. Los primeros encargos de los vecinos llevan a buscar objetos, cazar criaturas, rastrear desaparecidos y recuperar pertenencias. La hierba alta permite cubrirse y acercarse con sigilo.
 * **La Ciudadela Sumergida:** Ruinas medio inundadas con lagos detallados y secciones de **buceo** donde Silver explora cámaras submarinas, resuelve puzles de corriente y combate entre columnas.
 * **La Falla del Hierro:** Complejo industrial y minero controlado por el Sindicato. Escenario de tiroteos intensos con cobertura y secuencias de escape/derrumbe estilo *Uncharted*.
 
@@ -67,7 +68,7 @@ El juego combina **zonas vivas y habitadas** con **ruinas clásicas de exploraci
 
 * **Parkour ágil:** Saltos encadenados, carrera breve por paredes, agarre automático de cornisas, deslizamiento por pendientes de piedra y volteretas de aterrizaje.
 * **Soga y Gancho de Energía:** Integrado en sus brazales plateados (proyecta un haz de energía celeste).
-* *En exploración:* Columpiarse entre islas, escalar salientes altos y tirar de mecanismos.
+* *En exploración:* Cruzar gargantas de un balanceo, escalar salientes altos y tirar de mecanismos.
 * *En combate:* Atraerse rápidamente hacia enemigos distantes para iniciar un combo cuerpo a cuerpo, o arrancar escudos.
 
 
@@ -206,7 +207,7 @@ El motor está diseñado desde cero para escalar desde GPUs integradas/móviles 
 1. **Prototipo Base (Vertical Slice Técnica):** Ventana SDL3 + `wgpu` en Rust, carga del modelo 3D de Silver con *cel-shading* anime, shader metálico PBR en su armadura, físicas básicas de pelo y escenario de prueba con césped interactivo y un lago con agua detallada.
 2. **Core Gameplay Loop:** Controles de movimiento, parkour, soga/gancho de energía, transición fluida entre espada (*parry*/esquiva) y *dual pistols* + cobertura básica y sistema de humedad (*wetness*).
 3. **UI Moderna y Opciones Gráficas:** Menú animado con SDF, panel completo de configuración gráfica (incluyendo el ajuste de reflejos metálicos) y primera versión del *Frame Generation* nativo.
-4. **Contenido y Lore (Acto 1):** Construcción de *Aurelia*, una zona de ruinas (*Templo del Alba*), enemigos básicos del Sindicato y el primer enfrentamiento contra Soren Halberg.
+4. **Contenido y Lore (Acto 1):** Tras el *Templo del Alba*, construir primero el camino de llegada y el pueblo de *Aurelia*. Después, abrir el *Valle de las Corrientes* para los primeros encargos. El acto culmina con el duelo contra Soren Halberg.
 5. **Portabilidad y Pulido:** Optimización de memoria/LODs, pruebas en Linux, compilación para macOS (Metal) y adaptación de UI/controles táctiles para Android.
 
 # *Silver and the Last Meridian* — Addendum a la Spec (GDD/TDD)

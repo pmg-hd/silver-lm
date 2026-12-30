@@ -139,7 +139,9 @@ impl Sim {
         let view = self.camera.direction();
         // During a perfect dodge the world is slow and Silver is not.
         let haste = self.combat.tempo.haste();
-        if self.finale.is_some() {
+        if let Some(t) = self.story.departure {
+            self.descend(t, dt);
+        } else if self.finale.is_some() {
             self.walk_to_horizon(dt);
         } else {
             self.controls.step(view.yaw, dt * haste);
@@ -273,6 +275,9 @@ impl Sim {
         // The arena is no part of the journey, and must not be saved as if it were.
         let journey = !self.scenario.is_arena();
         if journey && under.is_some() && !duelling && self.level.reach_checkpoint(feet) {
+            if self.level.checkpoint == CheckpointId::Aqueduct {
+                self.level.end_escape();
+            }
             self.events.push(GameEvent::Checkpoint);
         }
 
@@ -327,7 +332,7 @@ impl Sim {
 
         if let Some(t) = &mut self.finale {
             *t += dt;
-        } else if under.is_some() && slm_level::layout().finale.contains(feet) {
+        } else if under.is_some() && !self.story.finished() && slm_level::layout().finale.contains(feet) {
             // The shot can start partway through a rendered frame, even in a dodge or slide.
             // Keep only the momentum towards the mark and discard held and buffered actions.
             let toward = flat(Story::BALCONY_MARK - feet).normalize_or_zero();
@@ -360,6 +365,45 @@ impl Sim {
             let horizon = yaw_of(slm_level::layout().aurelia - self.player.pos);
             self.player.yaw = damp_angle(self.player.yaw, horizon, 7.0, dt);
         }
+    }
+
+    /// Direct the normal jump, grapple, swing and landing motors in world space.
+    /// Trigger each beat by position rather than by render frame or camera heading.
+    fn descend(&mut self, t: f32, dt: f32) {
+        use slm_core::input::{Buttons, InputFrame};
+        let p = &mut self.player;
+        let mut input = InputFrame {
+            device: self.controls.device,
+            ..Default::default()
+        };
+        if t >= 3.4 && self.level.checkpoint != CheckpointId::Aqueduct {
+            input.move_axis = glam::Vec2::Y;
+            if p.pos.z <= -347.45 && p.pos.y > 11.0 {
+                input.held = Buttons::JUMP;
+                if p.grounded() {
+                    input.pressed = Buttons::JUMP;
+                }
+            }
+            if p.pos.y < 6.0
+                && p.pos.z > slm_level::AQUEDUCT_RING.z
+                && p.vel.y < 0.0
+                && p.grapple.is_idle()
+            {
+                let ring = self
+                    .level
+                    .hooks()
+                    .find(|h| h.position == slm_level::AQUEDUCT_RING)
+                    .expect("the road has a swing ring");
+                p.grapple.fire(p.bracer(), ring, &mut self.events);
+            }
+            if let State::Swing(swing) = p.state
+                && swing.angle(p.pos) > 0.48
+            {
+                input.pressed = Buttons::JUMP;
+            }
+        }
+        self.controls.frame(&input);
+        self.controls.step(0.0, dt);
     }
 
     fn step_failure(&mut self, dt: f32) {
@@ -458,7 +502,11 @@ impl Sim {
     /// Pause menu: back to the last checkpoint, healthy.
     pub fn restart_checkpoint(&mut self) {
         let spot = self.checkpoint_spot();
-        self.level.restore_bridge();
+        if self.level.checkpoint == CheckpointId::Aqueduct {
+            self.level.end_escape();
+        } else {
+            self.level.restore_bridge();
+        }
         self.rescue.reset(spot);
         combat::restart(self);
         self.reset_arena();
@@ -511,9 +559,11 @@ impl Sim {
         }
         if past(CheckpointId::EscapeStart) {
             self.enemies.skip(Encounter::Warden, &mut self.physics);
-        }
-        if past(CheckpointId::EscapeStart) {
-            self.level.start_escape(&mut self.events);
+            if id == CheckpointId::Aqueduct {
+                self.level.end_escape();
+            } else {
+                self.level.start_escape(&mut self.events);
+            }
         }
         self.story.start_from(id);
         // Moved solids have to be in place before anybody stands on them.

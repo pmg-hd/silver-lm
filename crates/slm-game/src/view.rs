@@ -61,7 +61,7 @@ impl Snapshot {
         sim.debris.props(&sim.physics, &mut props);
         let layout = slm_level::layout();
         let mut silver = player.view(camera.forward);
-        if sim.finale.is_some() {
+        if sim.finale.is_some() && sim.story.departure.is_none() {
             silver.body.look_at = Some(layout.aurelia);
         }
         // The blade glows with the chain, and more while a heavy cut is held.
@@ -114,7 +114,7 @@ fn music_area(sim: &Sim) -> MusicArea {
     let z = sim.player.pos.z;
     if !sim.has_begun() {
         MusicArea::Title
-    } else if sim.finale.is_some() {
+    } else if sim.finale.is_some() || sim.finished() {
         MusicArea::Resolution
     } else if sim.level.escape_time().is_some() {
         MusicArea::Escape

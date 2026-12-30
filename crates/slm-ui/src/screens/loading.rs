@@ -4,7 +4,7 @@ use std::f32::consts::TAU;
 
 use glam::Vec2;
 
-use crate::anim::{Feel, Spring, smooth};
+use crate::anim::{Feel, Spring};
 use crate::draw::{Align, Rect, Shape};
 use crate::theme::*;
 use crate::widgets::Cx;
@@ -28,8 +28,6 @@ impl Loading {
         let glow = Rect::centered(center, Vec2::splat(120.0));
         canvas.add(Shape::round(glow, 60.0).soft(150.0).fill(AETHER.fade(0.16)));
 
-        let appear = smooth(0.0, 0.7, cx.age);
-        let saved = canvas.push(Vec2::ZERO, appear);
         // Orbits turn at different speeds, like the armillary rings behind the logo.
         for (radius, speed, sweep, alpha) in [(74.0, 0.55, 0.30, 0.8), (62.0, -0.38, 0.22, 0.5)] {
             canvas.add(Shape::ring(center, radius, 1.2).fill(SILVER.fade(0.14)));
@@ -66,6 +64,5 @@ impl Loading {
             Align::Center,
             MUTED,
         );
-        canvas.pop(saved);
     }
 }

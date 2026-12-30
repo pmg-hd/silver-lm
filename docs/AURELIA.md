@@ -1,8 +1,78 @@
-# Aurelia — hub city
+# Aurelia — the road and the river town
 
-The first inhabited place and the home of Act 1: quests start and end here, shops live here and every
-later region is reached from here. It is dense rather than large: crossed in about two minutes at a
-run, with something to look at every five metres.
+The first playable stretch after the [prologue](PROLOGUE.md#beats) reaches the sluice
+on the aqueduct. The rest of the approach, the town and the field quests described below
+are planned. The valley west of town is a separate design area.
+
+## The Aqueduct Road
+
+The title plays over the balcony. The echoes fade, Silver speaks, runs and jumps off
+the ledge. She catches the ring under a ruined arch and releases it above the river.
+The player takes over on the aqueduct after her landing roll. Continue starts here too.
+
+The temple, the gorge and the first four spans of the road share one scene. The
+distant town is a scenic model. Decide how to load the walkable town when its
+approach is built. The closed sluice marks the current end of the playable road.
+
+### Beyond the sluice (planned)
+
+As the way opens, the lamps go dark **from the temple down to the bridge**. A single
+warm light comes back on at the far end. It starts to move. Follow the water all the
+way to town. Frame the observatory between the arches whenever the road opens up.
+
+The Syndicate is withdrawing after Soren took the readings. Its rear guard is stripping the
+blue conductors out of the lamp posts. The player can see what the soldiers are doing before
+the first blow. Leave a few empty sockets farther downhill to point the way.
+
+### First playtest route
+
+Aim for 8–12 minutes at an exploratory pace. Counts and times are starting points for playtests.
+Carry over health, inventory, weapons, style and learnt moves. Offer supplies at the keeper's hut.
+
+| Stretch | Terrain and action | Rhythm |
+| --- | --- | --- |
+| Keeper's steps | Descend pale limestone ledges in the spray. A broken arch offers an optional grapple shortcut alongside the stairs. Look through it to see the southern crossing. | 1 min to get one's bearings |
+| Stonecutters' yard | Three troopers dismantle a lamp. Four more climb out of the cutting when a sentry whistles. Crates and a low retaining wall give Silver room to throw one soldier into the next. | 2 min, close enough for fists |
+| Alder ravine | The channel splits around tree roots and fern banks. A high maintenance walk and a ford converge at a sawmill. Hear the saw stop before seeing the patrol. | 1 min to explore and choose an approach |
+| Sawmill | Four soldiers in the log yard, then two riflemen on the loading dock and three troopers from the timber shed. Cut through the group with the sword, shoot across the stream or climb straight up to the riflemen. | 2–3 min, switching ranges |
+| Millrace | Three soldiers wheel away the last spool of copper. Four more and two drones cover them from the sluice. The dry channel lets Silver close under cover. The towpath gives a clear line of fire. | 2–3 min, one last mixed fight |
+| Orchards and south bridge | The wheel starts turning again. Below the last bend, apple trees give way to reeds, laundry and moored boats. The moving light is a woman lighting the bridge lamps by hand. | At least a minute of quiet at walking pace |
+
+Let the next group start moving when one fighter remains in the previous wave. Telegraph it
+with boots, a whistle or a shed door opening. Keep all styles available. Avoid a fresh tutorial,
+arena gates and a boss. Save at each approach and after the sluice. A retry restores that fight's
+starting resources. Never send pursuers across the orchard boundary or replay cleared waves on return.
+
+### The first conversation
+
+At the bridge the lamplighter has both hands full. She holds out a box of matches and asks
+Silver to shield the flame from the wind. She has no idea who Silver is. The player can help,
+ask about the blackout or keep walking. A traveller who helps learns the woman's name and
+gets a seat at her table in the market. Ask about the blackout and she points out that the
+lamps on the **opposite bank** went dark too. The soldiers never crossed the river.
+If Silver walks on, the lamplighter finishes her round and can be met at the market later.
+
+Let the player hear the market before they see it. Weapons stay sheathed from the bridge on.
+Keep the first view of the square free of quest prompts. The player can follow a paper boat
+to the quay, sit at the inn or climb to the observatory before speaking to anyone.
+
+## Terrain and production
+
+* Replace the prologue's distant islands and cloud floor with a continuous valley, cliff bases
+  and river. Keep the jump distances and silhouettes of the playable ruins. The old aqueduct
+  must reach the hillside, and each visible waterfall must have a source and a pool or river below.
+  Check both the first vista and final balcony against the walkable route.
+* Lay out the drainage, bends, sight lines, fighting space and both paths by hand in `slm-level`.
+  Extend the [garden's shared height field](../crates/slm-level/src/terrain.rs) in tiles for
+  terrain, collision and grass. Give arches, undercuts and overhanging rock their own geometry
+  and collision. Keep footwork, enemy silhouettes and the camera clear in combat.
+* In `slm-world`, blend exposed limestone into damp scree, moss and leaf litter by slope,
+  shade and distance to water. Scatter roots, broken slabs, reeds and orchard rows with fixed
+  seeds. Let alder seedlings appear upstream and old cut stones reappear in farm walls below.
+  Check transitions at ground level and from the high walk.
+* Commit small terrain parameters, reusable meshes and tiling materials. Generate dense detail
+  locally, instance repeated props and keep generated caches out of Git. Aim for under 20 MiB
+  per new source asset, leaving ample margin below 50 MiB. No LFS dependency.
 
 ## Promise to the player
 
@@ -10,9 +80,9 @@ run, with something to look at every five metres.
   whether it is a costume. How they talk to her changes with what she does, never all at once.
 * **Safe, with exceptions.** Weapons stay sheathed and nobody can be hurt. Only some quests bring
   danger, and then the street clears: people run indoors, music and light change.
-* **It floats, it does not threaten.** The city lies in a wide shallow bowl of water on top of a
-  floating island. Its rims are parapets, arcades, terraced gardens and pools, never bare edges. A
-  fall ends in a canal, and she climbs out wet. The abyss is only seen from two railed viewpoints.
+* **A town between two arms of the river.** The rocky northern end rises above the floodplain.
+  Terraced gardens descend to the canals and working quays. Steps at water level let Silver
+  climb out wet. From the gardens she can look back up the valley to the broken bridge.
 * **Parkour is a shortcut, never a toll.** Everywhere can be walked to by stairs and ramps. Roofs,
   awnings, canal walls and aether lamps are faster and hide things.
 
@@ -35,12 +105,15 @@ About 170 x 150 m and 22 m from the lowest canal to the highest terrace. North i
          [ Lantern market ]===|===[ Boatwrights' quay ]        -3 m
            covered lanes,   Grand canal   ferries, cranes, taverns
            shops, food        |
-                       [ Ferry landing ]                       -4 m
-                        arrival of Silver
+             [ Ferry landing ]--[ South bridge ]                -4 m
+                                       |
+                               [ Aqueduct Road ]
 ```
 
-* **Ferry landing**: where the prologue ends up. The ferry crosses the clouds, passes under the
-  water gate and moors; the camera never cuts and the player can walk on deck all the way.
+* **South bridge**: first arrival on foot. Turn left to the landing, right to the boatwrights
+  or follow the canal to the square.
+* **Ferry landing**: for later trips. The ferry passes under the water gate and moors.
+  The player can walk on deck throughout the crossing.
 * **Boatwrights' quay**: aether skiffs in dry dock, cranes, nets, a tavern with music.
 * **Lantern market**: striped awnings, stalls of fruit, cloth, pottery, crystals; the shops.
 * **Sundial square**: the heart. A sundial fountain whose shadow is wrong since the tremors began,
@@ -60,19 +133,21 @@ Every region hangs from a gate that can be seen, heard about and approached from
 
 | Gate | Region | Opens |
 | --- | --- | --- |
-| West gate, a counterweight lift | The valley of the Currents: villages, tall grass | First main quest |
+| South bridge | Aqueduct Road and the temple steps | First arrival, both ways thereafter |
+| West gate, a counterweight lift | Valley of the Currents, the first field quests | A Name on the Ledger |
 | East gate, a causeway | Mirror lake and the Sunken Citadel | After the valley |
-| Quay | Ferries back to the Temple of Dawn, later to further islands | From the start |
+| Quay | Ferry upstream to the foot of the temple, later to other river ports | After reaching town on foot |
 | Observatory | The Iron Fault, across a bridge that does not work yet | End of Act 1 |
 
-Travel is a short ride the player stays in control of, which is also when the next region loads. There
-is no loading screen. Regions remember what was done in them.
+Load the next region as Silver walks or rides towards it. Keep the player in control throughout
+the crossing. Regions remember what was done in them.
 
 ## Things to do
 
-1. **Main line, _A Name on the Ledger_**: the harbour clerk will not let her past the square without
-   a name on the ledger. She needs somebody to vouch for her. Three people can; each knows a piece of
-   why the lamps flicker together. It ends at the west gate.
+1. **Main line, _A Name on the Ledger_**: the west lift carries registered workers and guests.
+   The harbour clerk accepts a reference from the lamplighter, a boatwright or the innkeeper.
+   Ask any one of them. Each has a different clue about the blackout. Registration opens the
+   lift whenever the player wants to leave. The whole town is open before registration.
 2. **Side quests**, each about a person: a lamplighter who has lost the map of her own round; two
    rival cooks with the same grandmother's recipe; an old man who swears he saw a Valkyrie as a boy;
    a courier whose parcels arrive opened, which turns out to be the Syndicate, the first exception to
@@ -80,6 +155,18 @@ is no loading screen. Regions remember what was done in them.
 3. **Always there**: rooftop courier runs against the clock, relics to sell or give to the archive,
    music to listen to, a bench to sit on in every district, rumours that point to other regions.
 4. **Shops**: remedies, the aether smith, the tailor, curiosities, street food.
+
+## First field quests — Valley of the Currents
+
+Introduce the neighbours in town and let the player choose when to take work. Each lead sends
+Silver west into the valley. Keep every objective off the arrival road.
+
+| Neighbour | Job in the valley | Change on return |
+| --- | --- | --- |
+| Apothecary | Identify and gather silverleaf by its reflection in shaded pools. | The shop stocks a new salve. |
+| Orchard keeper | Hunt the shell beetles chewing through the irrigation gates. | Water reaches the market gardens again. |
+| Boatwright | Follow repair marks and ask ferrymen where the missing apprentice went. | The apprentice returns to work at the quay. |
+| Lamplighter | Recover her lost route map from a flooded tollhouse using the grapple. | She marks an old service way on Silver's map. |
 
 ## People
 
