@@ -45,6 +45,8 @@ Other combat lessons adapt to the situation.
   of its hint only runs during such blows and is much shorter, above all after a failed parry.
 * Between the Warden's attacks the grapple hint offers a shortcut while the shield is up.
   Sword hits keep the combo going and do not count as hesitation.
+* The Dawn Warden's final-phase slam flashes red 0.44 s before impact. The other
+  blows keep their 0.32 s warning.
 
 Options → Gameplay → Hints: *Adaptive* (default), *Echoes only*, *Off*.
 
@@ -99,6 +101,10 @@ guide comparing the two styles. The pistol altar introduces Artemis in a seven-s
 Both appear above the action while the player keeps moving. Keyboard prompts show the
 unlocked number keys and gamepad prompts show the horizontal directions on the D-pad.
 
+When at least two hostiles fight within 12 m of Silver, defeating each member of that
+group restores 1.5% of her maximum health, including the last opponent. This costs no vial.
+Staggers and temporary knockdowns give no health. A duel starts without this bonus.
+
 ### The relief
 
 All thirteen soldiers are posted around the tents at level load. As Silver passes the drill,
@@ -144,7 +150,8 @@ The bar drops immediately and briefly shows the health lost to a chain of hits.
 | Draw or holster the pistols (Artemis) | 2 | D-pad right |
 | Primary attack | Left mouse | X / □ |
 | Heavy attack (launcher, plunge) | R | Y / △ |
-| Parry / hold sword guard against frontal fire | Q | LB / L1 |
+| Parry or hold to guard with fists or sword | Right mouse | LB / L1 |
+| Parry with pistols (also works with fists) | Q | LB / L1 |
 | Aim pistols / fire | Right mouse / left mouse while aiming | LT / RT |
 | Energy grapple | F | RB / R1 |
 | Interact | E | D-pad down |

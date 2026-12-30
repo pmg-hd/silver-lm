@@ -181,6 +181,7 @@ impl Sim {
         self.combat.begin();
         self.player.timing_assist = self.gameplay.timing_assist;
         self.player.select_style(&mut self.controls);
+        self.controls.route_guard(self.player.style);
         if self.player.grounded()
             && (self.combat.fighting
                 || foes

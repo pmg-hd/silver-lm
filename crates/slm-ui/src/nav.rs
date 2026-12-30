@@ -112,7 +112,7 @@ impl Nav {
             right,
             accept: input.pressed(Buttons::UI_ACCEPT),
             back: input.pressed(Buttons::UI_BACK | Buttons::PAUSE),
-            previous_tab: input.pressed(Buttons::PARRY),
+            previous_tab: input.pressed(Buttons::ALT_PARRY | Buttons::PARRY),
             // The d-pad already navigates, so INTERACT only counts as a key.
             next_tab: input.pressed(if keyboard {
                 Buttons::INTERACT

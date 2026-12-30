@@ -249,7 +249,7 @@ pub fn tab_glyphs(device: InputDevice) -> [Glyph; 2] {
         Buttons::GRAPPLE
     };
     [
-        glyphs::for_button(Buttons::PARRY, device),
+        glyphs::for_button(Buttons::ALT_PARRY, device),
         glyphs::for_button(next, device),
     ]
 }

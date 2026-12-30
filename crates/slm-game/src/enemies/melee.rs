@@ -30,7 +30,7 @@ impl Enemy {
         let dt = scene.dt;
         let now = self.time;
         let passed = |moment: f32| now >= moment && now - dt < moment;
-        if passed(swing.contact - t::PARRY_LEAD) {
+        if passed(swing.contact - swing.warning) {
             let blade = self.pos
                 + Vec3::Y * self.stance().height * 0.82
                 + yaw_forward(self.yaw - 0.7) * (self.stance().radius + 0.35);

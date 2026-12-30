@@ -4,6 +4,7 @@ use glam::{Vec2, Vec3};
 use slm_core::input::{Buttons, InputDevice, InputFrame};
 use slm_core::math::yaw_forward;
 use slm_core::settings::ControlSettings;
+use slm_core::view::CombatStyle;
 
 /// How long a press is remembered while the current move cannot be cancelled yet.
 pub const BUFFER: f32 = 0.15;
@@ -176,7 +177,7 @@ impl Controls {
     }
 
     const COMBAT: Buttons = Buttons::from_bits_retain(
-        Buttons::LIGHT.bits() | Buttons::HEAVY.bits() | Buttons::PARRY.bits()
+        Buttons::LIGHT.bits() | Buttons::HEAVY.bits() | Buttons::PARRY.bits() | Buttons::ALT_PARRY.bits()
         | Buttons::AIM.bits() | Buttons::FIRE.bits() | Buttons::LOCK_ON.bits()
         | Buttons::GRAPPLE.bits() | Buttons::SWORD.bits() | Buttons::PISTOLS.bits());
 
@@ -203,6 +204,34 @@ impl Controls {
         self.released.intersects(button)
     }
 
+    /// The pad's shoulder is always PARRY. Resolve shared keyboard and mouse
+    /// controls after a weapon toggle so a simultaneous click uses the new style.
+    pub(crate) fn guard_shortcuts(&self, style: CombatStyle) -> Buttons {
+        match style {
+            CombatStyle::Sword => Buttons::AIM,
+            CombatStyle::Unarmed if self.device == InputDevice::KeyboardMouse => {
+                Buttons::AIM | Buttons::ALT_PARRY
+            }
+            CombatStyle::Unarmed | CombatStyle::Pistols => Buttons::ALT_PARRY,
+        }
+    }
+
+    pub(crate) fn route_guard(&mut self, style: CombatStyle) {
+        let shortcuts = self.guard_shortcuts(style);
+        if let Some(source) = (self.pressed & shortcuts).iter().next() {
+            // One buffered press, even if both shortcuts went down together.
+            // A change of style while holding the button never creates a fresh parry.
+            self.redirect_press(source, Buttons::PARRY);
+        }
+    }
+
+    fn redirect_press(&mut self, source: Buttons, action: Buttons) {
+        self.pressed.insert(action);
+        self.renew(action);
+        self.since[index(action)] = 0.0;
+        self.meant[index(action)] = self.meant(source);
+    }
+
     /// Sprint requested, by holding or toggling, and actually going somewhere.
     pub fn sprint(&self) -> bool {
         (if self.settings.toggle_sprint {
@@ -220,10 +249,7 @@ impl Controls {
             self.combat_crouch = true;
             self.combat_dodge = true;
             self.forget(Buttons::CROUCH);
-            self.pressed.insert(Buttons::DODGE);
-            self.renew(Buttons::DODGE);
-            self.since[index(Buttons::DODGE)] = 0.0;
-            self.meant[index(Buttons::DODGE)] = self.meant(Buttons::CROUCH);
+            self.redirect_press(Buttons::CROUCH, Buttons::DODGE);
         }
     }
 

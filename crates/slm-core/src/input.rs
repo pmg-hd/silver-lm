@@ -18,7 +18,7 @@ bitflags! {
         const LIGHT     = 1 << 3;
         const HEAVY     = 1 << 4;
         const PARRY     = 1 << 5;
-        /// Hold to raise both pistols.
+        /// Hold to raise both pistols. The right mouse button guards in melee.
         const AIM       = 1 << 6;
         /// Dedicated pistol trigger. The primary attack (LIGHT) also fires with pistols drawn.
         const FIRE      = 1 << 7;
@@ -27,6 +27,8 @@ bitflags! {
         const HEAL      = 1 << 10;
         const LOCK_ON   = 1 << 11;
         const PAUSE     = 1 << 12;
+        /// Keyboard parry when the sword is stowed. Also selects the previous menu tab.
+        const ALT_PARRY = 1 << 13;
         /// Toggle the named weapon. Selecting the equipped weapon frees both hands.
         const SWORD     = 1 << 14;
         const PISTOLS   = 1 << 15;

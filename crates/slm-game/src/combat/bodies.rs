@@ -72,20 +72,11 @@ pub fn step(sim: &mut Sim) {
             broken.extend(meet_world(sim, &flight, &touch));
         }
     }
-    let crowd = around(sim) >= t::CROWD;
+    let crowd = super::in_crowd(sim);
     sim.combat.tempo.watch(crowd);
     if sim.enemies.take_victory() {
         sim.combat.tempo.finale();
     }
-}
-
-/// Hostile foes that make a crowd of the fight.
-fn around(sim: &Sim) -> usize {
-    let feet = sim.player.pos;
-    sim.enemies
-        .iter()
-        .filter(|e| e.hostile() && e.pos.distance(feet) < t::CROWD_RANGE)
-        .count()
 }
 
 fn meet_others(sim: &mut Sim, flight: &Flight) {

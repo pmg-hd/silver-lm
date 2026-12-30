@@ -40,8 +40,9 @@ The full design is in [docs/PROLOGUE.md](docs/PROLOGUE.md).
 | Draw or holster the pistols (Artemis) | 2 | D-pad right |
 | Primary attack | Left mouse | X / □ |
 | Heavy attack (launcher, plunge) / reload pistols | R | Y / △ |
-| Parry / hold sword guard | Q | LB / L1 |
-| Aim pistols or hold sword guard / fire pistols | Right mouse / left mouse | LT / RT |
+| Parry or hold to guard with fists or sword | Right mouse | LB / L1 |
+| Parry with pistols (also works with fists) | Q | LB / L1 |
+| Aim pistols / fire pistols | Right mouse / left mouse | LT / RT |
 | Energy grapple | F | RB / R1 |
 | Interact | E | D-pad down |
 | Healing vial | V | D-pad up |
@@ -136,6 +137,7 @@ Useful options: `--lang en|es|ja`, `--preset low|medium|high|ultra`, `--help` fo
 ## Development
 
 * [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): crates, data flow, frame and rules.
+* [World art and review](docs/WORLD_ART.md) covers geometry, surface depth, vegetation and inspection cameras.
 * [docs/CHARACTERS.md](docs/CHARACTERS.md): skeleton, material names and secondary bones.
 * [docs/GDD.es.md](docs/GDD.es.md): original game design document (Spanish).
 

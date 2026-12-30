@@ -197,11 +197,16 @@ fn the_altar_only_grants_the_sword() {
     sim.player.arms = Default::default();
     sim.level.sword_in_altar = true;
     let mut pad = Pad::new(sim);
-    for button in [Buttons::HEAVY, Buttons::AIM | Buttons::FIRE] {
+    for button in [Buttons::HEAVY, Buttons::FIRE] {
         pad.hold(button, 0.2);
         assert_eq!(pad.motion(), Motion::Ground, "{button:?}");
     }
+    // The fist guard is available here, before either weapon.
+    pad.hold(Buttons::AIM | Buttons::FIRE, 0.2);
+    assert_eq!(pad.motion(), Motion::ParryStance);
+    assert!(!pad.sim.player.guns.aiming);
     assert!(pad.sim.combat.bullets.is_empty());
+    pad.wait(t::GUARD_MIN);
     pad.tap(Buttons::INTERACT);
     pad.wait(0.1);
     assert_eq!(pad.motion(), Motion::TakeSword);
@@ -706,6 +711,9 @@ fn the_last_phase_asks_for_a_dodge() {
         pad.step(Buttons::empty(), Vec2::ZERO);
         for event in pad.sim.events.drain(..) {
             if let GameEvent::EnemyTelegraph { unblockable, .. } = event {
+                let left = pad.sim.enemies.get(id).unwrap().contact_in().unwrap();
+                let expected = if unblockable { 0.44 } else { 0.32 };
+                assert!((left - expected).abs() <= STEP, "glint at {left} s");
                 if unblockable {
                     seen.1 += 1
                 } else {
@@ -723,9 +731,38 @@ fn the_last_phase_asks_for_a_dodge() {
             && sim.enemies.next_contact().is_some_and(|(_, s)| s < 0.08)
     });
     pad.acts = PlayerActs::empty();
-    pad.tap(Buttons::PARRY);
+    pad.tap(Buttons::AIM);
     pad.wait(0.1);
     assert!(pad.acts.contains(PlayerActs::HURT) && !pad.acts.contains(PlayerActs::PARRY_OK));
+}
+
+#[test]
+fn a_dodge_after_the_red_flash_avoids_the_dawn_wardens_slam() {
+    let mut pad = arena(4.0);
+    pad.wait(1.75);
+    let id = Encounter::Warden.first_id();
+    let warden = pad.sim.enemies.get_mut(id).unwrap();
+    warden.tear_shield(&mut pad.sim.events);
+    warden.phase = 3;
+    warden.act = Act::Swing(t::WARDEN_SLAM);
+    warden.time = 0.0;
+    pad.sim.events.clear();
+    pad.until(1.2, "red flash", |sim| {
+        sim.events.iter().any(|e| {
+            matches!(
+                e,
+                GameEvent::EnemyTelegraph {
+                    unblockable: true,
+                    ..
+                }
+            )
+        })
+    });
+    pad.wait(0.28);
+    pad.tap(Buttons::DODGE);
+    pad.wait(0.22);
+    assert!(pad.acts.contains(PlayerActs::DODGE_PERFECT));
+    assert!(!pad.acts.contains(PlayerActs::HURT));
 }
 
 // --- Syndicate ----------------------------------------------------------------------------------

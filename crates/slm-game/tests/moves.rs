@@ -515,6 +515,26 @@ fn a_dance_among_soldiers_who_fight_back() {
 // --- Counter ------------------------------------------------------------------------------------
 
 #[test]
+fn right_mouse_guards_with_fists_and_only_a_timed_press_strikes_back() {
+    for timed in [false, true] {
+        let mut ring = Ring::new(&[at(0.0, 1.6)]);
+        if !timed {
+            ring.pad.hold(Buttons::AIM, t::GUARD_MIN + 0.12);
+        }
+        ring.still = false;
+        ring.swing(0, 0.12);
+        ring.pad.hold(Buttons::AIM, 0.42);
+        let acts = ring.pad.acts;
+        assert!(acts.contains(PlayerActs::GUARD | PlayerActs::PARRY_OK));
+        assert_eq!(acts.contains(PlayerActs::COUNTER), timed);
+        assert_eq!(acts.contains(PlayerActs::PARRY_PERFECT), timed);
+        assert_eq!(ring.pad.sim.player.health == 1.0, timed);
+        assert_eq!(ring.health(0) < t::BRAWLER_HEALTH, timed);
+        assert!(!ring.pad.sim.player.guns.aiming);
+    }
+}
+
+#[test]
 fn one_hand_parry_answers_the_attacker_at_contact() {
     for (turn, lead) in [(0.0, t::PARRY_LEAD), (1.6, 0.10), (-1.6, 0.03)] {
         let mut ring = Ring::new(&[at(turn, 1.7), at(2.7, 4.5)]);

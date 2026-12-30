@@ -24,7 +24,7 @@ const KEYS: &[(Scancode, Buttons)] = &[
     (Scancode::C, Buttons::CROUCH),
     (Scancode::LCtrl, Buttons::DODGE),
     (Scancode::R, Buttons::HEAVY),
-    (Scancode::Q, Buttons::PARRY),
+    (Scancode::Q, Buttons::ALT_PARRY),
     (Scancode::_1, Buttons::SWORD),
     (Scancode::_2, Buttons::PISTOLS),
     (Scancode::F, Buttons::GRAPPLE),
@@ -425,11 +425,13 @@ mod tests {
     fn holding_a_key_presses_once() {
         let mut m = InputMapper::new();
         m.keys.push(Scancode::Q);
-        m.tapped = Buttons::PARRY;
+        m.tapped = key_buttons(Scancode::Q);
+        assert_eq!(m.tapped, Buttons::ALT_PARRY);
+        assert_eq!(pad_buttons(Button::LeftShoulder), Buttons::PARRY);
         let controls = ControlSettings::default();
-        assert!(m.frame(&controls, 0.016).0.pressed(Buttons::PARRY));
+        assert!(m.frame(&controls, 0.016).0.pressed(Buttons::ALT_PARRY));
         let (second, _) = m.frame(&controls, 0.016);
-        assert!(second.held(Buttons::PARRY) && !second.pressed(Buttons::PARRY));
+        assert!(second.held(Buttons::ALT_PARRY) && !second.pressed(Buttons::ALT_PARRY));
     }
 
     #[test]

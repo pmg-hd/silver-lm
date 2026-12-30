@@ -181,14 +181,11 @@ impl Player {
         };
         self.arms.remaining = FOLLOW_UP_WINDOW;
         self.style = next;
-        if !controls.pressed(Buttons::AIM) {
-            controls.forget(Buttons::AIM);
-        }
         // Putting the pair away never grants a free refill.
         self.guns.reload_left = 0.0;
         self.holster();
-        // Keep attacks pressed together with the toggle, discard old buffered inputs.
-        for button in [Buttons::LIGHT, Buttons::HEAVY] {
+        // Keep actions pressed together with the toggle, discard old buffered inputs.
+        for button in [Buttons::LIGHT, Buttons::HEAVY, Buttons::PARRY] {
             if !controls.pressed(button) {
                 controls.forget(button);
             }

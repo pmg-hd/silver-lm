@@ -319,6 +319,8 @@ pub fn binding(button: Buttons) -> (Physical, Physical) {
     } else if button == Buttons::HEAVY {
         (Key("R"), PadNorth)
     } else if button == Buttons::PARRY {
+        (MouseRight, PadL1)
+    } else if button == Buttons::ALT_PARRY {
         (Key("Q"), PadL1)
     } else if button == Buttons::AIM {
         (MouseRight, PadL2)

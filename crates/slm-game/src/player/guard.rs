@@ -177,11 +177,10 @@ impl Player {
     // --- Guard --------------------------------------------------------------------------------
 
     pub(super) fn try_guard(&mut self, ctx: &mut Ctx) -> bool {
-        let sword = self.style == CombatStyle::Sword && self.arms.sword;
-        let press = ctx.controls.take(Buttons::PARRY) | (sword && ctx.controls.take(Buttons::AIM));
+        let press = ctx.controls.take(Buttons::PARRY);
         // Return to cover after a roll, draw or riposte. Only a new press can
         // reflect a shot or start a counter.
-        let resume = sword
+        let resume = ctx.controls.guard_shortcuts(self.style).contains(Buttons::AIM)
             && ctx.controls.held(Buttons::AIM)
             && matches!(
                 self.state,
@@ -223,8 +222,7 @@ impl Player {
     }
 
     pub(crate) fn holding_guard(&self, controls: &crate::input::Controls) -> bool {
-        controls.held(Buttons::PARRY)
-            || (self.style == CombatStyle::Sword && controls.held(Buttons::AIM))
+        controls.held(Buttons::PARRY | controls.guard_shortcuts(self.style))
     }
 
     fn guard_recovery(&self) -> f32 {

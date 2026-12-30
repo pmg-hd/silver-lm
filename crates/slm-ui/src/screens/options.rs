@@ -156,6 +156,7 @@ const CONTROLS: &[Row] = &[
     Row::Binding(Bound::Button(Buttons::LIGHT), "bind.light"),
     Row::Binding(Bound::Button(Buttons::HEAVY), "bind.heavy"),
     Row::Binding(Bound::Button(Buttons::PARRY), "bind.parry"),
+    Row::Binding(Bound::Button(Buttons::ALT_PARRY), "bind.parry_pistols"),
     Row::Binding(Bound::Button(Buttons::AIM), "bind.aim"),
     Row::Binding(Bound::Button(Buttons::FIRE), "bind.fire"),
     Row::Binding(Bound::Button(Buttons::GRAPPLE), "bind.grapple"),
@@ -850,7 +851,7 @@ impl Options {
             Row::Binding(Bound::Button(Buttons::SWORD | Buttons::PISTOLS), _) => {
                 ("bind.style", None)
             }
-            Row::Binding(Bound::Button(Buttons::PARRY), key) => (key, None),
+            Row::Binding(Bound::Button(Buttons::PARRY | Buttons::ALT_PARRY), key) => (key, None),
             Row::Binding(..) => ("options.bindings", None),
             _ => return,
         };

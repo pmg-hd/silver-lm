@@ -127,6 +127,21 @@ fn guard_follows_a_locked_rifleman_beyond_melee_range() {
 }
 
 #[test]
+fn keyboard_parry_stays_available_without_the_sword_and_never_aims() {
+    for (style, guarded) in [
+        (Buttons::SWORD, false),
+        (Buttons::PISTOLS, true),
+        (Buttons::empty(), true),
+    ] {
+        let mut pad = Pad::new(clear_field());
+        pad.hold(style | Buttons::ALT_PARRY, 0.6);
+        assert_eq!(matches!(pad.sim.player.state, State::Guard { .. }), guarded);
+        assert_eq!(pad.acts.contains(PlayerActs::GUARD), guarded);
+        assert!(!pad.sim.player.guns.aiming);
+    }
+}
+
+#[test]
 fn right_mouse_reflects_then_covers_and_switches_to_pistol_aim() {
     let mut pad = Pad::new(clear_field());
     pad.tap(Buttons::SWORD);

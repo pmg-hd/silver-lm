@@ -136,6 +136,11 @@ fn draw(cx: &mut HudCx<'_>, prompt: Prompt, at: Vec2, towards: Vec2, grow: f32, 
     let parts: Vec<Glyph> = match prompt.glyph {
         PromptGlyph::Move => vec![Glyph::Move],
         PromptGlyph::Look => vec![Glyph::Look],
+        PromptGlyph::Press(Buttons::PARRY)
+            if cx.model.style == Some(slm_core::view::CombatStyle::Pistols) =>
+        {
+            vec![glyphs::for_button(Buttons::ALT_PARRY, device)]
+        }
         PromptGlyph::Press(b) | PromptGlyph::Hold(b) => vec![glyphs::for_button(b, device)],
         PromptGlyph::Combo(a, b) => {
             vec![glyphs::for_button(a, device), glyphs::for_button(b, device)]

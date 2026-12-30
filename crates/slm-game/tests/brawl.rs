@@ -276,6 +276,55 @@ fn fell_all(pad: &mut Pad, leave: usize) {
 }
 
 #[test]
+fn each_crowd_defeat_restores_a_little_health_once_including_the_last() {
+    let mut pad = arena(Drill::Waves);
+    pad.sim.place(slm_level::layout().arena_center, 0.0);
+    pad.sim.debug.immortal = false;
+    pad.sim.player.health = 0.5;
+    let vials = pad.sim.player.vials;
+    pad.wait(STEP);
+    assert_eq!(
+        pad.sim
+            .enemies
+            .of(ARENA)
+            .filter(|e| e.hostile() && e.pos.distance(pad.sim.player.pos) < t::CROWD_RANGE)
+            .count(),
+        3
+    );
+    fell_all(&mut pad, 1);
+    pad.wait(STEP);
+    assert!((pad.sim.player.health - (0.5 + 2.0 * t::CROWD_RECOVERY)).abs() < 1e-5);
+    pad.wait(0.1);
+    assert!((pad.sim.player.health - (0.5 + 2.0 * t::CROWD_RECOVERY)).abs() < 1e-5);
+    pad.sim.player.health = 0.99;
+    fell_all(&mut pad, 0);
+    pad.wait(STEP);
+    assert_eq!(pad.sim.player.health, 1.0);
+    assert_eq!(pad.sim.player.vials, vials);
+    assert_eq!(
+        pad.sim
+            .events
+            .iter()
+            .filter(|e| matches!(e, GameEvent::Heal { .. }))
+            .count(),
+        2
+    );
+}
+
+#[test]
+fn a_lone_opponent_does_not_grant_crowd_recovery() {
+    let mut pad = arena(Drill::Waves);
+    pad.sim.place(slm_level::layout().arena_center, 0.0);
+    pad.sim.debug.immortal = false;
+    fell_all(&mut pad, 1);
+    pad.sim.player.health = 0.5;
+    pad.wait(STEP);
+    fell_all(&mut pad, 0);
+    pad.wait(STEP);
+    assert_eq!(pad.sim.player.health, 0.5);
+}
+
+#[test]
 fn waves_come_by_themselves_and_never_too_many() {
     let mut pad = arena(Drill::Waves);
     for (size, left) in [(3, 1), (5, 1), (7, 0)] {
@@ -481,6 +530,7 @@ fn numbers_of_the_showcase() {
 #[test]
 fn whoever_only_mashes_pays_for_it() {
     let mut lost = 0;
+    let mut full_bar_taken = 0;
     for seed in 0..12u32 {
         // Half of them push the stick at him as well.
         let stick = if seed < 6 { Vec2::ZERO } else { Vec2::Y * 0.8 };
@@ -488,6 +538,7 @@ fn whoever_only_mashes_pays_for_it() {
         pad.sim.debug.immortal = false;
         let (mut lowest, mut seconds) = (1.0f32, 0.0);
         let (mut downs, mut hurt) = (0, 0);
+        let mut damage = 0.0;
         for i in 0..(60.0 / STEP) as u32 {
             pad.look_at_enemies();
             let held = if (i + seed * 5) % 24 < 8 {
@@ -500,6 +551,11 @@ fn whoever_only_mashes_pays_for_it() {
             lowest = lowest.min(pad.sim.player.health);
             downs += pad.count(|e| matches!(e, GameEvent::PlayerDown { .. }));
             hurt += pad.count(|e| matches!(e, GameEvent::PlayerHurt { .. }));
+            for event in &pad.sim.events {
+                if let GameEvent::PlayerHurt { amount, .. } = event {
+                    damage += *amount;
+                }
+            }
             pad.sim.events.clear();
             if downs > 0 || pad.sim.enemies.status(ARENA) == Status::Defeated {
                 break;
@@ -507,6 +563,11 @@ fn whoever_only_mashes_pays_for_it() {
         }
         println!("masher {seed}: {seconds:.0} s, lowest {lowest:.2}, hurt {hurt}, {downs} downs");
         lost += downs;
+        full_bar_taken += usize::from(damage >= 1.0 - 1e-5);
     }
-    assert!(lost >= 6, "{lost} of 12 lost");
+    // Preserve the old pressure threshold independently of healing. The
+    // recovery can now save a close fight even after a full bar of damage.
+    assert!(full_bar_taken >= 6, "{full_bar_taken} of 12 took a full bar");
+    assert!(lost >= 5, "{lost} of 12 lost");
+    assert!(lost < full_bar_taken, "crowd recovery never saved a fight");
 }

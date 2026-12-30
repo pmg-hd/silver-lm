@@ -6,8 +6,7 @@ use std::f32::consts::{FRAC_PI_2, PI};
 
 // --- Defence ------------------------------------------------------------------------------------
 
-/// From the glint of an attack to the moment it connects, for every attack of the game. Time to
-/// notice, decide and press with the perfect window still open.
+/// Time from a parryable glint to contact. A press on the glint must count.
 pub const PARRY_LEAD: f32 = 0.32;
 /// Raising the guard this long before contact is a perfect parry. Scaled by the timing assist.
 pub const PARRY_WINDOW: f32 = 0.34;
@@ -142,6 +141,8 @@ pub const LEAP_LINKS: u32 = 5;
 /// This many hostile foes this close make a crowd. With fewer a fight is a duel.
 pub const CROWD: usize = 2;
 pub const CROWD_RANGE: f32 = 12.0;
+/// Fraction of maximum health restored on defeating one member of a crowd.
+pub const CROWD_RECOVERY: f32 = 0.015;
 
 /// A raised guard remembers light blows that land within this time.
 pub const COUNTER_SIGHT: f32 = 0.45;
@@ -272,8 +273,10 @@ pub const COMBAT_TAIL: f32 = 2.5;
 pub struct Swing {
     /// Clip, see `Motion::EnemyAttack`.
     pub variant: u8,
-    /// Seconds from the start to contact. Always longer than [`PARRY_LEAD`].
+    /// Seconds from the start to contact.
     pub contact: f32,
+    /// The glint, sound and HUD warning start this many seconds before contact.
+    pub warning: f32,
     /// Seconds from contact until it can act again: the opening for Silver.
     pub recovery: f32,
     pub damage: f32,
@@ -292,6 +295,7 @@ pub struct Swing {
 const SWING: Swing = Swing {
     variant: 0,
     contact: 1.0,
+    warning: PARRY_LEAD,
     recovery: 1.0,
     damage: 0.18,
     reach: 3.0,
@@ -359,9 +363,11 @@ pub const WARDEN_STRING: [Swing; 3] = [
     Swing { variant: 0, contact: 0.62, recovery: 0.28, damage: 0.15, reach: 3.6, half_arc: 0.8, lunge: 2.2, chain: true, ..SWING },
     Swing { variant: 1, contact: 0.72, recovery: 1.35, damage: 0.2, reach: 3.7, half_arc: 1.6, lunge: 2.6, ..SWING },
 ];
+/// The circular slam has to be dodged. Give the player 120 ms more to
+/// recognise the red flash without changing the wind-up or the recovery.
 #[rustfmt::skip]
 pub const WARDEN_SLAM: Swing =
-    Swing { variant: 2, contact: 1.2, recovery: 1.7, damage: 0.32, reach: 4.4, half_arc: PI, lunge: 7.0, unblockable: true, knocks: true, ..SWING };
+    Swing { variant: 2, contact: 1.2, warning: 0.44, recovery: 1.7, damage: 0.32, reach: 4.4, half_arc: PI, lunge: 7.0, unblockable: true, knocks: true, ..SWING };
 
 pub const TROOPER_HEALTH: f32 = 62.0;
 pub const TROOPER_WALK: f32 = 1.4;

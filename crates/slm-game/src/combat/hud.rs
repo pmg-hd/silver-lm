@@ -66,9 +66,7 @@ pub(crate) fn incoming(sim: &Sim, e: &Enemy) -> Option<Warning> {
     let Act::Swing(swing) = e.act else {
         return None;
     };
-    let left = e
-        .contact_in()
-        .filter(|left| *left <= super::tuning::PARRY_LEAD)?;
+    let left = e.contact_in().filter(|left| *left <= swing.warning)?;
     let player = &sim.player;
     let can_answer = if swing.unblockable {
         player.grounded() && player.cancels().contains(Cancel::DODGE)

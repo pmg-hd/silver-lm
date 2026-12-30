@@ -17,8 +17,8 @@
 //! * The weapons work once `player.arms` has them: from the altar, or [`Arms::all`] in later
 //!   checkpoints.
 //!
-//! All numbers are in [`tuning`]. Glints ([`GameEvent::EnemyTelegraph`]) always come
-//! [`tuning::PARRY_LEAD`] seconds before contact.
+//! Glints ([`GameEvent::EnemyTelegraph`]) use [`tuning::PARRY_LEAD`] unless a
+//! specific attack needs an earlier warning, as in [`tuning::WARDEN_SLAM`].
 //!
 //! [`Arms::all`]: crate::player::Arms::all
 
@@ -160,6 +160,8 @@ pub struct Combat {
     pub glow: f32,
     /// The enemies around her, and how much longer they stay a group once they are not.
     group: Option<(Group, f32)>,
+    /// Members of the current crowd, including the last one standing.
+    crowd_foes: Vec<ActorId>,
     /// Vials emptied in the current fight. A defeat gives them back.
     drunk: u8,
     shield: Option<TornShield>,
@@ -182,6 +184,7 @@ impl Combat {
         self.threat = 0.0;
         self.glow = 0.0;
         self.group = None;
+        self.crowd_foes.clear();
     }
 
     pub fn props(&self, out: &mut Vec<PropView>) {
@@ -201,6 +204,15 @@ impl Combat {
 
 /// Everything after `Player::step`. `first_event` is where the events of this step begin.
 pub fn step(sim: &mut Sim, first_event: usize, dt: f32) {
+    // Take attendance before the first hit. A sweep can finish a whole group at once.
+    if in_crowd(sim) {
+        let foes = &mut sim.combat.crowd_foes;
+        for id in nearby_hostiles(&sim.enemies, sim.player.pos) {
+            if !foes.contains(&id) {
+                foes.push(id);
+            }
+        }
+    }
     let noises: Vec<Noise> = sim.events[first_event..]
         .iter()
         .filter_map(Noise::of)
@@ -228,6 +240,7 @@ pub fn step(sim: &mut Sim, first_event: usize, dt: f32) {
     }
     sim.combat.blows = blows;
     resolve::bullets(sim, dt);
+    recover_from_crowd(sim);
 
     // A pull, a cut or a bullet can all bring down the same shield.
     for event in &sim.events[first_event..] {
@@ -281,6 +294,44 @@ fn prey(player: &Player, rescue: &crate::rescue::Rescue, haste: f32) -> Prey {
     }
 }
 
+fn nearby_hostiles(
+    enemies: &crate::enemies::Enemies,
+    feet: Vec3,
+) -> impl Iterator<Item = ActorId> + '_ {
+    enemies
+        .iter()
+        .filter(move |e| e.hostile() && e.pos.distance(feet) < tuning::CROWD_RANGE)
+        .map(|e| e.id)
+}
+
+fn in_crowd(sim: &Sim) -> bool {
+    nearby_hostiles(&sim.enemies, sim.player.pos)
+        .nth(tuning::CROWD - 1)
+        .is_some()
+}
+
+/// A knockout pays once, whatever delivered the last hit. A stagger, a
+/// temporary knockdown or despawning an encounter pays nothing.
+fn recover_from_crowd(sim: &mut Sim) {
+    let mut defeated = 0;
+    sim.combat.crowd_foes.retain(|&id| {
+        let Some(foe) = sim.enemies.get(id) else {
+            return false;
+        };
+        if !foe.alive() {
+            defeated += 1;
+        }
+        foe.hostile()
+    });
+    let hp = sim.player.health;
+    if defeated > 0 && hp > 0.0 && hp < 1.0 {
+        sim.player.health = (hp + tuning::CROWD_RECOVERY * defeated as f32).min(1.0);
+        sim.events.push(GameEvent::Heal {
+            pos: sim.player.center(),
+        });
+    }
+}
+
 /// Whether there is a fight and how it feels.
 fn mood(sim: &mut Sim, dt: f32) {
     let feet = sim.player.pos;
@@ -301,6 +352,7 @@ fn mood(sim: &mut Sim, dt: f32) {
         combat.calm += dt;
         if combat.fighting && combat.calm > tuning::COMBAT_TAIL {
             combat.fighting = false;
+            combat.crowd_foes.clear();
             combat.drunk = 0;
             sim.player.flow.end();
             sim.events.push(GameEvent::CombatEnd);

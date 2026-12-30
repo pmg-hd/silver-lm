@@ -358,6 +358,23 @@ mod tests {
     use crate::text::FontSet;
 
     #[test]
+    fn parry_and_aim_share_the_mouse_but_keep_separate_pad_buttons() {
+        for (button, mouse, pad) in [
+            (Buttons::PARRY, Physical::MouseRight, Physical::PadL1),
+            (Buttons::AIM, Physical::MouseRight, Physical::PadL2),
+            (Buttons::ALT_PARRY, Physical::Key("Q"), Physical::PadL1),
+        ] {
+            assert_eq!(
+                for_button(button, InputDevice::KeyboardMouse),
+                Glyph::Physical(mouse)
+            );
+            for device in [InputDevice::XboxPad, InputDevice::PlayStationPad] {
+                assert_eq!(for_button(button, device), Glyph::Physical(pad));
+            }
+        }
+    }
+
+    #[test]
     fn weapon_glyphs_show_their_own_key_and_pad_direction() {
         for (button, key, direction) in [
             (Buttons::SWORD, "1", Physical::PadLeft),
