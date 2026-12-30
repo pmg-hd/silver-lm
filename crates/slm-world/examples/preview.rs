@@ -66,6 +66,18 @@ fn route() -> Vec<(&'static str, CameraView)> {
         ("shrine", follow([1.0, 2.5, -116.0], 0.08, 0.0)),
         ("duel", follow([0.0, 2.6, -130.0], 0.0, -0.02)),
         (
+            "shield_court",
+            follow([-104.0, 3.0, -141.0], std::f32::consts::FRAC_PI_2, 0.0),
+        ),
+        (
+            "armoury",
+            look(v(-146.0, 3.8, -146.0), v(-151.0, 6.6, -160.0), 58.0),
+        ),
+        (
+            "flight_deck",
+            follow([-102.0, 3.0, -180.0], -std::f32::consts::FRAC_PI_2, 0.0),
+        ),
+        (
             "lake",
             look(v(4.5, 5.2, -133.0), v(28.0, 3.5, -143.0), 58.0),
         ),

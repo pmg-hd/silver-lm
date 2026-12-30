@@ -414,6 +414,43 @@ mod tests {
         }
     }
 
+    // The valley has its own mesh outside the ruins checked by Relief. A camera
+    // below that mesh sees through its back faces but still sees the forest.
+    #[test]
+    fn valley_stays_below_the_prologue_floors() {
+        let model = |name: &str| scene().models.iter().find(|(m, _)| m.name == name).unwrap();
+        let (land, _) = model("valley");
+        let (forest, trees) = model("woodland");
+        let (center, radius) = forest.bounds();
+        for floor in layout()
+            .solids
+            .iter()
+            .filter(|s| s.look == Look::Floor && s.name != "aqueduct")
+        {
+            let Shape::Box(h) = floor.shape else { continue };
+            let lo = floor.position - h;
+            let hi = floor.position + h;
+            let clear = |min: Vec3, max: Vec3| {
+                max.x < lo.x || min.x > hi.x || max.z < lo.z || min.z > hi.z || max.y < lo.y
+            };
+            for part in &land.parts {
+                for t in part.indices.as_chunks::<3>().0 {
+                    let [a, b, c] = t.map(|i| Vec3::from(part.vertices[i as usize].position));
+                    assert!(
+                        clear(a.min(b).min(c), a.max(b).max(c)),
+                        "terrain at {}: {a:?}",
+                        floor.name
+                    );
+                }
+            }
+            for tree in trees {
+                let p = tree.transform_point3(center);
+                let r = Vec3::splat(radius * tree.y_axis.truncate().length());
+                assert!(clear(p - r, p + r), "tree at {}: {p:?}", floor.name);
+            }
+        }
+    }
+
     /// Triangles of the solid art above the play space, sorted into ground cells.
     struct Relief(HashMap<(i32, i32), Vec<[Vec3; 3]>>);
 

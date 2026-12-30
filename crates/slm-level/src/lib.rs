@@ -395,6 +395,21 @@ pub const KNIGHT: Vec3 = Vec3::new(-107., 3., -141.5);
 pub const PISTOL_ALTAR: Vec3 = Vec3::new(-146., 4.05, -160.);
 pub const AIRFIELD: Vec3 = Vec3::new(-89., 3., -180.);
 
+/// Floor footprints (name, X range, Z range) shared with the valley generator.
+pub const WESTERN_CLOISTER: [(&str, [f32; 2], [f32; 2]); 11] = [
+    ("west_walk", [-51., -8.], [-128., -119.]),
+    ("dawn_court", [-76., -51.], [-154., -113.]),
+    ("knight_walk", [-94., -76.], [-147., -136.]),
+    ("shield_court", [-121., -94.], [-155., -128.]),
+    ("sanctuary_walk", [-135., -121.], [-146., -137.]),
+    ("armoury", [-157., -135.], [-191., -130.]),
+    ("flight_bridge", [-135., -111.], [-185., -175.]),
+    ("flight_deck", [-111., -66.], [-196., -164.]),
+    ("garden_bridge", [-66., -40.], [-185., -175.]),
+    ("east_turn", [-49., -38.], [-175., -136.]),
+    ("return_walk", [-38., -17.], [-145., -136.]),
+];
+
 /// Trunk bases shared by the colonnade art and the collision world.
 pub fn court_trees() -> impl Iterator<Item = (usize, Vec3, f32)> {
     [-1., 1.].into_iter().flat_map(|s| [
@@ -480,19 +495,7 @@ fn build() -> Layout {
     // The old road has fallen. The western cloister leads out to two duelling
     // courts, then turns back along the flight deck, above the clouds.
     b.aabb("garden_divide", Wall, [-37.,37.], [-6.,8.], [-131.5,-130.]);
-    for (name,x,z) in [
-        ("west_walk",[-51.,-8.],[-128.,-119.]),
-        ("dawn_court",[-76.,-51.],[-154.,-113.]),
-        ("knight_walk",[-94.,-76.],[-147.,-136.]),
-        ("shield_court",[-121.,-94.],[-155.,-128.]),
-        ("sanctuary_walk",[-135.,-121.],[-146.,-137.]),
-        ("armoury",[-157.,-135.],[-191.,-130.]),
-        ("flight_bridge",[-135.,-111.],[-185.,-175.]),
-        ("flight_deck",[-111.,-66.],[-196.,-164.]),
-        ("garden_bridge",[-66.,-40.],[-185.,-175.]),
-        ("east_turn",[-49.,-38.],[-175.,-136.]),
-        ("return_walk",[-38.,-17.],[-145.,-136.]),
-    ] {
+    for (name, x, z) in WESTERN_CLOISTER {
         b.floor(name,x,z,3.,2.);
         let along_x = x[1]-x[0] > z[1]-z[0];
         let span = (x[1]-x[0]).max(z[1]-z[0]);

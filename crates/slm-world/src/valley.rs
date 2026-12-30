@@ -41,6 +41,17 @@ fn elevation(p: Vec2) -> f32 {
     let near = smoothstep(-384., -342., z) * smoothstep(150., 113., z);
     let clear = smoothstep(90., 31., x.abs()) * near;
     y = y.min(70. - clear * 84. + peaks * 280.);
+    // The western loop reaches into the mountain range. Leave room for the
+    // widest terrain triangles, camera and canopy, then blend into the slopes.
+    let distance = slm_level::WESTERN_CLOISTER
+        .iter()
+        .map(|&(_, [x0, x1], [z0, z1])| {
+            p.distance_squared(p.clamp(Vec2::new(x0, z0), Vec2::new(x1, z1)))
+        })
+        .fold(f32::INFINITY, f32::min)
+        .sqrt();
+    let lowland = -17. + 4. * wall + 2. * detail;
+    y -= smoothstep(58., 14., distance) * (y - lowland).max(0.);
     // A narrow shoulder meeting the far end of the aqueduct, then softer hills.
     let shelf = smoothstep(-403., -439., z)
         * smoothstep(-510., -455., z)
