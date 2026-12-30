@@ -16,6 +16,7 @@
 pub mod metrics;
 pub mod terrain;
 pub mod road;
+pub mod river;
 pub mod aurelia;
 
 /// Z coordinates shared by the causeway, its lights and the two runners (bot and echo).

@@ -1632,16 +1632,23 @@ fn pull<'a>(shot: &'a Shot<'a>, t: f32, p: f32) -> Take<'a> {
 /// Height of the calm surface over the feet while floating.
 pub const FLOAT_LINE: f32 = 1.40;
 
+/// The simulation integrates the stroke phase and emits its splash. A speed
+/// change must never retime elapsed strokes or separate the kick from the pull.
+fn swimming_pose(shot: &Shot, forward: f32, idle_rate: f32) -> Pose {
+    let mut pose = shot.cycle(ClipId::SwimIdle, shot.clock * idle_rate);
+    if forward > 0.0 {
+        let clip = ClipId::SwimForward;
+        let time = shot.body().progress * shot.library.get(clip).duration;
+        pose.blend(&shot.cycle(clip, time), forward);
+    }
+    pose
+}
+
 fn swim<'a>(shot: &'a Shot<'a>) -> Take<'a> {
     let h = shot.h;
     let speed = flat(shot.velocity).length();
-    let mut pose = shot.cycle(ClipId::SwimIdle, shot.clock);
     let forward = smoothstep(0.4, 2.2, speed);
-    pose.blend(
-        &shot.cycle(ClipId::SwimForward, shot.clock * (0.75 + 0.14 * speed)),
-        forward,
-    );
-    let mut rig = shot.rig(pose);
+    let mut rig = shot.rig(swimming_pose(shot, forward, 1.0));
     // The origin of the swimming clips is the surface.
     rig.shift(Vec3::Y * (FLOAT_LINE - 0.04 * forward) * shot.scale());
     if shot.bearing == Bearing::Heroine {
@@ -1664,13 +1671,8 @@ fn swim<'a>(shot: &'a Shot<'a>) -> Take<'a> {
 fn dive<'a>(shot: &'a Shot<'a>) -> Take<'a> {
     let h = shot.h;
     let speed = shot.velocity.length();
-    let mut pose = shot.cycle(ClipId::SwimIdle, shot.clock * 0.8);
     let forward = smoothstep(0.3, 1.8, speed);
-    pose.blend(
-        &shot.cycle(ClipId::SwimForward, shot.clock * (0.7 + 0.12 * speed)),
-        forward,
-    );
-    let mut rig = shot.rig(pose);
+    let mut rig = shot.rig(swimming_pose(shot, forward, 0.8));
     let center = Vec3::Y * layers::rest_height(&rig, h.pelvis);
     rig.shift(center - rig.position(h.pelvis));
     // The clip swims level: pitch it along the path. Zero when the actor is already tilted.
@@ -2510,6 +2512,47 @@ pub fn planted(footing: Footing) -> Contacts {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn swimming_hands_and_feet_follow_the_stroke_even_after_a_speed_change() {
+        let library = crate::testing::library();
+        let h = &library.humanoid;
+        let skeleton = &library.skeleton;
+        let retarget = Retarget::new(library, skeleton, h);
+        let limbs = |motion, phase, speed: f32, clock| {
+            let mut actor = crate::testing::actor(ActorKind::Silver);
+            actor.body.motion = motion;
+            actor.body.progress = phase;
+            let shot = Shot {
+                library,
+                retarget: &retarget,
+                skeleton,
+                h,
+                bearing: Bearing::Heroine,
+                actor: &actor,
+                place: Placement {
+                    position: Vec3::ZERO,
+                    rotation: Quat::IDENTITY,
+                },
+                velocity: Vec3::NEG_Z * speed,
+                clock,
+                dt: 1.0 / 60.0,
+            };
+            let take = Performer::default().perform(&shot);
+            [h.hand[LEFT], h.hand[RIGHT], h.foot[LEFT], h.foot[RIGHT]]
+                .map(|joint| take.rig.position(joint))
+        };
+        for motion in [Motion::Swim, Motion::Dive] {
+            let pull = limbs(motion, 0.60, 3.3, 1.0);
+            let sprint = limbs(motion, 0.60, 4.7, 1800.0);
+            let glide = limbs(motion, 0.40, 3.3, 1.0);
+            assert!(pull[0].distance(pull[1]) > glide[0].distance(glide[1]) + 0.60);
+            for i in 0..4 {
+                assert!(pull[i].distance(sprint[i]) < 1e-4);
+                assert!(pull[i].distance(glide[i]) > 0.01);
+            }
+        }
+    }
 
     #[test]
     fn cuts_cover_the_whole_motion() {

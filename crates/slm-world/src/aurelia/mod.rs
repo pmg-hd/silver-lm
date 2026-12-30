@@ -1,6 +1,7 @@
 //! The riverside district is built from the same plots as the collision plan.
 //! Street furniture and houses are local meshes instanced along the streets.
 mod buildings;
+mod canal;
 mod countryside;
 mod rooms;
 mod square;
@@ -93,6 +94,7 @@ pub fn build() -> Vec<Grove> {
                 art.push(("sawmill", buildings::mill(), vec![xf]));
             }
             Fountain => art.push(("sundial", square::fountain(), vec![xf])),
+            Foundation | CanalBed | Sluice | WaterStep | Corbel | BridgePier | Pile => canal::draw(&mut street, &p),
             Rail => {
                 for y in [0.1, h.y * 2. - 0.09] {
                     beam(
@@ -113,13 +115,11 @@ pub fn build() -> Vec<Grove> {
             }
             Paving | Bridge | Pier => {
                 let deck = p.foot + Vec3::Y * h.y * 2.;
-                let cross = p.kind == Paving && h.x == 3.;
-                let thick = if cross { 0.58 } else { h.y };
                 block(
                     &mut street,
                     Mat::Ashlar,
-                    deck - Vec3::Y * thick,
-                    Vec3::new(h.x, thick, h.z),
+                    deck - Vec3::Y * h.y,
+                    h,
                     Vec3::splat(0.66),
                 );
                 if p.kind == Pier {
@@ -132,18 +132,10 @@ pub fn build() -> Vec<Grove> {
                             OAK,
                         );
                     }
-                    for x in [-3., 3.] {
-                        for z in [-4., 0., 4.] {
-                            block(
-                                &mut street,
-                                Mat::Bark,
-                                deck + Vec3::new(x, -7., z),
-                                Vec3::new(0.19, 7.8, 0.19),
-                                OAK,
-                            );
-                        }
-                    }
                 } else {
+                    if p.kind == Bridge && h.x == town::CANAL.half_extent.x {
+                        canal::fascia(&mut street, deck, h);
+                    }
                     // Lay street stones in repeated panels instead of stretching one UV over a block.
                     let nx = (h.x / 3.).round().max(1.) as i32;
                     let nz = (h.z / 3.).round().max(1.) as i32;

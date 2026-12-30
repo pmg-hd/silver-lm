@@ -147,6 +147,7 @@ impl Player {
             State::Climb(c) => (self.time / c.duration).min(1.0),
             State::Zip(z) => beam_progress(self.time, z.duration),
             State::Pull(p) => beam_progress(self.time, p.duration),
+            State::Swim | State::Dive { .. } => self.stroke,
             State::Ground => self
                 .drinking
                 .map_or(0.0, |t| (t / tuning::DRINK_TIME).min(1.0)),

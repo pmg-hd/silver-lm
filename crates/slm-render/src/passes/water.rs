@@ -481,7 +481,11 @@ fn drops_of(lake: &Lake, scene: &SceneFrame, dt: f32) -> Vec<Vec4> {
         if !crosses || !contains(&lake.body, d.position) {
             continue;
         }
-        let speed = d.velocity.with_y(0.0).length() + d.velocity.y.abs() * 1.6;
+        // When swimming, only the shoulders break the surface. Keep entry
+        // splashes strong and leave the distinct pulses to the hand strokes.
+        let exposed = (1.0 - (level - d.position.y) / height).clamp(0.0, 1.0);
+        let speed = d.velocity.with_y(0.0).length() * (0.22 + 0.78 * exposed)
+            + d.velocity.y.abs() * 1.6;
         let front = d.position + d.velocity.with_y(0.0).normalize_or_zero() * d.radius * 0.6;
         let idle = 0.10 * (scene.time * 2.7).sin();
         let strength = (speed * 0.55 + idle).clamp(-0.1, 3.0) * dt;
@@ -602,6 +606,9 @@ mod tests {
         let drops = drops_of(&lake, &scene, STEP);
         assert_eq!(drops.len(), 1);
         assert!(drops[0].w > 0.0 && drops[0].w < 0.1);
+        scene.displacers = vec![walker(0.0, 2.0 - 1.42)];
+        let swimming = drops_of(&lake, &scene, STEP);
+        assert!(swimming[0].w > 0.0 && swimming[0].w < drops[0].w);
         scene.displacers.clear();
         let splash = |kind| FxBurst {
             kind,

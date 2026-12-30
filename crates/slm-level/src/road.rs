@@ -59,7 +59,7 @@ pub const POSTS: [(f32, f32); 7] = [
 ];
 
 /// The maintenance lane winds through the spoil banks and levels out on the
-/// cutting floor. The edges descend to the river, below the rescue height.
+/// cutting floor. Several beaches descend to the river.
 pub fn trail(z: f32) -> f32 {
     6. * ((z + 432.) * 0.10).sin() * smoothstep(-432., -448., z) * smoothstep(-476., -458., z)
 }
@@ -76,7 +76,7 @@ pub fn height(x: f32, z: f32) -> f32 {
         + 0.44 * erosion * (1. - yard) * smoothstep(-434., -447., z);
     let edge = smoothstep(34., 26., x.abs())
         * smoothstep(-432., -448., z).max(smoothstep(7., 3.5, x.abs()));
-    -30. + (base + 30.) * edge
+    super::river::shore(x, z, -30. + (base + 30.) * edge)
 }
 
 pub fn point(x: f32, z: f32) -> Vec3 {

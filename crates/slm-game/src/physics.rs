@@ -114,7 +114,11 @@ impl Physics {
     }
 
     fn add_terrain(&mut self) {
-        for (vertices, indices) in [slm_level::road::mesh(), slm_level::aurelia::mesh()] {
+        for (vertices, indices) in [
+            slm_level::road::mesh(),
+            slm_level::aurelia::mesh(),
+            slm_level::river::mesh(),
+        ] {
             self.add(
                 ColliderBuilder::trimesh(vertices, indices).expect("road mesh"),
                 group::STATIC,
@@ -125,6 +129,7 @@ impl Physics {
                 },
             );
         }
+        self.river_limits();
         let (vertices, indices) = terrain::mesh();
         let (skirt_vertices, skirt_indices) = skirt(&vertices, &indices);
         for (kind, vertices, indices) in [
@@ -139,6 +144,45 @@ impl Physics {
             };
             self.add(shape, group::STATIC, info);
         }
+    }
+
+    fn river_limits(&mut self) {
+        use slm_level::river::{BED, HALF, NORTH, SOUTH};
+        let stone = ColliderInfo {
+            kind: ColliderKind::Rim,
+            surface: SurfaceKind::Stone,
+            runnable: false,
+        };
+        // Match the four openings of skyline::landing. Leave room to swim
+        // across the river underneath the aqueduct.
+        for i in 0..=4 {
+            let z = SOUTH - i as f32 * 14.;
+            let a = (z - 1.6).max(slm_level::road::SLUICE);
+            let b = (z + 1.6).min(SOUTH);
+            self.add(
+                ColliderBuilder::cuboid(3.2, 12.5, (b - a) * 0.5)
+                    .translation(Vec3::new(0., -21.65, (a + b) * 0.5)),
+                group::STATIC,
+                stone,
+            );
+        }
+        // Backstops inside the steep banks catch leaps and fast dives.
+        // The city closes the north end. Leave its streets and the deck clear.
+        let z = (NORTH + SOUTH) * 0.5;
+        for x in [-HALF, HALF] {
+            self.add(
+                ColliderBuilder::cuboid(0.2, 17., (SOUTH - NORTH) * 0.5)
+                    .translation(Vec3::new(x, BED + 12., z)),
+                group::BARRIER,
+                stone,
+            );
+        }
+        self.add(
+            ColliderBuilder::cuboid(HALF, 10., 0.25)
+                .translation(Vec3::new(0., BED + 3., SOUTH)),
+            group::BARRIER,
+            stone,
+        );
     }
 
     pub fn add(

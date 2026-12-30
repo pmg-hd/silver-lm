@@ -16,6 +16,23 @@ the same coordinates for art and collision. Crossing the sluice in either
 direction updates the checkpoint. The observatory beyond the terraces is scenery.
 The playable routes use one scene, with no streaming or loading screen between them.
 
+### Exploring by water
+
+After the landing on the aqueduct, Silver can jump into the river, dive between
+the piers and follow the channel to the south bridge. Four pairs of gravel beaches
+give access to the quarry and the mill. Follow the sloping banks beside the two
+bridges to return to the road. Save points still require solid ground.
+
+The town canal sits 11.6 m above the river. A closed lock separates them. Three
+stone stairways connect the canal to the streets and both footbridges have
+clearance for swimming. Hold C to dive and Space to rise.
+
+The rendered river extends into the scenery. `slm_level::river` defines the
+playable reach, from the aqueduct to the city foundations. The renderer and
+physics share its bed and banks. Steep rock faces close the sides, backed by
+collision barriers. The prologue keeps its original fall recovery until the
+aqueduct checkpoint.
+
 ### The two notices
 
 The board on the right holds two notices. Iria, the keeper, stands on the

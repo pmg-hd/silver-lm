@@ -6,7 +6,8 @@ use slm_core::events::Rub;
 use slm_core::math::wrap_angle;
 use slm_core::ui_model::HudModel;
 use slm_core::view::{
-    ActorKind, ActorView, Atmosphere, BeamView, Fx, GameView, ProjectileView, PropKind, PropView,
+    ActorKind, ActorView, Atmosphere, BeamView, Fx, GameView, Motion, ProjectileView, PropKind,
+    PropView,
 };
 
 use crate::combat::shots::Bullet;
@@ -203,8 +204,17 @@ fn mix_actor(a: &ActorView, b: &ActorView, t: f32) -> ActorView {
     let (x, y, body) = (&a.body, &b.body, &mut out.body);
     body.velocity = x.velocity.lerp(y.velocity, t);
     body.turn_rate = mix(x.turn_rate, y.turn_rate, t);
-    if x.motion == y.motion && y.time >= x.time {
+    let continues = x.motion == y.motion && y.time >= x.time;
+    if continues {
         body.time = mix(x.time, y.time, t);
+    }
+    let swimming = |motion| matches!(motion, Motion::Swim | Motion::Dive);
+    if swimming(x.motion) && swimming(y.motion) {
+        // One continuous stroke across the waterline. Interpolate the last
+        // fraction of a cycle forwards through zero, including at high FPS.
+        let advance = (y.progress - x.progress).rem_euclid(1.0);
+        body.progress = (x.progress + advance * t).fract();
+    } else if continues {
         body.progress = mix(x.progress, y.progress, t);
     }
     let points = |p: Option<Vec3>, q: Option<Vec3>| match (p, q) {

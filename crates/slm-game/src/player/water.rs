@@ -3,7 +3,7 @@
 use glam::Vec3;
 use slm_core::events::GameEvent;
 use slm_core::input::Buttons;
-use slm_core::math::{approach, damp, flat, look_dir, yaw_forward, yaw_of};
+use slm_core::math::{approach, damp, flat, look_dir, smoothstep, yaw_forward, yaw_of};
 use slm_level::{metrics, terrain};
 
 use super::traverse::Ledge;
@@ -20,6 +20,15 @@ const SWIM_SPEED: f32 = 3.3;
 const SWIM_SPRINT: f32 = 4.7;
 const DIVE_SPEED: f32 = 3.9;
 const DIVE_SPRINT: f32 = 5.4;
+/// In Swim_Fwd_Loop both hands sweep widest at frame 24 of 40.
+const STROKE_PULL: f32 = 0.60;
+
+/// Complete breaststroke cycles per second. Ease out while treading water,
+/// cruise at 36 per minute and cap the cadence on fast entries and knockback.
+fn stroke_rate(speed: f32, cruise: f32) -> f32 {
+    smoothstep(0.3, 0.8, speed) * (0.30 * (1.0 + speed / cruise)).min(0.75)
+}
+
 /// Seconds from empty to full lungs at the surface.
 const BREATHE_TIME: f32 = 1.4;
 /// Damage per second without air.
@@ -27,8 +36,12 @@ const DROWN_RATE: f32 = 0.22;
 /// Seconds until she is dry again, in calm air.
 const DRY_TIME: f32 = 50.0;
 
-/// Depth of `point` under the lake surface, negative above it or away from the lake.
+/// The canal is perched above the river and separated from it by a lock.
+/// Restrict swimming to places where a bed and banks exist in the simulation.
 pub fn depth_at(point: Vec3) -> f32 {
+    if let Some(level) = slm_level::river::surface(point) {
+        return level - point.y;
+    }
     let water = slm_level::layout().water;
     let inside = (point.x - water.center.x).abs() < water.half_extent.x
         && (point.z - water.center.y).abs() < water.half_extent.y
@@ -89,7 +102,7 @@ impl Player {
             dt,
         );
         self.drift(ctx);
-        self.stroke_step(ctx, 1.0);
+        self.stroke_step(ctx);
         self.leave_water(ctx);
     }
 
@@ -140,7 +153,7 @@ impl Player {
         self.vel = self.vel.lerp(target, 1.0 - (-rate * dt).exp());
         self.face(flat(wish), 4.5, dt);
         self.drift(ctx);
-        self.stroke_step(ctx, 1.25);
+        self.stroke_step(ctx);
 
         let hips = self.depth - 0.9;
         let rising = self.vel.y > -0.4 && !ctx.controls.crouch();
@@ -168,7 +181,7 @@ impl Player {
         if !asked && self.push_time < 0.12 {
             return false;
         }
-        let level = slm_level::layout().water.level;
+        let level = self.pos.y + self.depth;
         let over = (self.pos + dir * 0.4).with_y(level + 2.2);
         if !ctx
             .physics
@@ -216,17 +229,24 @@ impl Player {
         self.depth = depth_at(self.pos).max(0.0);
     }
 
-    fn stroke_step(&mut self, ctx: &mut Ctx, pace: f32) {
-        let speed = self.vel.length();
-        if speed < 0.8 {
-            self.stroke = 0.7;
-            return;
-        }
-        self.stroke += ctx.dt * (0.55 + 0.14 * speed) * pace;
-        if self.stroke >= 1.0 {
-            self.stroke -= 1.0;
-            ctx.events
-                .push(GameEvent::SwimStroke { pos: self.center() });
+    fn stroke_step(&mut self, ctx: &mut Ctx) {
+        // Surface buoyancy must not drive a stroke. A dive, on the other hand,
+        // can be entirely vertical. Carry the same phase across the waterline.
+        let surface = matches!(self.state, State::Swim);
+        let (speed, cruise) = if surface {
+            (flat(self.vel).length(), SWIM_SPEED)
+        } else {
+            (self.vel.length(), DIVE_SPEED)
+        };
+        let before = self.stroke;
+        self.stroke = (before + ctx.dt * stroke_rate(speed, cruise)).fract();
+        if speed >= 0.8 && before < STROKE_PULL && self.stroke >= STROKE_PULL {
+            let pos = if surface {
+                self.pos + Vec3::Y * self.depth + self.facing() * 0.4
+            } else {
+                self.center()
+            };
+            ctx.events.push(GameEvent::SwimStroke { pos });
         }
     }
 
@@ -236,7 +256,7 @@ impl Player {
         else {
             return;
         };
-        let level = slm_level::layout().water.level;
+        let level = self.pos.y + self.depth;
         let wants_down =
             ctx.controls.held(Buttons::CROUCH) && matches!(self.state, State::Dive { .. });
         if ground.walkable() && level - ground.height < STAND_DEPTH && !wants_down {
@@ -273,6 +293,8 @@ impl Player {
             ctx.events.push(GameEvent::WaterExit { pos: self.pos });
         }
         if self.depth > SWIM_DEPTH && !swimming && !busy {
+            // Enter with arms reaching forward, before the first pull.
+            self.stroke = 0.25;
             let fast = self.vel.y < -7.0;
             self.vel = Vec3::new(self.vel.x * 0.55, self.vel.y * 0.45, self.vel.z * 0.55);
             self.ground = None;

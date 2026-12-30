@@ -64,7 +64,7 @@ pub fn build() -> StaticScene {
     StaticScene {
         models,
         grass,
-        water: vec![l.water, slm_level::aurelia::CANAL, crate::valley::RIVER],
+        water: vec![l.water, slm_level::aurelia::CANAL, slm_level::river::RIVER],
         waterfalls,
         lights: lights(),
         ambient_motes: motes(),

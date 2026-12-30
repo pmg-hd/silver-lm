@@ -341,8 +341,15 @@ fn fuzz(seed: u64) {
                 "{}",
                 about()
             );
+            // Only the new channel reaches below the former world floor.
+            // Its bed has up to 0.82 m of relief and the dive capsule is lifted.
+            let floor = if slm_level::river::surface(position) == Some(slm_level::river::RIVER.level) {
+                slm_level::river::BED - 0.85 - slm_game::motor::Stance::SWIM.lift
+            } else {
+                -30.0
+            };
             assert!(
-                position.y > -30.0 && velocity.length() < 60.0,
+                position.y > floor && velocity.length() < 60.0,
                 "{} v {velocity}",
                 about()
             );

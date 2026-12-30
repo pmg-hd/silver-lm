@@ -540,6 +540,50 @@ fn falling_costs_less_than_a_second() {
 }
 
 #[test]
+fn swim_strokes_follow_speed_and_splash_on_the_pull() {
+    let lake = slm_level::layout().water;
+    let mut pad = Pad::at([lake.center.x, lake.level - 1.42, lake.center.y + 6.0], 0.0);
+    pad.wait(1.0);
+    assert!(
+        pad.events
+            .iter()
+            .all(|e| !matches!(e, GameEvent::SwimStroke { .. }))
+    );
+    // Sample halfway between simulation steps to exercise cyclic interpolation.
+    pad.game.update(&InputFrame::default(), FRAME * 0.5);
+    pad.stick = FORWARD;
+    let mut phase = pad.game.view().actors[0].body.progress;
+    let mut pulls = 0;
+    for (buttons, frames, rate) in [
+        (Buttons::empty(), 210, 0.60),
+        (Buttons::SPRINT, 145, 0.727),
+        (Buttons::CROUCH, 110, 0.60),
+    ] {
+        let mut last_rate = 0.0;
+        for _ in 0..frames {
+            pad.frame(buttons);
+            let body = &pad.game.view().actors[0].body;
+            let advance = (body.progress - phase).rem_euclid(1.0);
+            last_rate = advance / FRAME;
+            assert!(last_rate <= 0.751, "stroke jumped at {:?}", body.motion);
+            phase = body.progress;
+            for e in pad.events.drain(..) {
+                if let GameEvent::SwimStroke { pos } = e {
+                    assert!((phase - 0.60).abs() <= 0.75 * FRAME, "pull at {phase}");
+                    if body.motion == Motion::Swim {
+                        assert!((pos.y - lake.level).abs() < 1e-3);
+                    }
+                    pulls += 1;
+                }
+            }
+        }
+        assert!((last_rate - rate).abs() < 0.025, "stroke rate {last_rate}");
+    }
+    assert_eq!(pad.motion(), Motion::Dive);
+    assert_eq!(pulls, 3);
+}
+
+#[test]
 fn drowning_warns_and_then_returns_to_the_shore() {
     let lake = slm_level::layout().water;
     let mut pad = Pad::at(

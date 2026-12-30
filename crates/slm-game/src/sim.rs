@@ -441,7 +441,12 @@ impl Sim {
                 self.rescue.trigger();
             }
         }
-        if self.player.pos.y < kill_height(self.player.pos.z) {
+        // Keep the escape and the final leap over the chasm intact. Only
+        // after landing on the aqueduct can Silver descend into the river.
+        let feet = self.player.pos;
+        if feet.y < kill_height(feet.z)
+            && !(self.level.checkpoint.on_road() && slm_level::river::surface(feet).is_some())
+        {
             self.rescue.trigger();
         }
         if self.rescue.step(dt) {

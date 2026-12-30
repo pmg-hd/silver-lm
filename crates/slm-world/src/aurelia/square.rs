@@ -169,17 +169,6 @@ pub(super) fn decorate(c: &mut Canvas) {
             BLUE,
         );
     }
-    for z in [-670., -681., -692.] {
-        for x in [-3., 3.] {
-            block(
-                c,
-                Mat::Ashlar,
-                Vec3::new(x, -22., z),
-                Vec3::new(0.85, 7.2, 0.84),
-                WHITE,
-            );
-        }
-    }
     // Blue and ochre festival pennants over the market.
     for x in [-19., -29.] {
         for j in 0..13 {

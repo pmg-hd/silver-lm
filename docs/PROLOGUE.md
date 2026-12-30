@@ -94,6 +94,14 @@ The first low slab opens onto 13 m of level ground. Silver can finish a full sli
 and follow the glowing chevrons towards the wall on her right. A 9 m gap still demands the wall. The escape
 keeps its shorter approach and longer crossing.
 
+### Swimming
+
+Silver swims breaststroke. At cruising speed she finishes 36 cycles per minute,
+rising to about 44 at a surface sprint and 43 during a fast dive. The simulation
+advances one stroke phase for the hands, kick and water effects. The splash
+coincides with the widest sweep of the hands, 60% through the cycle. Changing
+speed or diving preserves the phase. Floating in place produces no stroke sounds.
+
 ### Combat styles
 
 Silver starts with Iris. Taking the sword at the shrine adds Athena and shows a ten-second

@@ -159,7 +159,9 @@ fn from_above(in: WaterOut, n: vec3f, view: vec3f, dist: f32) -> vec3f {
     let line = smoothstep(0.55, 0.95, sin(column * 26.0 - time * 1.4 + swash * 30.0)) * (1.0 - smoothstep(0.08, 0.55, column));
     foam = foam * 0.75 + line * 0.38;
     let rip = ripple_at(in.world.xz);
-    foam += smoothstep(0.028, 0.11, abs(rip)) * 0.75;
+    // Leave open water between the bow wave and the hands. Full white
+    // foam belongs to larger impacts and the breaking shoreline.
+    foam += smoothstep(0.035, 0.14, abs(rip)) * 0.39;
     for (var i = 0u; i < u32(body.window.w); i += 1u) {
         let fall = body.falls[i];
         let d = distance(in.world.xz, fall.xz) / fall.w;

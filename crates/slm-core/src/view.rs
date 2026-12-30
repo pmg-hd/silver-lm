@@ -227,7 +227,8 @@ pub struct BodyState {
     pub switch_attack: Option<SwitchAttack>,
     /// Seconds since `motion` was entered.
     pub time: f32,
-    /// Normalised progress for motions with a fixed duration, else 0.
+    /// Normalised progress for timed motions, or the cyclic stroke phase when swimming.
+    /// Zero for motions without simulation-driven timing.
     pub progress: f32,
     /// World velocity in m/s.
     pub velocity: Vec3,

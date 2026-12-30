@@ -162,6 +162,16 @@ Guard and dodge still cancel the wind-up. Sword guard halves melee chip damage a
 the delay before another perfect parry. Unarmed strikes lose half their force against
 armoured knights. The Warden retains the beam and damage thresholds for its own shield.
 
+Right mouse raises the guard with fists or sword. A timed unarmed guard answers a
+soldier with a counter. Holding through a later blow only blocks it. With pistols
+drawn, right mouse aims and Q parries. Q also works with fists. On a pad, LB/L1
+parries in every style and LT/L2 can also guard with the sword.
+
+Two hostile opponents within 12 m form a crowd. Defeating a member restores
+1.5% of Silver's maximum health. This includes the last survivor and each foe
+caught in a single sweep. A temporary knockdown has no effect on health.
+The bonus cannot revive Silver and consumes no vial.
+
 **Grab.** One pure function decides what F does and also feeds the marker on the HUD, so what is shown is
 what happens:
 

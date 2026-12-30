@@ -19,8 +19,16 @@ pub const CLERK: Vec3 = Vec3::new(6., Y, -745.);
 pub const CANAL: WaterBody = WaterBody {
     center: Vec2::new(-10., -715.),
     half_extent: Vec2::new(3., 19.),
-    level: Y - 0.7,
+    // Leave 1.18 m above the surface for the trailing camera under the footbridges.
+    level: Y - 1.4,
 };
+pub const CANAL_BED: f32 = CANAL.level - 3.25;
+/// Bank X and centre Z of each opening in the balustrade.
+pub const LANDINGS: [(f32, f32); 3] = [(-13., -700.5), (-7., -715.5), (-13., -730.)];
+const STEPS_HALF_WIDTH: f32 = 1.6;
+const QUAY_BASE: f32 = -28.;
+const FOUNDATION: f32 = -34.;
+const CROSSINGS: [f32; 2] = [-708., -723.];
 
 pub fn trail(z: f32) -> f32 {
     -7.2 * smoothstep(-544., -567., z) * smoothstep(-590., -567., z)
@@ -41,7 +49,8 @@ pub fn height(x: f32, z: f32) -> f32 {
     let shore = smoothstep(34., 25., x.abs())
         * smoothstep(-662., -647., z).max(smoothstep(7., 4., x.abs()));
     let t = smoothstep(road::END, road::END - 12., z);
-    road::height(x, road::END) * (1. - t) + (-30. + (field + 30.) * shore) * t
+    let ground = road::height(x, road::END) * (1. - t) + (-30. + (field + 30.) * shore) * t;
+    super::river::shore(x, z, ground)
 }
 
 pub fn mesh() -> (Vec<Vec3>, Vec<[u32; 3]>) {
@@ -78,6 +87,13 @@ pub enum Structure {
     Pier,
     Tree,
     Bench,
+    Foundation,
+    CanalBed,
+    WaterStep,
+    Sluice,
+    Corbel,
+    BridgePier,
+    Pile,
 }
 
 pub struct Plot {
@@ -115,18 +131,25 @@ pub fn plots() -> Vec<Plot> {
             );
         }
     }
-    // Market bank, quay, square and two cross streets over the canal.
+    // Market bank, quay and square. The two cross streets have their own thin decks.
     for (x0, x1, z0, z1) in [
         (-52., -13., -734., GATE),
         (-7., 52., -734., GATE),
         (-52., 52., NORTH, -734.),
-        (-13., -7., -711., -705.),
-        (-13., -7., -726., -720.),
     ] {
         add(
             Paving,
-            p((x0 + x1) * 0.5, (z0 + z1) * 0.5) - Vec3::Y * 14.,
-            Vec3::new((x1 - x0) * 0.5, 7., (z1 - z0) * 0.5),
+            Vec3::new((x0 + x1) * 0.5, QUAY_BASE, (z0 + z1) * 0.5),
+            Vec3::new((x1 - x0) * 0.5, (Y - QUAY_BASE) * 0.5, (z1 - z0) * 0.5),
+            0.,
+        );
+    }
+    for z in CROSSINGS {
+        // Leave room above a swimmer's head even when she is not diving.
+        add(
+            Bridge,
+            p(CANAL.center.x, z) - Vec3::Y * 0.22,
+            Vec3::new(3., 0.11, 3.),
             0.,
         );
     }
@@ -136,14 +159,27 @@ pub fn plots() -> Vec<Plot> {
         Vec3::new(3.5, 0.25, 5.),
         0.,
     );
-    for x in [-13.15, -6.85] {
-        for (a, b) in [(-705., -696.), (-720., -711.), (-734., -726.)] {
-            add(
-                Rail,
-                p(x, (a + b) * 0.5),
-                Vec3::new(0.15, 0.4, (b - a) * 0.5),
-                0.,
-            );
+    for bank in [-13., -7.] {
+        let x = bank + (bank - CANAL.center.x).signum() * 0.15;
+        for ((side, z), (a, b)) in
+            LANDINGS
+                .into_iter()
+                .zip([(-705., GATE), (-720., -711.), (-734., -726.)])
+        {
+            let mut rail = |lo, hi| {
+                add(
+                    Rail,
+                    p(x, (lo + hi) * 0.5),
+                    Vec3::new(0.15, 0.4, (hi - lo) * 0.5),
+                    0.,
+                );
+            };
+            if bank == side {
+                rail(a, z - STEPS_HALF_WIDTH);
+                rail(z + STEPS_HALF_WIDTH, b);
+            } else {
+                rail(a, b);
+            }
         }
     }
     for (x0, x1) in [(-52., -13.), (-7., -4.), (4., 19.5), (26.5, 52.)] {
@@ -201,7 +237,82 @@ pub fn plots() -> Vec<Plot> {
     ] {
         add(Lamp, p(x, z), Vec3::new(0.2, 1.5, 0.2), 0.);
     }
+    waterfront(&mut add);
     plots
+}
+
+/// Each piece is shared by the mesh and Rapier, including the submerged portions.
+fn waterfront(add: &mut impl FnMut(Structure, Vec3, Vec3, f32)) {
+    use Structure::*;
+    let mut part = |kind, x, z, base, top, h_x, h_z| {
+        add(
+            kind,
+            Vec3::new(x, base, z),
+            Vec3::new(h_x, (top - base) * 0.5, h_z),
+            0.,
+        );
+    };
+    // The three paving slabs sit on one foundation embedded in the riverbed.
+    part(
+        Foundation,
+        0.,
+        (NORTH + GATE) * 0.5,
+        FOUNDATION,
+        QUAY_BASE,
+        52.,
+        (GATE - NORTH) * 0.5,
+    );
+    part(
+        CanalBed,
+        CANAL.center.x,
+        CANAL.center.y,
+        QUAY_BASE,
+        CANAL_BED,
+        CANAL.half_extent.x,
+        CANAL.half_extent.y,
+    );
+    // The canal is perched above the river. Retain the water at its southern mouth.
+    part(
+        Sluice,
+        CANAL.center.x,
+        GATE + 0.2,
+        FOUNDATION,
+        Y + 0.58,
+        3.,
+        0.45,
+    );
+    for (bank, z) in LANDINGS {
+        let toward = (CANAL.center.x - bank).signum();
+        let tread = 0.23;
+        for i in 0..11 {
+            let x = bank + toward * (i as f32 + 0.5) * tread;
+            part(
+                WaterStep,
+                x,
+                z,
+                CANAL_BED,
+                Y - (i + 1) as f32 * 0.225,
+                0.5 * tread,
+                STEPS_HALF_WIDTH,
+            );
+        }
+    }
+    for z in CROSSINGS {
+        for x in [-12.7, -7.3] {
+            part(Corbel, x, z, Y - 1.15, Y - 0.22, 0.30, 2.96);
+        }
+    }
+    // A 4.3 m navigable span runs down the centre of the long southern bridge.
+    for z in [-670., -681., -692.] {
+        for x in [-3., 3.] {
+            part(BridgePier, x, z, FOUNDATION, Y - 1., 0.85, 0.84);
+        }
+    }
+    for z in [-695., -691., -687.] {
+        for x in [20., 26.] {
+            part(Pile, x, z, FOUNDATION, Y + 0.8, 0.19, 0.19);
+        }
+    }
 }
 
 pub fn orchard_row(side: f32) -> impl Iterator<Item = Vec3> {
@@ -261,8 +372,14 @@ pub(super) fn build(b: &mut Builder) {
             std::mem::swap(&mut h.x, &mut h.z);
         }
         let look = match plot.kind {
-            Structure::Bridge | Structure::Paving | Structure::Pier => Look::Floor,
-            Structure::Rail => Look::Railing,
+            Structure::Bridge
+            | Structure::Paving
+            | Structure::Pier
+            | Structure::CanalBed
+            | Structure::WaterStep => Look::Floor,
+            Structure::BridgePier | Structure::Pile => Look::Column,
+            Structure::Corbel => Look::Lintel,
+            // This includes the short parapet walls. Railing would also instantiate temple rails.
             _ => Look::Wall,
         };
         b.aabb(

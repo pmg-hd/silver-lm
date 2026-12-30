@@ -390,7 +390,7 @@ impl Stage {
             face_forward: sockets.head.transform_vector3(Vec3::NEG_Z).normalize_or(Vec3::NEG_Z),
             fx: actor.fx,
         });
-        if actor.kind != ActorKind::Echo && actor.position.y > -20.0 {
+        if actor.kind != ActorKind::Echo && actor.position.y + height > slm_level::river::RIVER.level {
             self.frame.displacers.push(Displacer {
                 position: actor.position,
                 radius: height * 0.3,

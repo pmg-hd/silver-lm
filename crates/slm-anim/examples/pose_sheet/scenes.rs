@@ -383,11 +383,13 @@ fn traversal() -> Vec<Scene> {
     });
     pull.lead = 0.4;
     let water = |name, motion: Motion, velocity: Vec3| {
-        let mut s = scene(name, BARE, 1.4, move |t, a| {
+        // Show one full stroke at the simulation's cruising cadence.
+        let mut s = scene(name, BARE, 1.0 / 0.60, move |t, a| {
             a.body.velocity = velocity;
             a.position = velocity * t + Vec3::Y * 0.1;
             a.body.motion = motion;
             a.body.time = t + 1.0;
+            a.body.progress = (a.body.time * 0.60).rem_euclid(1.0);
             a.body.grounded = false;
         });
         s.lead = 1.0;

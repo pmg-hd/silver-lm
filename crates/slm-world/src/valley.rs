@@ -3,18 +3,14 @@
 
 use glam::{Mat4, Vec2, Vec3};
 use slm_core::math::{Rng, smoothstep};
-use slm_core::scene::WaterBody;
+use slm_level::river;
 
 use crate::garden::Grove;
 use crate::kit::noise::{fbm2, noise2};
-use crate::kit::{Canvas, Mat, at, at_yaw, sweep};
-use crate::organic::{boulder, bush};
+use crate::kit::{Canvas, Mat, at, at_yaw, basis, sweep};
+use crate::organic::{Rocks, boulder, bush, ivy_curtain, understory};
 
-pub const RIVER: WaterBody = WaterBody {
-    center: Vec2::new(0., -290.),
-    half_extent: Vec2::new(235., 760.),
-    level: -27.,
-};
+pub use river::RIVER;
 
 fn elevation(p: Vec2) -> f32 {
     let (x, z) = (p.x, p.y);
@@ -68,7 +64,122 @@ fn elevation(p: Vec2) -> f32 {
     // visible between the river bluffs all the way from the south bridge.
     let terrace = smoothstep(-754.,-810.,z)*smoothstep(-1040.,-941.,z)
         * smoothstep(220.,112.,(x-44.).abs());
-    gorge.min(170. - basin*202.).min(148.-terrace*165.)
+    // Keep the coarse scenery beneath the collidable channel, with an
+    // extra row around it so distant triangles never cross a swimming lane.
+    let channel = smoothstep(67., 54., x.abs())
+        * smoothstep(-355., -370., z) * smoothstep(-718., -703., z);
+    gorge.min(170. - basin.max(channel)*206.).min(148.-terrace*165.)
+}
+
+/// Broken strata, with a pocket of soil on the upper face. Local +Z faces
+/// the river. The sides taper back into the cliff below the overhang.
+fn outcrop(trailing: bool) -> Canvas {
+    let seed = if trailing { 721 } else { 785 };
+    let mut r = Rng::new(seed);
+    let mut ledge = Canvas::default();
+    let mut rocks = Rocks::default();
+    rocks.crag(
+        Vec3::Y * 0.34,
+        Vec3::new(1.43, 0.62, 0.94),
+        Vec3::new(-0.18, 0., -0.42),
+        &mut r,
+    );
+    let flank = if trailing { -1. } else { 1. };
+    rocks.crag(
+        Vec3::new(1.06 * flank, -0.04, -0.08),
+        Vec3::new(0.92, 0.75, 0.69),
+        Vec3::new(0.15 * flank, 0., -0.4),
+        &mut r,
+    );
+    rocks.emit(&mut ledge);
+    ledge.place(
+        &understory(seed, 5, 4, 0),
+        at(Vec3::new(0.43 * flank, 0.26, 0.51)),
+    );
+    if trailing {
+        ivy_curtain(
+            &mut ledge,
+            Vec3::new(0.05, 0.32, 0.89),
+            Vec3::Z,
+            1.52,
+            2.9,
+            &mut r,
+        );
+    }
+    ledge
+}
+
+fn river_bed(shrubs: &mut Vec<Mat4>, stones: &mut Vec<Mat4>) -> Vec<Grove> {
+    let mut bed = Canvas::default();
+    let mesh = bed.on(Mat::Rock);
+    let (points, faces) = river::mesh();
+    for &p in &points {
+        let silt = smoothstep(RIVER.level + 1., RIVER.level - 1., p.y);
+        let uv = Vec2::new(p.x, p.z);
+        let color = Vec3::new(0.71, 0.76, 0.83).lerp(Vec3::new(1.3, 1.14, 0.78), silt)
+            * (1.0 + 0.21 * noise2(uv * 0.23, 93));
+        mesh.vertex(p, Vec3::Y, uv, color.extend(1.).to_array());
+    }
+    let mut r = Rng::new(0xC11FF);
+    let mut shelves = Vec::new();
+    let mut drapes = Vec::new();
+    for face in faces {
+        mesh.indices.extend(face);
+        // Anchor to the exact triangles used for swimming. Restrict the
+        // clusters to steep outer faces, clear of the crossings and slipways.
+        let [a, b, c] = face.map(|i| points[i as usize]);
+        if a.x.abs() < 39. || a.z < river::NORTH + 6. || a.z > river::SOUTH - 10. {
+            continue;
+        }
+        let normal = (b - a).cross(c - a).normalize_or_zero();
+        if normal.x * a.x.signum() > -0.65 {
+            continue;
+        }
+        let p = a.lerp(b, r.range(0.15, 0.85)).lerp(c, r.range(0.14, 0.63));
+        let height = p.y - RIVER.level;
+        let patch = noise2(Vec2::new(p.z * 0.066, p.x * 0.16 + p.y * 0.19), 238);
+        if height < 2.6 || r.unit() > 0.30 + 0.45 * patch {
+            continue;
+        }
+        let out = Vec3::new(-p.x.signum(), 0., normal.z + r.range(-0.18, 0.18));
+        let frame = basis(p, out, Vec3::Y);
+        if height < 3.6 || r.unit() < 0.28 {
+            stones.push(
+                frame
+                    * Mat4::from_scale(Vec3::new(
+                        r.range(0.8, 1.65),
+                        r.range(0.38, 1.14),
+                        r.range(0.56, 0.97),
+                    )),
+            );
+            continue;
+        }
+        let xf = frame
+            * Mat4::from_scale(Vec3::new(
+                r.range(0.75, 1.62),
+                r.range(0.7, 1.32),
+                r.range(0.84, 1.36),
+            ));
+        if height > 5.1 && r.unit() < 0.58 {
+            drapes.push(xf);
+        } else {
+            shelves.push(xf);
+        }
+        if r.unit() < 0.78 {
+            let root = xf.transform_point3(Vec3::new(r.range(-0.42, 0.42), 0.31, 0.35));
+            let scale = r.range(0.92, 2.06);
+            shrubs.push(
+                at_yaw(root, r.range(0., std::f32::consts::TAU))
+                    * Mat4::from_scale(Vec3::splat(scale)),
+            );
+        }
+    }
+    mesh.smooth_normals();
+    vec![
+        ("river_bed", bed, vec![Mat4::IDENTITY]),
+        ("river_shelf", outcrop(false), shelves),
+        ("river_ivy", outcrop(true), drapes),
+    ]
 }
 
 fn canopy() -> Canvas {
@@ -168,10 +279,12 @@ pub fn build() -> Vec<Grove> {
     }
     let mut scree = Canvas::default();
     boulder(&mut scree, Vec3::ZERO, Vec3::new(1.35, 0.86, 1.14), &mut r);
-    vec![
+    let mut groves = river_bed(&mut shrubs, &mut stones);
+    groves.extend([
         ("valley", land, vec![Mat4::IDENTITY]),
         ("woodland", canopy(), trees),
         ("river_shrubs", bush(1., false, 848), shrubs),
         ("scree", scree, stones),
-    ]
+    ]);
+    groves
 }
