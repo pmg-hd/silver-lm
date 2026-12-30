@@ -59,6 +59,7 @@ the reader), closed enough not to show their inside, and named by kind:
 
 * `hides`: skin regions fully covered by it. They are left out, so nothing pokes through.
 * `tags`: `f`, `m` (suits only that sex; none = both), `elder`, `work`, `fine`, `plain`, `sleeveless`,
+  `signature` (reserved for an authored look and excluded from crowd generation),
   `long` (skirts and coats that reach below the knee), `rare` (chosen three times less often). A hat tagged `needs_flat_hair` only goes with
   hairstyles tagged `flat_hair`; any other `needs_<tag>` works the same way.
 * `forbids`: kinds or full names that cannot be combined with it.
@@ -157,3 +158,34 @@ cloth. `--clip NAME` holds a library clip, `--face 1,0,0,0,0` an expression.
    knee or a boot still shows. The strands keep out of the leg, the flat cloth between them does not.
    A boot heel can also show through a long skirt from behind. Seated, skirts fall over the knees, but an
    apron still stands out stiffly from the lap.
+
+## Iria at the sluice
+
+The approved sheet is in [docs/concept/iria.jpeg](concept/iria.jpeg). The game and
+`lineup --looks assets/models/people/iria.ron` use the same recipe. Her spring-driven
+locks, valve pin, cropped jacket, glove, split train, lamp and key are exclusive to her.
+The optional `iris_lower` tint follows the vertical UV of the iris texture.
+`smile_bias` in [-1, 1] shifts the lift of the lip corners during the smile.
+The first worn piece supplies the accent for hair ribbons.
+
+After changing the signature pieces run `python tools/people/iria.py` followed by
+`python tools/people/check.py`. The first command replaces the appended geometry
+in the exported kit, leaving the original residents' buffers and textures intact.
+The full Blender build runs this step automatically. For silhouette experiments,
+use `--draft` on a separate copy of the kit with a stock blouse in the look.
+
+### Optional pattern pass
+
+The [GarmentCode](https://github.com/maria-korosteleva/GarmentCode/tree/3b3c23c)
+panel construction tools supply six measurements in `tools/people/iria_pattern.json`.
+A pair of 20.16 cm sleeve edges gathers into a 27.24 cm cuff. Ten panels set the
+flare of the skirt before the asymmetric cut. The game mesh uses those dimensions
+with its own folds, seam lines, skin weights and spring chains. It uses the game's
+cloth solver. No simulator, third-party body model or garment dataset ships with it.
+
+To recut the panels, put the GarmentCode checkout on `PYTHONPATH` in an isolated
+environment with NumPy 1.26, SciPy, PyYAML, svgwrite, svgpathtools, CairoSVG,
+Matplotlib and psutil. Run `python tools/people/iria_pattern.py` and inspect the
+changed dimensions before rebuilding Iria. Normal kit regeneration reads the saved
+measurements directly. After a recut, review the bent elbow, cuff opening, belt
+attachments and back hem in the conversation and both directions of `lineup --motion`.

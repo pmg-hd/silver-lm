@@ -622,6 +622,24 @@ fn cloth_settles_around_a_held_pose() {
     assert!(apart(body..asset.skeleton.joint_count()) > 0);
 }
 
+#[test]
+fn iria_has_a_private_outfit_and_stays_in_the_resident_budget() {
+    let wardrobe = Wardrobe::load().unwrap();
+    let [look]: [Look; 1] = slm_core::people::read_looks(include_str!(
+        "../../../../assets/models/people/iria.ron"
+    )).unwrap().try_into().unwrap();
+    let catalogue = wardrobe.catalogue();
+    assert!(catalogue.problems(&look).is_empty());
+    for name in look.pieces().iter().filter(|n| n.contains(":iria")) {
+        assert!(catalogue.find(name).unwrap().has("signature"));
+    }
+    assert!(look.iris_lower.is_some_and(|lower| lower != look.iris));
+    let asset = wardrobe.dress(&look).unwrap();
+    healthy(&asset);
+    assert!(asset.model.parts.len() <= 10);
+    assert!(asset.model.parts.iter().map(|p| p.indices.len()/3).sum::<usize>() <= 80_000);
+}
+
 /// Sixty residents of the shipped kit, as the game would meet them.
 #[test]
 fn the_shipped_kit_dresses_everybody() {
@@ -642,6 +660,9 @@ fn the_shipped_kit_dresses_everybody() {
         let folk = Folk::named(Folk::NAMES[seed as usize % Folk::NAMES.len()]).unwrap();
         let look = Look::grow(seed, &folk, wardrobe.catalogue());
         let who = format!("{} {seed}: {:?}", folk.name, look.pieces());
+        for name in look.pieces() {
+            assert!(!wardrobe.catalogue().find(&name).unwrap().has("signature"), "{who}");
+        }
         let problems = wardrobe.catalogue().problems(&look);
         assert!(problems.is_empty(), "{who}: {problems:?}");
         let has = |kind: &str| look.pieces().iter().any(|p| p.starts_with(kind));

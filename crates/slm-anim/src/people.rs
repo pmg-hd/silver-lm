@@ -83,7 +83,8 @@ impl Wardrobe {
             worn.iter().any(hides)
         };
 
-        let figure = Figure::new(&shapes, look.height);
+        ensure!(look.smile_bias.is_finite() && look.smile_bias.abs() <= 1.0, "invalid smile bias");
+        let figure = Figure::new(&shapes, look.height, look.smile_bias);
         let mut skeleton = figure.skeleton(&self.skeleton, &self.joint_shapes);
         let palette = paint::Palette::new(look);
         let (mut visible, mut volume) = (Vec::new(), Vec::new());

@@ -179,6 +179,12 @@ pub struct Look {
     pub hair_root: Paint,
     pub hair_tip: Paint,
     pub iris: Paint,
+    /// Optional second pigment for the pool of light below the pupil.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub iris_lower: Option<Paint>,
+    /// Signed bias of the smile toward one cheek. Zero keeps the kit expression.
+    #[serde(skip_serializing_if = "none")]
+    pub smile_bias: f32,
     pub leather: Paint,
     pub metal: Paint,
     /// Names without their kind; empty for none.
@@ -204,6 +210,8 @@ impl Default for Look {
             hair_root: Paint::hex(0x5e3a28),
             hair_tip: Paint::hex(0x8a5a3c),
             iris: Paint::hex(0x6f8fae),
+            iris_lower: None,
+            smile_bias: 0.0,
             leather: Paint::hex(0x7a5236),
             metal: Paint::hex(0xd9b566),
             brows: String::new(),

@@ -1,0 +1,17 @@
+(
+    height: 1.0,
+    face: (face_round:0.33, cheeks:0.22, eyes_big:0.24, eyes_narrow:0.84, eyes_up:0.72, lips_full:0.28, mouth_wide:0.43), smile_bias:0.82,
+    skin:"#ffdbcc", hair_root:"#643d3a", hair_tip:"#b06a50", iris:"#22665c", iris_lower:Some("#f7d36e"),
+    leather:"#492433", metal:"#ffda89", brows:"soft", hair:"iria",
+    worn:[
+        (piece:"extra:iria_silk", main:"#e3bf8b", second:"#532437", accent:"#e97960"),
+        (piece:"top:iria", main:"#fff1dc", second:"#562d40", accent:"#c6a79d"),
+        (piece:"bottom:fitted", main:"#563250"),
+        (piece:"shoes:tall", main:"#4f2939"),
+        (piece:"over:iria", main:"#773c53", second:"#4a283f",accent:"#cba579"),
+        (piece:"extra:iria_pleats", accent:"#dcb581"),
+        (piece:"extra:iria_signal", main:"#b57c46", second:"#2a1c34"),
+        (piece:"extra:iria_glove", main:"#ffbe66"),
+        (piece:"extra:iria_freckles", second:"#ac634d"),
+    ],
+)

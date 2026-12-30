@@ -13,6 +13,7 @@ pub(super) enum Tint {
     Flat([f32; 3]),
     /// From root to tip, along the red channel of the vertices.
     Gradient([f32; 3], [f32; 3]),
+    Iris([f32; 3], [f32; 3]),
 }
 
 pub(super) struct Palette<'a> {
@@ -31,7 +32,10 @@ impl<'a> Palette<'a> {
         let dark = Paint::hex(0x1d1a22);
         match (family, role) {
             ("skin", _) | ("face", "head") => flat(look.skin),
-            ("face", "iris") => flat(look.iris),
+            ("face", "iris") => match look.iris_lower {
+                Some(lower) => Tint::Iris(look.iris.linear(), lower.linear()),
+                None => flat(look.iris),
+            },
             // Lashes are ink with a hint of the hair, also on blondes.
             ("face", "lash") => flat(dark.mix(look.hair_root, 0.16)),
             // Brows read on the face when they are darker than the hair.
@@ -87,6 +91,10 @@ pub(super) fn apply(mut part: SkinnedPart, tint: Tint) -> SkinnedPart {
         let color = match tint {
             Tint::None => [r, g, b],
             Tint::Flat(c) => [r * c[0], g * c[1], b * c[2]],
+            Tint::Iris(top, lower) => {
+                let t = smoothstep(0.35, 0.85, vertex.uv[1]);
+                [0, 1, 2].map(|i| top[i] + (lower[i] - top[i]) * t)
+            }
             Tint::Gradient(root, tip) => {
                 let t = smoothstep(0.0, 1.0, r);
                 [0, 1, 2].map(|i| {

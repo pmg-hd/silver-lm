@@ -224,7 +224,11 @@ impl<'a> Walker<'a> {
             animator: Animator::new(&person.asset, clips),
             view: ActorView {
                 id: id as _,
-                kind: ActorKind::Silver,
+                kind: if person.asset.model.name == "resident" {
+                    ActorKind::Resident
+                } else {
+                    ActorKind::Silver
+                },
                 position: Vec3::ZERO,
                 rotation: Quat::from_rotation_y(yaw),
                 body,

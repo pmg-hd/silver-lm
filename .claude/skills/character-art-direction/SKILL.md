@@ -130,6 +130,7 @@ welcome, but *designed* work clothes. Townspeople are modestly dressed, without 
 | --- | --- | --- |
 | Concept | An image generator if the session has one, or a sheet from the author | Paid services only after the author agrees. Save approved sheets as `docs/concept/<name>*.jpeg` |
 | Kit pieces: hair, clothes, props, heads | `tools/people` (Blender 4.0+ in the background, Python) | `strands.py` for hair, `garments.py` and `fabric.py` for clothes. Read its README first |
+| Gathered sleeves, cuffs and flared panels | Optional GarmentCode measurements via `tools/people/iria_pattern.py` | See `docs/PEOPLE.md`. Check how much cloth gathers into the seam and how the folds read with a bent arm |
 | Better heads and hair | `tools/character/outfit/head.py` and `hair.py` | How Silver's were made: the reference for painting eyes and building locks |
 | Characters outside the kit | `tools/character/kit`, `tools/syndicate` | For the hero and enemies |
 | Look at it with the real shading | `lineup` and `gallery` of `slm-render` | The only pictures that count. A Blender viewport or `preview.py` of `tools/character` is for shapes |
@@ -145,16 +146,11 @@ author for them: do not replace the work on the model with a recolour and call i
 Meshes from generative 3D services serve as a reference for volume at most. They lack the skeleton, the springs, the
 shared shapes and the materials of the contract, and their licence would have to allow redistribution (`ASSETS_LICENSE.md`).
 
-### What the kit cannot do yet
+### Named pieces in the kit
 
-Lift these limits as part of the first named character that needs it, instead of designing around them:
-
-* **Eyes of one colour.** `people_iris_base.png` is grey and `paint.rs` multiplies it with the single `Look::iris`. A second
-  colour for the lower half is needed for the jewel above; hair already mixes two along the red channel of its vertices.
-* **Nothing is exclusive.** `Look::grow` would give a signature piece to strangers. Give such pieces a tag that
-  weighs 0 in `grow.rs`, and add it to `TAGS` in `check.py`.
-* **Hair hugs the skull** by an old decision against "melon heads". The skull was the problem, not the hair: keep the skull,
-  give the hair its volume back.
+Use the optional lower iris colour and smile bias for an individual expression. Tag exclusive pieces
+`signature` to keep them out of random outfits. The exported kit also supports procedural additions
+in bind space, such as `tools/people/iria.py`. Check them under animation just like a Blender export.
 
 ## Workflow
 
@@ -214,6 +210,25 @@ cargo run --release -p silver -- --headless --checkpoint Aqueduct --seconds 80 -
 **Open every picture and look at it at full size.** A command that ended without errors has not checked anything.
 Crop the face and compare it with Silver's, feature by feature.
 
+### Fidelity to an approved concept
+
+For a named character, put the approved portrait, full figure and three-quarter view beside matched
+in-engine views at the same scale. Also inspect the actual conversation frame. Review each of these
+separately and record a visible difference, its location and the result of the next render.
+
+| Compare | Return to modelling or paint when |
+| --- | --- |
+| Expression | The lid angle, visible iris, brow or mouth corners change the intended attitude at rest or while speaking |
+| Hair | Locks have uniform sections, harsh repeated highlights, blunt ends or move together like a rigid shell |
+| Tailoring | The folds, layered edges, seams, rolled cuffs or recurring ornaments disappear at conversation distance |
+| Palette | The hair shifts hue, the dominant textile becomes louder than the accent or the lighting collapses two distinct materials |
+| Props | The signature objects read as cutouts. Check edge thickness, recessed details, highlights and the attachment to the body in profile and in motion |
+
+Any failed comparison blocks artistic acceptance even if the character is recognisable and every
+technical check passes. Score concept fidelity separately from family resemblance to Silver. Mark
+missing views unverified. Revisit the specific comparison after the fix and keep the weaker result
+when reviewers disagree.
+
 ### Reasons to reject at once
 
 Any of these sends the character back, whatever the rest looks like:
@@ -243,6 +258,7 @@ needs 4 everywhere and a 5 in face or silhouette; a resident 3 everywhere and 4 
 | Colour | Mud or noise | Pleasant | Palette you remember |
 | Finish | Defects at 5 m | Clean at 3 m | Clean in the close-up of a conversation |
 | Life | Stiff | Moves well | Pose and expression of their own |
+| Concept (named) | Different intent | Recognisable with lost details | Keeps the expression, palette, materials and tailoring across views |
 | Family | Another game | Fits with Silver | Looks drawn by the same hand |
 
 Whoever made the model is the worst judge of it. If there are subagents, give the pictures, `docs/concept` and this section to one that

@@ -669,25 +669,6 @@ mod tests {
 }
 
 fn keeper() -> Result<CharacterAsset> {
-    use slm_core::people::{Look, Worn, Paint};
-    let piece = |name, color| Worn::new(name, Paint::hex(color), Paint::hex(0xede2be), Paint::hex(0xeeba69));
-    let mut resident = slm_anim::people::Wardrobe::load()?.dress(&Look {
-        hair: "braid".into(),
-        brows: "soft".into(),
-        worn: vec![
-            piece("top:work", 0x308782),
-            piece("bottom:work", 0x26364c),
-            piece("shoes:ankle", 0x653928),
-            piece("extra:tool_belt", 0x783b21),
-            piece("extra:earrings", 0xefba64),
-        ],
-        ..Look::default()
-    })?;
-    // The resident kit's moving lip and eyelid contours cross the ink hull at portrait range.
-    for part in &mut resident.model.parts {
-        if part.material.shading == slm_core::material::Shading::Face {
-            part.material.outline = 0.;
-        }
-    }
-    Ok(resident)
+    let look = ron::from_str(include_str!("../../../assets/models/people/iria.ron"))?;
+    slm_anim::people::Wardrobe::load()?.dress(&look)
 }

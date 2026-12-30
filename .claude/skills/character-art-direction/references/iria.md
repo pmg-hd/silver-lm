@@ -22,21 +22,15 @@ She is the first person the player can hold a conversation with. This is what "c
 Changing only the recipe was tried with three variants (other hair, coats, colours, larger eyes). The clothes improved; the
 face and hair still belonged to the kit. She needs pieces of her own.
 
-## Brief to start from
+## Approved direction B
 
-**A proposal, not yet approved by the author.** It comes from her lines: she keeps the sluice, signals her brother's ferry with two
-flashes of a lamp, taught him to follow the bank, and jokes about singeing her eyebrows.
+[Approved sheet](../../../../docs/concept/iria.jpeg). Keep the high auburn knot with a brass valve
+pin, fine curling ends and coral ties. Her sly look comes from upper lids that cut the green-gold
+irises and a smile pulled to one side. Match the chestnut shadows, quiet burgundy and ivory.
+She signals her brother with two flashes. Repeat the paired diamonds on the cropped bolero and
+split layered train. Keep one long glove, gathered sleeves, tall boots, a clover key and a brass
+signal lamp with a recessed socket.
 
-* **Idea**: the woman who holds back the river and lights the way home.
-* **Temper**: quick, warm, teasing; an elder sister. About 25. Slim, strong forearms, weight on one leg, a hand on the hip.
-* **Big shape**: a short oilskin cape over **one** shoulder, lifted by the wind, against hair that sweeps to the other side.
-* **Hair**: thick waves like a current, deep teal to pale sea green at the tips, gathered low over one shoulder and held by a brass
-  valve wheel. Long uneven fringe; one short lock with a singed, coppery tip.
-* **Eyes**: amber with a coral pool, the colour of a lamp in a cool figure. Lively brows, one a little higher.
-* **Signature garment**: a high-waisted keeper's jacket, cropped in front and longer behind, cream lining, piping in brass. One sleeve
-  rolled up, a long leather glove on the hand that holds the lamp.
-* **Signature prop**: a sluice key as long as her forearm at the hip. The signal lamp beside it has an **empty socket until the player
-  brings the lens and the prism**, and shines afterwards.
-* **Motif**: two diamonds side by side, the two flashes: on the clasp, along the hem, on the key.
-* **Palette**: 60 lagoon teal, 30 cream, 10 amber and brass; dark blue-green instead of black. No sky blue as dominant colour: that is Silver's.
-* **Resting face**: half a smile, attentive. She glances at the river between two sentences.
+The first 3D pass was recognisable. The author still found the hair rigid, the expression too
+neutral, the clothes simplified, the palette oversaturated and the lamp and key flat. Compare
+all five directly against the sheet before proposing acceptance.
