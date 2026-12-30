@@ -358,7 +358,7 @@ fn sprinting_does_not_teach_to_dodge() {
     game.debug_place(Vec3::new(0.0, 0.0, -26.0), 0.0);
     let sprint = InputFrame {
         move_axis: Vec2::Y,
-        held: Buttons::DODGE,
+        held: Buttons::SPRINT,
         ..Default::default()
     };
     glyphs(&mut game, 0.6, |_, _| sprint);

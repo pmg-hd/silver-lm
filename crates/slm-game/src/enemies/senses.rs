@@ -81,18 +81,40 @@ impl Enemy {
 
     /// Clear line from its eyes to any part of her.
     pub(super) fn sees(&self, scene: &Scene) -> bool {
+        self.sees_body(
+            scene.physics,
+            scene.prey.head,
+            scene.prey.center,
+            scene.prey.cover,
+        )
+    }
+
+    pub(crate) fn sees_body(
+        &self,
+        physics: &Physics,
+        head: Vec3,
+        center: Vec3,
+        cover: f32,
+    ) -> bool {
         let eyes = self.eyes();
-        [scene.prey.head, scene.prey.center]
-            .iter()
-            .any(|p| scene.physics.clear(eyes, *p, group::OPAQUE))
-            && (scene.prey.cover < 0.4 || eyes.distance(scene.prey.center) < t::GRASS_SIGHT)
+        (cover < 0.4 || eyes.distance(center) < t::GRASS_SIGHT)
+            && [head, center]
+                .into_iter()
+                .any(|p| physics.clear(eyes, p, group::OPAQUE))
     }
 
     pub(super) fn sense(&mut self, scene: &mut Scene) {
         let dt = scene.dt;
         self.clue_age += dt;
         if self.alert {
-            if self.kind != ActorKind::Trooper || self.sees(scene) {
+            let scripted = self.encounter == super::Encounter::Arena
+                || matches!(self.kind, ActorKind::Guardian | ActorKind::Warden)
+                || (self.kind == ActorKind::Drone && !self.sentry);
+            if scripted
+                || (!scene.prey.out
+                    && self.pos.distance(scene.prey.center) < t::SIGHT_RANGE * 1.25
+                    && self.sees(scene))
+            {
                 self.clue = scene.prey.center;
                 self.clue_age = 0.0;
             } else if self.clue_age > t::LOSE_TIME {
@@ -133,11 +155,10 @@ impl Enemy {
     }
 
     /// Somebody shouted where she is. Statues have no ears.
-    pub(super) fn hear_call(&mut self, clue: Vec3) {
-        if self.kind == ActorKind::Trooper && self.alive() && !self.alert {
-            self.alert = true;
-            self.awareness = 1.0;
-            self.searching = false;
+    pub(super) fn hear_call(&mut self, clue: Vec3, events: &mut Vec<GameEvent>) {
+        if matches!(self.kind, ActorKind::Trooper | ActorKind::Drone) && self.alive() && !self.alert
+        {
+            self.alarm(events);
             self.clue = clue;
             self.clue_age = 0.0;
         }
@@ -159,7 +180,8 @@ impl Enemy {
         let eyes = self.eyes();
         let to = body - eyes;
         let looking = flat(to).angle_between(self.facing()) < t::SIGHT_HALF_ANGLE;
-        if self.kind == ActorKind::Trooper
+        if matches!(self.kind, ActorKind::Trooper | ActorKind::Drone)
+            && !self.distracted
             && self.alive()
             && !self.alert
             && looking

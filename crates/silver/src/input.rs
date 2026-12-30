@@ -19,9 +19,10 @@ const TRIGGER_RELEASE: f32 = 0.24;
 /// Keyboard bindings. `slm_core::settings::binding` documents the same layout for prompts.
 const KEYS: &[(Scancode, Buttons)] = &[
     (Scancode::Space, Buttons::JUMP.union(Buttons::UI_ACCEPT)),
-    (Scancode::LShift, Buttons::DODGE),
+    (Scancode::LShift, Buttons::SPRINT),
+    (Scancode::RShift, Buttons::SPRINT),
     (Scancode::C, Buttons::CROUCH),
-    (Scancode::LCtrl, Buttons::CROUCH),
+    (Scancode::LCtrl, Buttons::DODGE),
     (Scancode::R, Buttons::HEAVY),
     (Scancode::Q, Buttons::PARRY),
     (Scancode::_1, Buttons::UNARMED),
@@ -47,7 +48,7 @@ const KEYS: &[(Scancode, Buttons)] = &[
 
 const PAD: &[(Button, Buttons)] = &[
     (Button::South, Buttons::JUMP.union(Buttons::UI_ACCEPT)),
-    (Button::East, Buttons::DODGE.union(Buttons::UI_BACK)),
+    (Button::East, Buttons::DODGE.union(Buttons::SPRINT).union(Buttons::UI_BACK)),
     (Button::West, Buttons::LIGHT),
     (Button::North, Buttons::HEAVY),
     (Button::LeftShoulder, Buttons::PARRY),
@@ -450,11 +451,20 @@ mod tests {
         assert!(frame.pressed(Buttons::LIGHT) && frame.held(Buttons::LIGHT));
     }
 
+    #[test]
+    fn keyboard_sprint_never_dodges_or_slides() {
+        assert_eq!(key_buttons(Scancode::LShift), Buttons::SPRINT);
+        assert_eq!(key_buttons(Scancode::RShift), Buttons::SPRINT);
+        assert_eq!(key_buttons(Scancode::LCtrl), Buttons::DODGE);
+        assert_eq!(key_buttons(Scancode::C), Buttons::CROUCH);
+        assert!(pad_buttons(Button::East).contains(Buttons::DODGE | Buttons::SPRINT));
+    }
+
     /// Toggling is the simulation's business; a second latch here would disagree with it.
     #[test]
     fn toggle_options_do_not_change_what_is_held() {
         let controls = ControlSettings { toggle_crouch: true, toggle_sprint: true, ..Default::default() };
-        let both = Buttons::CROUCH | Buttons::DODGE;
+        let both = Buttons::CROUCH | Buttons::SPRINT;
         let mut m = InputMapper::new();
         m.tapped = both;
         assert!(m.frame(&controls, 0.016).0.pressed(both));

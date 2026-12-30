@@ -229,7 +229,7 @@ impl Showcase {
             None => self.answered = None,
         }
 
-        let hurt = sim.player.health < 0.4 && sim.player.vials > 0;
+        let hurt = sim.player.health < 0.45 && sim.player.vials > 0;
         if hurt && blow.is_none_or(|(_, left, _)| left > 1.0) {
             self.taps.tap(Buttons::HEAL);
         }

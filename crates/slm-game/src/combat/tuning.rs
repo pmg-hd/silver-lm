@@ -448,8 +448,8 @@ pub const REFLECTED_SPEED: f32 = 60.0;
 
 // --- Stealth ------------------------------------------------------------------------------------
 
-pub const SIGHT_RANGE: f32 = 24.0;
-pub const SIGHT_HALF_ANGLE: f32 = 0.95;
+pub const SIGHT_RANGE: f32 = 32.0;
+pub const SIGHT_HALF_ANGLE: f32 = 1.15;
 /// Out of the corner of the eye, only when close.
 pub const PERIPHERAL_HALF_ANGLE: f32 = FRAC_PI_2 * 1.15;
 pub const PERIPHERAL_RANGE: f32 = 6.0;
@@ -467,7 +467,7 @@ pub const FORGET_DELAY: f32 = 1.2;
 /// Awareness from which an enemy goes to look.
 pub const SUSPICION: f32 = 0.4;
 /// Seconds an alerted trooper needs to warn the others.
-pub const CALL_DELAY: f32 = 0.7;
-pub const CALL_RANGE: f32 = 26.0;
+pub const CALL_DELAY: f32 = 0.22;
+pub const CALL_RANGE: f32 = 17.0;
 /// Enemies that lost her for this long give up.
 pub const LOSE_TIME: f32 = 9.0;

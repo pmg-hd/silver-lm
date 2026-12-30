@@ -878,6 +878,32 @@ fn a_whirl_next_to_a_wall_stays_in_the_hall() {
     }
 }
 
+#[test]
+fn unarmed_yank_has_a_cooldown_across_targets() {
+    let mut ring = Ring::new(&[at(0.0, 9.0), at(1.2, 8.0), at(-1.2, 8.0)]);
+    ring.pad.sim.player.style = slm_core::view::CombatStyle::Unarmed;
+    ring.step(Buttons::GRAPPLE, Vec2::ZERO);
+    ring.wait(1.5);
+    assert!(ring.pad.acts.contains(PlayerActs::GRAPPLE_FOE));
+    let player = &ring.pad.sim.player;
+    let ahead = player.pos + yaw_forward(ring.pad.sim.camera.direction().yaw) * 8.0;
+    ring.pad.sim.enemies.get_mut(ring.ids[1]).unwrap().pos = ahead;
+    ring.wait(0.05);
+    let marker = ring.pad.sim.player.grapple.marker.unwrap();
+    assert!(marker.ready > 0.0 && marker.ready < 1.0);
+    ring.pad.acts = PlayerActs::empty();
+    for _ in 0..5 {
+        ring.step(Buttons::GRAPPLE, Vec2::ZERO);
+        ring.wait(0.15);
+    }
+    assert!(!ring.pad.acts.contains(PlayerActs::GRAPPLE_FOE));
+    ring.wait(1.5);
+    assert!(ring.pad.sim.player.grapple.usable().is_some());
+    ring.step(Buttons::GRAPPLE, Vec2::ZERO);
+    ring.wait(0.8);
+    assert!(ring.pad.acts.contains(PlayerActs::GRAPPLE_FOE));
+}
+
 /// Held until he arrives, the beam ends in her hands and he never comes to a stop.
 #[test]
 fn the_beam_flows_into_the_whirl() {

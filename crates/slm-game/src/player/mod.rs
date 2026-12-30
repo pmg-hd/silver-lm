@@ -195,6 +195,10 @@ pub struct Player {
     pub health: f32,
     /// 0..1.
     pub oxygen: f32,
+    pub stamina: f32,
+    exhausted: bool,
+    stamina_delay: f32,
+    yank_rest: f32,
     pub vials: u8,
     pub wetness: f32,
     pub exertion: f32,
@@ -278,6 +282,10 @@ impl Player {
             grapple: Grapple::default(),
             health: 1.0,
             oxygen: 1.0,
+            stamina: 1.0,
+            exhausted: false,
+            stamina_delay: 0.0,
+            yank_rest: 0.0,
             vials: 0,
             wetness: 0.0,
             exertion: 0.0,
@@ -356,6 +364,10 @@ impl Player {
         self.turn_rate = 0.0;
         self.last_wall = None;
         self.oxygen = 1.0;
+        self.stamina = 1.0;
+        self.exhausted = false;
+        self.stamina_delay = 0.0;
+        self.yank_rest = 0.0;
         self.depth = 0.0;
         self.in_water = false;
         self.submerged = false;
@@ -403,7 +415,8 @@ impl Player {
             State::Wake { .. }
             | State::Zip(_)
             | State::Takedown(_)
-            | State::TakeSword | State::TakePistols
+            | State::TakeSword
+            | State::TakePistols
             | State::Fallen => true,
             State::Leap(leap) => leap.airborne(self.time),
             State::Hold(hold) => hold.holding(),
@@ -526,6 +539,7 @@ impl Player {
         for timer in [
             &mut self.coyote,
             &mut self.dodge_rest,
+            &mut self.yank_rest,
             &mut self.slide_rest,
             &mut self.ledge_rest,
             &mut self.invulnerable,
@@ -613,6 +627,7 @@ impl Player {
         let turn = wrap_angle(self.yaw - yaw) / dt;
         self.turn_rate = damp(self.turn_rate, turn, 12.0, dt);
         self.track_motion(dt);
+        self.stamina_step(ctx);
         self.exertion_step(ctx);
     }
 
@@ -703,6 +718,28 @@ impl Player {
         if !matches!(self.state, State::Swing(_)) {
             self.visual_offset = damp_vec3(self.visual_offset, Vec3::ZERO, 15.0, dt);
             self.tilt = self.tilt.slerp(Quat::IDENTITY, 1.0 - (-11.0 * dt).exp());
+        }
+    }
+
+    pub(crate) fn sprinting(&self, controls: &Controls) -> bool {
+        controls.sprint() && !self.exhausted && !self.guns.aiming
+    }
+
+    fn stamina_step(&mut self, ctx: &Ctx) {
+        let exerting = match self.state {
+            State::Ground => self.speed() > slm_level::metrics::RUN_SPEED,
+            State::Swim | State::Dive { .. } => self.speed() > 0.5,
+            _ => false,
+        };
+        if exerting && self.sprinting(ctx.controls) {
+            self.stamina = (self.stamina - ctx.dt / 6.0).max(0.0);
+            self.stamina_delay = 0.7;
+            self.exhausted = self.stamina == 0.0;
+        } else if self.stamina_delay > 0.0 {
+            self.stamina_delay -= ctx.dt;
+        } else {
+            self.stamina = (self.stamina + ctx.dt / 3.0).min(1.0);
+            self.exhausted &= self.stamina < 0.3;
         }
     }
 

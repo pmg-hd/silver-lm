@@ -137,7 +137,7 @@ impl Combat {
         for enemy in order {
             let bar = enemy.bar;
             let place = cx.view.project(bar.position);
-            let suspicious = enemy.present && bar.awareness.is_some();
+            let suspicious = enemy.present && (bar.awareness.is_some() || bar.alert_flash > 0.78);
             let fighting = enemy.present && !suspicious && place.visible;
             let shown = enemy
                 .shown
@@ -157,10 +157,15 @@ impl Combat {
                 cx.dt,
             );
             enemy.trail = (enemy.trail - cx.dt * 0.5).max(fill);
-            enemy.awareness = bar.awareness.unwrap_or(1.0);
+            if enemy.present {
+                enemy.awareness = bar.awareness.unwrap_or(1.0);
+            }
             if eye > 0.01 {
                 let (at, _) = cx.view.clamp(place, Vec2::new(110.0, 90.0));
                 draw_eye(cx, at, enemy.awareness, eye);
+            }
+            if enemy.present && place.visible && bar.alert_flash > 0.0 && bar.alert_flash <= 0.78 {
+                draw_alert(cx, place.at, bar.alert_flash);
             }
             if shown > 0.01 {
                 draw_enemy(cx, place.at, bar, fill, enemy.trail, on.max(0.0), shown);
@@ -448,6 +453,29 @@ fn draw_cue(cx: &mut HudCx<'_>, center: Vec2, unblockable: bool) {
     }
 }
 
+fn draw_alert(cx: &mut HudCx<'_>, at: Vec2, remaining: f32) {
+    let pop = smooth(0.0, 0.10, 0.78 - remaining);
+    let saved = cx.canvas.push(
+        at - Vec2::Y * (31.0 + 8.0 * pop),
+        pop * smooth(0.0, 0.2, remaining),
+    );
+    cx.canvas.add(
+        Shape::circle(Vec2::ZERO, 19.0)
+            .soft(7.0)
+            .fill(INK.fade(0.6)),
+    );
+    cx.canvas.add(
+        Shape::circle(Vec2::ZERO, 16.0)
+            .fill(ENEMY_DEEP)
+            .border(1.7, PEARL),
+    );
+    let stem = Rect::centered(Vec2::new(0.0, -3.5), Vec2::new(5.0, 14.0));
+    cx.canvas.add(Shape::round(stem, 2.5).fill(PEARL));
+    cx.canvas
+        .add(Shape::circle(Vec2::new(0.0, 8.0), 2.6).fill(PEARL));
+    cx.canvas.pop(saved);
+}
+
 /// An eye that opens and fills as an enemy grows suspicious.
 fn draw_eye(cx: &mut HudCx<'_>, at: Vec2, awareness: f32, shown: f32) {
     let awareness = awareness.clamp(0.0, 1.0);
@@ -470,7 +498,7 @@ fn draw_eye(cx: &mut HudCx<'_>, at: Vec2, awareness: f32, shown: f32) {
     };
     let clip = cx.canvas.push_clip(area, 0.0);
     cx.canvas
-        .add(Shape::eye(Vec2::ZERO, half).fill(color.fade(0.5)));
+        .add(Shape::eye(Vec2::ZERO, half).fill(color.fade(0.82)));
     cx.canvas.pop(clip);
     cx.canvas
         .add(Shape::eye(Vec2::ZERO, half).border(2.2, color));

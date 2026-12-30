@@ -495,7 +495,7 @@ fn slides_are_steady() {
                 let mut last: Option<Vec3> = None;
                 let mut slid = false;
                 for i in 0..75 {
-                    let mut held = Buttons::DODGE;
+                    let mut held = Buttons::SPRINT;
                     if game.sim().player.pos.z < press {
                         held |= Buttons::CROUCH;
                     }

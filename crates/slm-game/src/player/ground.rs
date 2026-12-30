@@ -149,7 +149,7 @@ impl Player {
             return;
         }
         let k = (self.time / DODGE_TIME).min(1.0);
-        let exit = if ctx.controls.sprint() {
+        let exit = if self.sprinting(ctx.controls) {
             metrics::SPRINT_SPEED
         } else {
             metrics::RUN_SPEED * ctx.controls.wish.length().max(0.15)
@@ -280,7 +280,7 @@ impl Player {
         let armed = self.guns.aiming;
         let top = if armed {
             t::AIM_WALK_SPEED * amount
-        } else if ctx.controls.sprint() {
+        } else if self.sprinting(ctx.controls) {
             metrics::SPRINT_SPEED
         } else if amount < 0.4 {
             metrics::WALK_SPEED * amount / 0.4
@@ -302,7 +302,7 @@ impl Player {
             return self.walk(ctx);
         }
         // Circle a locked opponent. Sprinting still lets her break away at full speed.
-        if !ctx.controls.sprint()
+        if !self.sprinting(ctx.controls)
             && let Some(target) = ctx.foes.iter().find(|f| f.locked)
         {
             self.face(target.toward(self.pos), 16.0, ctx.dt);

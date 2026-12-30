@@ -147,6 +147,7 @@ const CONTROLS: &[Row] = &[
     Row::Binding(Bound::Move, "bind.move"),
     Row::Binding(Bound::Look, "bind.look"),
     Row::Binding(Bound::Button(Buttons::JUMP), "bind.jump"),
+    Row::Binding(Bound::Button(Buttons::SPRINT), "bind.sprint"),
     Row::Binding(Bound::Button(Buttons::DODGE), "bind.dodge"),
     Row::Binding(Bound::Button(Buttons::CROUCH), "bind.crouch"),
     Row::Binding(Bound::Styles, "bind.style"),
@@ -360,7 +361,11 @@ fn field(settings: &mut Settings, opt: Opt) -> Field<'_> {
         },
         Opt::InvertY => Field::Toggle(&mut c.invert_y),
         Opt::Rumble => Field::Toggle(&mut c.rumble),
-        Opt::ToggleSprint => Field::Toggle(&mut c.toggle_sprint),
+        Opt::ToggleSprint => Field::Choice {
+            index: usize::from(c.toggle_sprint),
+            keys: &["options.hold", "options.toggle"],
+            set: Box::new(|i| c.toggle_sprint = i == 1),
+        },
         Opt::ToggleCrouch => Field::Toggle(&mut c.toggle_crouch),
         Opt::Hints => Field::Choice {
             index: position(&HINTS, &p.hints),

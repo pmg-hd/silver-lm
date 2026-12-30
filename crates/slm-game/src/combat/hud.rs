@@ -28,7 +28,9 @@ pub fn fill(sim: &Sim, hud: &mut HudModel) {
                 attack = Some(hit);
             }
         }
-        if enemy.kind != ActorKind::Warden
+        if (enemy.kind != ActorKind::Warden
+            || matches!(enemy.act, Act::Rising)
+            || enemy.alert_flash > 0.0)
             && enemy.pos.distance(player.pos) < BAR_RANGE
             && let Some(bar) = bar(sim, enemy, attack)
         {
@@ -96,8 +98,11 @@ fn in_sight(view: &ViewDir, point: Vec3) -> bool {
 fn bar(sim: &Sim, enemy: &Enemy, attack: Option<Warning>) -> Option<EnemyBar> {
     let targeted = sim.combat.lock == Some(enemy.id)
         || sim.player.guns.target.is_some_and(|(id, _)| id == enemy.id);
-    let awareness = (!enemy.alert).then_some(enemy.awareness);
-    let asleep = matches!(enemy.act, Act::Dormant | Act::Rising);
+    let awareness = match enemy.act {
+        Act::Rising => Some((enemy.time / crate::enemies::body::RISE_TIME).min(1.0)),
+        _ => (!enemy.alert).then_some(enemy.awareness),
+    };
+    let asleep = matches!(enemy.act, Act::Dormant);
     // A calm patrol has nothing over the head until it starts to wonder.
     if !enemy.alive() || asleep || (awareness == Some(0.0) && !targeted) {
         return None;
@@ -115,5 +120,6 @@ fn bar(sim: &Sim, enemy: &Enemy, attack: Option<Warning>) -> Option<EnemyBar> {
         targeted,
         attack,
         awareness,
+        alert_flash: enemy.alert_flash,
     })
 }

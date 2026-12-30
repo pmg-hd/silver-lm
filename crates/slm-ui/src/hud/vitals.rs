@@ -80,6 +80,7 @@ impl Meter {
 pub struct Vitals {
     health: Meter,
     aether: Meter,
+    stamina: Meter,
     vials: Option<u8>,
     vial_flash: f32,
     oxygen: Spring,
@@ -180,6 +181,23 @@ impl Vitals {
                 aether,
                 spent,
                 (AETHER, AETHER_PALE),
+            );
+            cx.canvas.pop(saved);
+        }
+        let (vis, fill, _) =
+            self.stamina
+                .step(model.stamina.unwrap_or(1.0), model.stamina.is_some(), cx.dt);
+        if vis > 0.01 {
+            let saved = cx.canvas.push(Vec2::ZERO, vis * (1.0 - hidden));
+            let color = if fill < 0.30 { CORAL } else { GOLD };
+            bar(
+                cx,
+                Vec2::new(left, bottom + 12.0),
+                220.0,
+                6.0,
+                fill,
+                fill,
+                (color, PEARL),
             );
             cx.canvas.pop(saved);
         }

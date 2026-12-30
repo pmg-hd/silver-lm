@@ -68,7 +68,7 @@ impl Player {
             return;
         }
         let wish = ctx.controls.wish;
-        let top = if ctx.controls.sprint() {
+        let top = if self.sprinting(ctx.controls) {
             SWIM_SPRINT
         } else {
             SWIM_SPEED
@@ -120,7 +120,7 @@ impl Player {
             wish.y += 1.0;
         }
         let wish = wish.clamp_length_max(1.0);
-        let top = if ctx.controls.sprint() {
+        let top = if self.sprinting(ctx.controls) {
             DIVE_SPRINT
         } else {
             DIVE_SPEED

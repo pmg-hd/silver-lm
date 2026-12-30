@@ -44,7 +44,8 @@ pub fn model(sim: &Sim) -> HudModel {
             1
         },
         health: player.health,
-        aether: 1.0,
+        aether: player.yank_ready(),
+        stamina: (player.stamina < 1.0).then_some(player.stamina),
         vials: player.vials,
         oxygen: diving.then_some(player.oxygen),
         player_anchor: player.drawn_feet() + Vec3::Y * 0.95,

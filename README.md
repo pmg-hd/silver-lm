@@ -26,9 +26,10 @@ The full design is in [docs/PROLOGUE.md](docs/PROLOGUE.md).
 | --- | --- | --- |
 | Move / look | WASD / mouse | Left / right stick |
 | Jump, climb | Space | A / ✕ |
-| Dodge (tap), sprint (hold) | Shift | B / ○ |
+| Sprint (hold or toggle in Controls) | Shift | B / ○ |
+| Dodge | Ctrl | B / ○ |
 | Crouch, slide, dive | C | L3 |
-| Fists and kicks / sword / pistols | 1 / 2 / 3 | D-pad left / right to cycle |
+| Iris (fists and kicks) / Athena (sword) / Artemis (pistols) | 1 / 2 / 3 | D-pad left / right to cycle |
 | Primary attack | Left mouse | X / □ |
 | Heavy attack: launcher, plunge | R | Y / △ |
 | Parry / hold sword guard | Q | LB / L1 |
@@ -39,6 +40,12 @@ The full design is in [docs/PROLOGUE.md](docs/PROLOGUE.md).
 | Lock on | Middle mouse or Tab | R3 |
 | Change locked target | Flick mouse left or right | Flick right stick left or right |
 | Pause | Esc | Start / Options |
+
+Hold Shift to sprint for up to six seconds. Choose Toggle in Controls to start and stop
+with a tap. The gold bar recovers when you ease off. Ctrl dodges and C slides at speed.
+
+An eye fills as a patrol spots Silver. Break sight behind cover or crouch in tall grass.
+A red exclamation mark means the enemy has spotted her and will alert nearby allies.
 
 Vaulting, wall running, ledge grabbing and landing rolls are contextual and need no button.
 
@@ -56,7 +63,8 @@ Aiming works in every style once the pistols are unlocked. The D-pad cycles only
 available styles. The practice arena starts with all three.
 
 In a crowd, point with WASD or the left stick and attack to leap between enemies. Use the grapple
-up close to throw one soldier into another. The gate stays accessible throughout the fight.
+up close to throw one soldier into another. At range F pulls a light soldier in. The blue
+bar refills over three seconds before another pull. Traversal hooks remain available. The gate stays accessible throughout the fight.
 `silver --arena` opens a hall to practise.
 
 Lock on to circle or sidestep a target. Tap parry as soon as the weapon flashes or the attack

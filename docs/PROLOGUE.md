@@ -92,18 +92,26 @@ The first low slab opens onto 13 m of level ground. Silver can finish a full sli
 and follow the glowing chevrons towards the wall on her right. A 9 m gap still demands the wall. The escape
 keeps its shorter approach and longer crossing.
 
+### Combat stances
+
+Silver starts with Iris. Taking the sword at the shrine adds Athena and shows a ten-second
+guide comparing the two stances. The pistol altar introduces Artemis in a seven-second guide.
+Both appear above the action while the player keeps moving. Keyboard prompts show the
+unlocked number keys and gamepad prompts show the horizontal directions on the D-pad.
+
 ### The relief
 
-All thirteen soldiers are posted around the tents at level load. Three leave their posts as
-Silver passes the drill. The first patrol faces the gate if
-the riflemen never raised the alarm. Silver can take the guards by surprise or aim high at the
+All thirteen soldiers are posted around the tents at level load. As Silver passes the drill,
+three walk to the gate while ten watch the flanks. Each can relay an alarm to nearby allies. Silver can take the guards by surprise or aim high at the
 gate ring and slip through. The patrol also arrives if she bypasses the camp.
 
 Silver switches to fists here unless the player has chosen a style. Two punches lead into a
 spinning kick and a sword finisher. A perfect unarmed counter or a directed kick can send one
-soldier into another. The next four and then six soldiers run in from the flanks. Each group starts moving once
-at most one soldier remains in the previous group. Aim a light attack at another soldier to
-leap across the yard, parry an incoming blow from behind to turn and counter, or use the
+soldier into another. Crouch in tall grass or break sight behind cover to let suspicion fade
+before the eye fills. A red exclamation mark confirms detection.
+
+Aim a light attack at another soldier to leap across the yard, parry an incoming blow
+from behind to turn and counter, or use the
 grapple button at close range and steer the throw into another soldier or a crate. Adaptive
 hints offer the relevant move when needed. The ring remains usable throughout the fight.
 
@@ -129,9 +137,10 @@ The bar drops immediately and briefly shows the health lost to a chain of hits.
 | --- | --- | --- |
 | Move / look | WASD / mouse | Left / right stick |
 | Jump, climb | Space | A / ✕ |
-| Dodge (tap), sprint (hold) | Shift | B / ○ |
+| Sprint (hold or toggle in Controls) | Shift | B / ○ |
+| Dodge | Ctrl | B / ○ |
 | Crouch, slide, dive | C | L3 |
-| Fists and kicks / sword / pistols | 1 / 2 / 3 | D-pad left / right to cycle |
+| Iris (fists and kicks) / Athena (sword) / Artemis (pistols) | 1 / 2 / 3 | D-pad left / right to cycle |
 | Primary attack | Left mouse | X / □ |
 | Heavy attack (launcher, plunge) | R | Y / △ |
 | Parry / hold sword guard against frontal fire | Q | LB / L1 |

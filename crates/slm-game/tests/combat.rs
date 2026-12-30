@@ -1101,6 +1101,30 @@ fn soft_aim_stays_in_the_fight() {
 }
 
 #[test]
+fn a_sentry_calls_allies_facing_away() {
+    let mut sim = sim_with(Vec3::new(0.0, 0.0, 60.0), 0.0, &[Encounter::Vanguard]);
+    let first = Encounter::Vanguard.first_id();
+    for i in 0..6 {
+        let enemy = sim.enemies.get_mut(first + i).unwrap();
+        enemy.awareness = 0.0;
+        enemy.yaw = if i == 0 { std::f32::consts::PI } else { 0.0 };
+    }
+    let mut pad = Pad::new(sim);
+    pad.wait(0.3);
+    assert!(pad.sim.enemies.get(first).unwrap().awareness > 0.0);
+    assert!(
+        pad.sim
+            .enemies
+            .of(Encounter::Vanguard)
+            .skip(1)
+            .all(|e| e.awareness == 0.0)
+    );
+    pad.wait(1.5);
+    assert!(pad.sim.enemies.of(Encounter::Vanguard).all(|e| e.alert));
+    assert_eq!(pad.count(|e| matches!(e, GameEvent::EnemyAlert { .. })), 6);
+}
+
+#[test]
 fn an_alarm_reaches_the_whole_camp() {
     let post = slm_level::layout().troopers[0].points[0];
     let sim = sim_with(post + Vec3::Z * 9.0, 0.0, &[Encounter::Camp]);

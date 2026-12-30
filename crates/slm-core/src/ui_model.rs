@@ -82,6 +82,8 @@ pub struct EnemyBar {
     pub attack: Option<Warning>,
     /// 0..1 awareness meter while the enemy is only suspicious; `None` once in combat.
     pub awareness: Option<f32>,
+    /// Seconds remaining on the short confirmation above a newly alerted enemy.
+    pub alert_flash: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -132,9 +134,10 @@ pub struct HudModel {
     pub style: Option<crate::view::CombatStyle>,
     pub styles_unlocked: u8,
     pub health: f32,
-    /// Aether energy for the grapple and heavy attacks, 0..1.
+    /// Readiness of the grapple for pulling a light enemy, 0..1.
     pub aether: f32,
     pub vials: u8,
+    pub stamina: Option<f32>,
     /// Remaining oxygen 0..1 while submerged, drawn as a thin ring around Silver.
     pub oxygen: Option<f32>,
     /// World position of Silver's hips (anchor for diegetic elements).

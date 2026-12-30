@@ -37,6 +37,7 @@ pub(super) const ZIP_RELEASE: f32 = 0.84;
 const GATE_PULL_TIME: f32 = 1.25;
 const YANK_TIME: f32 = 0.45;
 /// The same for somebody light.
+const YANK_COOLDOWN: f32 = 3.0;
 const YANK_LIGHT: f32 = 0.30;
 
 #[derive(Clone, Copy, Debug)]
@@ -80,11 +81,29 @@ impl Player {
         self.pos + Vec3::Y * BRACER + self.facing() * 0.25
     }
 
+    pub(crate) fn yank_ready(&self) -> f32 {
+        1.0 - self.yank_rest / YANK_COOLDOWN
+    }
+
     /// Aims, fires and attaches the beam.
     pub(super) fn step_grapple(&mut self, ctx: &mut Ctx) {
         let hand = self.bracer();
         self.grapple
             .aim(ctx.physics, ctx.view, hand, !self.grounded(), ctx.hooks);
+        let ready = self.yank_ready();
+        let cooling = self.yank_rest > 0.0
+            && self.grapple.marker.as_mut().is_some_and(|marker| {
+                if marker.hook.kind == HookKind::Foe(HookAction::Yank)
+                    && ctx
+                        .foes
+                        .iter()
+                        .any(|f| f.light && marker.hook.target == Target::Foe(f.id))
+                {
+                    marker.ready = marker.ready.min(ready);
+                    return true;
+                }
+                false
+            });
         if let Beam::Flying { hook, .. } | Beam::Attached { hook } = self.grapple.beam
             && !ctx.hooks.iter().any(|h| h.target == hook.target)
         {
@@ -110,6 +129,11 @@ impl Player {
             ctx.controls.wish
         };
         if (pressed || self.grapple.pending) && self.try_hold(ctx) {
+            return;
+        }
+        if cooling {
+            self.grapple.pending = false;
+            ctx.controls.take_within(Buttons::GRAPPLE, 0.25);
             return;
         }
         self.grapple.pending =
@@ -483,6 +507,9 @@ impl Player {
         match hook.target {
             Target::Point(_) => ctx.level.release_counterweight(ctx.events),
             Target::Foe(foe) => {
+                if ctx.foes.iter().any(|f| f.light && f.id == foe) {
+                    self.yank_rest = YANK_COOLDOWN;
+                }
                 self.grapple.results.push(HookResult {
                     foe,
                     action: HookAction::Yank,

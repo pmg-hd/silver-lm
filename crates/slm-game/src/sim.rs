@@ -213,7 +213,9 @@ impl Sim {
         for event in &self.events[first_event..] {
             self.camera.on_event(event);
         }
-        let cue = self.player.camera_cue(self.controls.sprint());
+        let cue = self
+            .player
+            .camera_cue(self.player.sprinting(&self.controls));
         self.camera.step(
             &cue,
             self.camera_ask,

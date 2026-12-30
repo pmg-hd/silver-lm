@@ -1,7 +1,10 @@
 //! Subtitles and large cards.
 
+use crate::glyphs::{self, Glyph};
 use glam::Vec2;
+use slm_core::input::{Buttons, InputDevice};
 use slm_core::ui_model::{Card, Speaker, Subtitle};
+use slm_core::view::CombatStyle;
 
 use super::HudCx;
 use crate::anim::{Feel, lerp, settle, smooth};
@@ -99,7 +102,123 @@ fn draw_subtitle(cx: &mut HudCx<'_>, subtitle: Subtitle) {
     cx.canvas.pop(saved);
 }
 
+/// The first lesson only knows the two stances available at the shrine.
+/// Keep the centre free for movement and the bottom edge free for subtitles.
+fn draw_stances(cx: &mut HudCx<'_>, card: Card) {
+    use CombatStyle::{Pistols, Sword, Unarmed};
+    let rows: &[_] = if card.title_key == "card.stances" {
+        &[
+            (
+                Unarmed,
+                Buttons::UNARMED,
+                "combat.unarmed",
+                "combat.unarmed.use",
+            ),
+            (Sword, Buttons::SWORD, "combat.sword", "combat.sword.use"),
+        ]
+    } else {
+        &[(
+            Pistols,
+            Buttons::PISTOLS,
+            "combat.pistols",
+            "combat.pistols.use",
+        )]
+    };
+    let progress = smooth(0.0, 0.38, card.time);
+    let alpha = envelope(card.time, card.duration, 0.3, 0.7);
+    let width = (cx.canvas.size.x * 0.46).min(660.0);
+    let height = 122.0 + rows.len() as f32 * 79.0;
+    let at = Vec2::new(58.0 - 30.0 * (1.0 - progress), 68.0);
+    let saved = cx.canvas.push(at, alpha);
+    let panel = Rect::new(0.0, 0.0, width, height);
+    cx.canvas.add(
+        Shape::cut(panel, 16.0, [0.0, 1.0, 0.0, 1.0])
+            .gradient(INK.fade(0.94), GLASS.fade(0.81), Vec2::X)
+            .border(1.2, AETHER_PALE.fade(0.45)),
+    );
+    cx.canvas
+        .add(Shape::diamond(Vec2::new(31.0, 33.0), Vec2::new(7.0, 11.0)).fill(GOLD));
+    cx.canvas.text_fit(
+        cx.text.get(card.title_key),
+        MENU,
+        Vec2::new(54.0, 33.0),
+        Align::Left,
+        GOLD,
+        width - 78.0,
+    );
+    let keyboard = cx.device == InputDevice::KeyboardMouse;
+    for (i, &(style, button, name, description)) in rows.iter().enumerate() {
+        let y = 86.0 + 79.0 * i as f32;
+        let active = cx.model.style == Some(style);
+        let tint = if active { AETHER_PALE } else { PEARL };
+        if keyboard {
+            glyphs::draw(
+                cx.canvas,
+                glyphs::for_button(button, cx.device),
+                cx.device,
+                Vec2::new(45.0, y + 12.0),
+                38.0,
+            );
+        } else {
+            cx.canvas.add(
+                Shape::diamond(Vec2::new(39.0, y + 12.0), Vec2::new(8.0, 11.0))
+                    .fill(if active { AETHER } else { GLASS })
+                    .border(1.5, tint),
+            );
+        }
+        let x = if keyboard { 83.0 } else { 66.0 };
+        cx.canvas.text_fit(
+            cx.text.get(name),
+            SPEAKER,
+            Vec2::new(x, y),
+            Align::Left,
+            tint,
+            width - x - 20.0,
+        );
+        cx.canvas.text_fit(
+            cx.text.get(description),
+            LABEL,
+            Vec2::new(x, y + 30.0),
+            Align::Left,
+            PEARL,
+            width - x - 22.0,
+        );
+    }
+    cx.canvas.hairline(
+        Vec2::new(24.0, height - 55.0),
+        width - 48.0,
+        1.0,
+        AETHER_PALE.fade(0.5),
+        AETHER_PALE.fade(0.1),
+    );
+    let y = height - 29.0;
+    let (x, hint) = if keyboard {
+        (27.0, card.subtitle_key.unwrap_or_default())
+    } else {
+        glyphs::draw(
+            cx.canvas,
+            Glyph::Styles(None, cx.model.styles_unlocked),
+            cx.device,
+            Vec2::new(43.0, y),
+            39.0,
+        );
+        (76.0, "combat.switch_pad")
+    };
+    cx.canvas.text_fit(
+        cx.text.get(hint),
+        VALUE,
+        Vec2::new(x, y),
+        Align::Left,
+        AETHER_PALE,
+        width - x - 22.0,
+    );
+    cx.canvas.pop(saved);
+}
+
 fn draw_card(cx: &mut HudCx<'_>, card: Card) {
+    if matches!(card.title_key, "card.stances" | "card.pistols") {
+        return draw_stances(cx, card);
+    }
     if is_final(card) {
         return draw_final(cx, card);
     }

@@ -142,9 +142,9 @@ fn jumps_match_the_metrics() {
 
     pad.hold(Buttons::empty(), 0.3);
     pad.stick = FORWARD;
-    pad.hold(Buttons::DODGE, 1.0);
+    pad.hold(Buttons::SPRINT, 1.0);
     let from = pad.pos();
-    pad.hold(Buttons::DODGE | Buttons::JUMP, 0.05);
+    pad.hold(Buttons::SPRINT | Buttons::JUMP, 0.05);
     let time = pad.until(2.0, |p| p.grounded()) + 0.05;
     let reach = pad.pos().distance(from);
     println!("full {full:.2} m, tap {short:.2} m, sprint jump {reach:.2} m in {time:.2} s");
@@ -181,7 +181,44 @@ fn late_and_early_jumps_still_count() {
 }
 
 #[test]
-fn dodge_answers_at_once_and_becomes_a_sprint() {
+fn sprint_uses_stamina_only_in_motion_and_recovers_after_exhaustion() {
+    let mut pad = Pad::at(slm_level::layout().arena_center.to_array(), 0.0);
+    pad.hold(Buttons::SPRINT, 0.5);
+    assert_eq!(pad.game.sim().player.stamina, 1.0);
+    pad.stick = FORWARD;
+    pad.hold(Buttons::SPRINT, 0.3);
+    assert_eq!(pad.motion(), Motion::Ground);
+    assert!(!pad.game.sim().player.is_invulnerable());
+    assert!(pad.speed() > metrics::RUN_SPEED);
+    // Run a circle so there is no wall or seal to stop the sprint.
+    for i in 0..732 {
+        let angle = i as f32 * FRAME * 2.0 + pad.game.sim().camera.direction().yaw;
+        pad.stick = Vec2::new(angle.sin(), angle.cos());
+        pad.frame(Buttons::SPRINT);
+    }
+    assert_eq!(pad.game.sim().player.stamina, 0.0);
+    // Momentum bleeds off over the next few steps, even with Shift still down.
+    pad.hold(Buttons::SPRINT, 0.45);
+    assert!(
+        (pad.speed() - metrics::RUN_SPEED).abs() < 0.2,
+        "{}",
+        pad.speed()
+    );
+    pad.stick = Vec2::ZERO;
+    pad.hold(Buttons::empty(), 3.7);
+    assert_eq!(pad.game.sim().player.stamina, 1.0);
+    pad.stick = FORWARD;
+    pad.hold(Buttons::SPRINT, 0.3);
+    assert!(
+        pad.speed() > metrics::RUN_SPEED,
+        "{:?} at {}",
+        pad.motion(),
+        pad.pos()
+    );
+}
+
+#[test]
+fn dodge_and_sprint_are_independent() {
     let mut pad = arena();
     pad.stick = Vec2::X;
     pad.frame(Buttons::DODGE);
@@ -195,7 +232,7 @@ fn dodge_answers_at_once_and_becomes_a_sprint() {
     assert!(pad.speed() < metrics::RUN_SPEED + 0.5);
 
     pad.stick = FORWARD;
-    pad.hold(Buttons::DODGE, 0.8);
+    pad.hold(Buttons::SPRINT, 0.8);
     assert_eq!(pad.motion(), Motion::Ground);
     assert!(
         (pad.speed() - metrics::SPRINT_SPEED).abs() < 0.2,
@@ -221,7 +258,7 @@ fn momentum_survives_a_chain() {
     // Sprint, slide, jump out of it, land and keep running.
     let mut pad = Pad::at([0.0, 4.0, -198.0], 0.0);
     pad.stick = FORWARD;
-    pad.hold(Buttons::DODGE, 0.7);
+    pad.hold(Buttons::DODGE | Buttons::SPRINT, 0.7);
     pad.hold(Buttons::DODGE | Buttons::CROUCH, 0.3);
     assert_eq!(pad.motion(), Motion::Slide);
     let slide = pad.speed();
@@ -325,11 +362,11 @@ fn a_full_slide_leaves_time_to_see_the_wall_even_at_a_sprint() {
     pad.stick = FORWARD;
     pad.until(1.0, |p| p.pos().z < -33.3);
     pad.hold(Buttons::JUMP, 0.15);
-    pad.hold(Buttons::JUMP | Buttons::DODGE, 0.1);
+    pad.hold(Buttons::JUMP | Buttons::SPRINT, 0.1);
     pad.until(1.0, |p| p.grounded());
     pad.until(1.0, |p| p.pos().z < -39.5);
-    pad.frame(Buttons::DODGE | Buttons::CROUCH);
-    pad.frame(Buttons::DODGE);
+    pad.frame(Buttons::SPRINT | Buttons::CROUCH);
+    pad.frame(Buttons::SPRINT);
     assert_eq!(pad.motion(), Motion::Slide);
     pad.until(1.0, |p| p.motion() == Motion::Ground);
     let remaining = pad.pos().z - slm_level::causeway::TAKEOFF;

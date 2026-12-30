@@ -296,11 +296,12 @@ impl Enemies {
                     self.sentry(physics, encounter, id + i as u32, pos, std::f32::consts::PI);
                 }
             }
-            Encounter::Arena | Encounter::Relief => {
-                if encounter == Encounter::Relief {
-                    self.post_relief(physics);
-                }
-                self.waves = Waves::patrol(encounter, self.waves.drill);
+            Encounter::Relief => {
+                self.post_relief(physics);
+                self.open_relief();
+            }
+            Encounter::Arena => {
+                self.waves = Waves::new(self.waves.drill);
                 self.crowd = Crowd::for_drill(self.waves.drill);
                 self.send_wave(None, physics, 0.0);
             }
@@ -377,48 +378,50 @@ impl Enemies {
                 physics,
             );
             guard.reserve = true;
+            guard.sentry = i >= slm_level::forecourt::POSTS.len();
             guard.alert = false;
             guard.distracted = true;
             self.list.push(guard);
         }
     }
 
+    /// Keep sealed courtyards quiet. Once accessible, even the flanking guards
+    /// use their own line of sight before the first shout.
+    pub(crate) fn watch_posts(&mut self, pistols: bool, z: f32) {
+        let first_clear = self.status(Encounter::Vanguard) == Status::Defeated;
+        for enemy in &mut self.list {
+            if enemy.alert {
+                continue;
+            }
+            enemy.distracted = match enemy.encounter {
+                Encounter::Vanguard => z > 70.0,
+                Encounter::Patrol => !first_clear || z > 28.0,
+                Encounter::Drones => !pistols,
+                Encounter::Relief => enemy.reserve || z > slm_level::forecourt::ENTRY,
+                _ => continue,
+            };
+        }
+    }
+
     pub(crate) fn relief_waiting(&self) -> bool {
-        self.list.iter().any(|e| e.reserve) && self.waves.sent == 0
+        self.list.iter().any(|e| e.reserve)
     }
 
     /// The first patrol files in from the tents while she is still near the drill.
-    pub(crate) fn open_relief(&mut self, physics: &mut Physics) {
-        self.waves = Waves::patrol(Encounter::Relief, self.waves.drill);
-        self.crowd = Crowd::for_drill(self.waves.drill);
-        self.send_wave(None, physics, 0.);
+    pub(crate) fn open_relief(&mut self) {
+        self.crowd = Crowd::default();
+        for enemy in &mut self.list {
+            if enemy.encounter == Encounter::Relief {
+                enemy.reserve = false;
+            }
+        }
     }
 
     /// The next group, if it is due.
     fn send_wave(&mut self, prey: Option<&Prey>, physics: &mut Physics, dt: f32) {
-        let encounter = self.waves.encounter();
+        let encounter = Encounter::Arena;
         let left = self.alive(encounter);
-        let start = self.waves.dispatched();
-        let arrivals = self.waves.next(left, prey, self.view.as_ref(), dt);
-        if encounter == Encounter::Relief {
-            // Give the posted soldiers their orders without moving or replacing them.
-            for index in start..self.waves.dispatched() {
-                if let Some(enemy) = self.get_mut(encounter.first_id() + index as u32)
-                    && enemy.reserve
-                    && enemy.alive()
-                {
-                    enemy.reserve = false;
-                    if let Some(prey) = prey {
-                        enemy.alert = true;
-                        enemy.distracted = false;
-                        enemy.clue = prey.center;
-                        enemy.clue_age = 0.;
-                    }
-                }
-            }
-            return;
-        }
-        for home in arrivals {
+        for home in self.waves.next(left, prey, self.view.as_ref(), dt) {
             // Bodies of the group before may still be there.
             let taken = |id| self.list.iter().any(|e| e.id == id);
             let first = encounter.first_id();
@@ -437,7 +440,7 @@ impl Enemies {
 
     /// Takes an encounter out of the level without a fight.
     pub fn remove(&mut self, encounter: Encounter, physics: &mut Physics) {
-        if self.waves.encounter() == encounter {
+        if Encounter::Arena == encounter {
             self.waves.sent = 0;
         }
         let (gone, kept) = std::mem::take(&mut self.list)
@@ -526,7 +529,7 @@ impl Enemies {
             Status::Fighting
         } else if self.alive(encounter) > 0 {
             Status::Unaware
-        } else if encounter == self.waves.encounter() && self.awaiting_wave() {
+        } else if encounter == Encounter::Arena && self.awaiting_wave() {
             // The last one is down and the next group is on its way.
             Status::Fighting
         } else if self.defeated[encounter as usize] || self.of(encounter).next().is_some() {
@@ -609,7 +612,7 @@ impl Enemies {
             });
             enemy.sync(physics);
         }
-        self.pass_the_word(physics);
+        self.pass_the_word(physics, fire.events);
         for encounter in Encounter::ALL {
             let mut group = self
                 .list
@@ -617,7 +620,7 @@ impl Enemies {
                 .filter(|e| e.encounter == encounter)
                 .peekable();
             let brawl = group.peek().is_some_and(|e| e.is_brawler());
-            let more = encounter == self.waves.encounter() && self.awaiting_wave();
+            let more = encounter == Encounter::Arena && self.awaiting_wave();
             if !more && group.peek().is_some() && !group.any(Enemy::alive) {
                 let known = std::mem::replace(&mut self.defeated[encounter as usize], true);
                 self.brawl_won |= brawl && !known;
@@ -628,7 +631,7 @@ impl Enemies {
 
     /// Troopers that found Silver call the ones in range; the ones that saw somebody fall look
     /// for the reason.
-    fn pass_the_word(&mut self, physics: &Physics) {
+    fn pass_the_word(&mut self, physics: &Physics, events: &mut Vec<GameEvent>) {
         let calls: Vec<_> = self
             .list
             .iter_mut()
@@ -636,11 +639,14 @@ impl Enemies {
             .collect();
         for (squad, from, clue) in calls {
             for enemy in &mut self.list {
-                if !enemy.reserve
-                    && enemy.encounter == squad
-                    && enemy.pos.distance(from) < t::CALL_RANGE
+                // Both details guard the same gate. A call can cross the camp perimeter,
+                // but never pull soldiers through the seals of a different courtyard.
+                let gate = |e| matches!(e, Encounter::Camp | Encounter::Relief);
+                let distance = enemy.pos.distance(from);
+                if (enemy.encounter == squad && distance < t::CALL_RANGE)
+                    || (gate(squad) && gate(enemy.encounter) && distance < 12.0)
                 {
-                    enemy.hear_call(clue);
+                    enemy.hear_call(clue, events);
                 }
             }
         }
@@ -652,7 +658,7 @@ impl Enemies {
             .collect();
         for (squad, body) in fallen {
             for enemy in &mut self.list {
-                if !enemy.reserve && enemy.encounter == squad {
+                if enemy.encounter == squad {
                     enemy.witness(body, physics);
                 }
             }

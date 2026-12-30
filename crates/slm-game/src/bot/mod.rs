@@ -374,18 +374,31 @@ impl Bot {
         let step = self.current();
         let feet = game.view().actors[0].position;
         let mut held = step.hold;
+        let player = &game.sim().player;
+        if self.style == Style::Expert && player.vials > 0 && player.health < 0.45 {
+            held |= Buttons::HEAL;
+        }
         if self.step_time < 0.05 {
             held |= step.tap;
         }
         let side = yaw_forward(yaw_of(step.toward - feet) - std::f32::consts::FRAC_PI_2);
         let far = flat(step.toward - feet).length().min(6.0) / 6.0;
-        let toward = flat(step.toward + side * self.drift * far - feet);
+        let mut toward = flat(step.toward + side * self.drift * far - feet);
+        // A fight can end between a column and the rail. Clear the columns
+        // before heading lengthwise down the narrow approach to the flight deck.
+        if (-135.0..-111.0).contains(&feet.x)
+            && (feet.z + 180.0).abs() < 5.0
+            && (feet.z + 180.0).abs() > 2.5
+            && step.toward.x > feet.x
+        {
+            toward = Vec3::Z * (-180.0 - feet.z);
+        }
         let speed = match step.gait {
             Gait::Still => 0.0,
             Gait::Walk => 0.45,
             Gait::Run => 1.0,
             Gait::Sprint => {
-                held |= Buttons::DODGE;
+                held |= Buttons::SPRINT;
                 1.0
             }
         };

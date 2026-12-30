@@ -105,8 +105,14 @@ fn patrols_and_reserves_already_occupy_their_posts_when_silver_wakes() {
         game.sim().enemies.status(Encounter::Vanguard),
         Status::Unaware
     );
+    assert!(
+        game.sim()
+            .enemies
+            .of(Encounter::Vanguard)
+            .any(|e| e.awareness > 0.0 && e.awareness < 1.0)
+    );
     game.debug_place(Vec3::new(0., 0., 59.), 0.);
-    wait(&mut game, 0.1);
+    wait(&mut game, 0.6);
     assert_eq!(
         game.sim().enemies.status(Encounter::Vanguard),
         Status::Fighting
@@ -138,6 +144,8 @@ fn drones_come_once_after_the_guardian() {
     assert!(!game.sim().player.arms.pistols);
     wait(&mut game, 2.);
     assert!(game.sim().player.arms.pistols);
+    assert_eq!(game.view().hud.styles_unlocked, 3);
+    assert_eq!(game.view().hud.card.unwrap().title_key, "card.pistols");
     assert_eq!(
         game.sim().enemies.status(Encounter::Drones),
         Status::Unaware
@@ -161,7 +169,54 @@ fn the_sword_does_not_stay_behind() {
     let sim = game.sim();
     assert!(sim.player.arms.sword && !sim.player.arms.pistols);
     assert!(!sim.level.sword_in_altar);
+    assert_eq!(game.view().hud.card.unwrap().title_key, "card.stances");
     assert_eq!(sim.enemies.status(Encounter::Guardian), Status::Fighting);
+}
+
+#[test]
+fn shrine_guide_leaves_movement_and_both_stances_live() {
+    use slm_core::view::CombatStyle;
+    let mut game = at(CheckpointId::Shrine);
+    game.debug_place(Vec3::new(0.0, 3.0, -121.5), 0.0);
+    wait(&mut game, 0.6);
+    game.update(
+        &InputFrame {
+            held: Buttons::INTERACT,
+            ..Default::default()
+        },
+        FRAME,
+    );
+    wait(&mut game, 2.8);
+    let start = game.sim().player.pos;
+    assert_eq!(game.view().hud.styles_unlocked, 2);
+    assert_eq!(game.view().hud.card.unwrap().title_key, "card.stances");
+    for (button, style) in [
+        (Buttons::UNARMED, CombatStyle::Unarmed),
+        (Buttons::PISTOLS, CombatStyle::Unarmed),
+        (Buttons::STYLE_NEXT, CombatStyle::Sword),
+    ] {
+        game.update(
+            &InputFrame {
+                held: button,
+                ..Default::default()
+            },
+            FRAME,
+        );
+        assert_eq!(game.view().hud.style, Some(style));
+    }
+    for _ in 0..30 {
+        game.update(
+            &InputFrame {
+                move_axis: Vec2::X,
+                ..Default::default()
+            },
+            FRAME,
+        );
+    }
+    assert!(game.sim().player.pos.distance(start) > 0.5);
+    assert_eq!(game.view().hud.card.unwrap().title_key, "card.stances");
+    wait(&mut game, 10.0);
+    assert!(game.view().hud.card.is_none());
 }
 
 /// Seconds at which each line starts while `play` is at the controls.
@@ -233,6 +288,11 @@ fn the_camp_stays_out_of_the_drone_fight() {
     wait(&mut game, 2.5);
     game.debug_place(slm_level::AIRFIELD - Vec3::X * 18., 0.);
     wait(&mut game, 0.1);
+    assert_eq!(
+        game.sim().enemies.status(Encounter::Drones),
+        Status::Unaware
+    );
+    wait(&mut game, 0.9);
     assert_eq!(
         game.sim().enemies.status(Encounter::Drones),
         Status::Fighting

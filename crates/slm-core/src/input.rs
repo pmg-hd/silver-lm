@@ -10,8 +10,9 @@ bitflags! {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
     pub struct Buttons: u32 {
         const JUMP      = 1 << 0;
-        /// Tap to dodge, keep holding to sprint (single physical button, as in modern anime ARPGs).
         const DODGE     = 1 << 1;
+        /// Independent of dodge on keyboard. The gamepad shares the east button.
+        const SPRINT    = 1 << 24;
         /// Hold to crouch, press while sprinting to slide, dive while swimming.
         const CROUCH    = 1 << 2;
         const LIGHT     = 1 << 3;

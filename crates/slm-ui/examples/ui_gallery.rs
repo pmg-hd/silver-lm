@@ -499,6 +499,7 @@ fn hud(stage: &mut Stage, tag: &str) -> Result<()> {
             stagger: 0.7,
             targeted: true,
             attack: None,
+            alert_flash: 0.0,
             awareness: None,
         },
         EnemyBar {
@@ -512,6 +513,7 @@ fn hud(stage: &mut Stage, tag: &str) -> Result<()> {
                 left: 0.15,
                 unblockable: false,
             }),
+            alert_flash: 0.0,
             awareness: None,
         },
         EnemyBar {
@@ -521,6 +523,7 @@ fn hud(stage: &mut Stage, tag: &str) -> Result<()> {
             stagger: 0.0,
             targeted: false,
             attack: None,
+            alert_flash: 0.0,
             awareness: Some(0.55),
         },
         EnemyBar {
@@ -530,6 +533,7 @@ fn hud(stage: &mut Stage, tag: &str) -> Result<()> {
             stagger: 0.0,
             targeted: false,
             attack: None,
+            alert_flash: 0.0,
             awareness: Some(0.12),
         },
     ];
@@ -639,6 +643,19 @@ fn hud(stage: &mut Stage, tag: &str) -> Result<()> {
             duration: 5.0,
         })
     };
+    for (key, hint, count, style) in [
+        ("card.stances", "card.stances.subtitle", 2, CombatStyle::Sword),
+        ("card.pistols", "card.pistols.subtitle", 3, CombatStyle::Pistols),
+    ] {
+        stage.hud = HudModel {
+            card: card(key, Some(hint), 1.0),
+            styles_unlocked: count,
+            style: Some(style),
+            ..base.clone()
+        };
+        stage.wait(1.0);
+        stage.shot(&format!("{tag}_hud_stances_{count}"))?;
+    }
     stage.hud = HudModel {
         card: card("options.god_rays", Some("options.shadows"), 0.55),
         ..base.clone()

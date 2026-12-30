@@ -1,4 +1,4 @@
-//! The forecourt uses normal player inputs, even between waves.
+//! The entire forecourt roster uses perception and responds to normal player inputs.
 
 use slm_core::events::GameEvent;
 use slm_core::input::{Buttons, InputFrame};
@@ -30,6 +30,7 @@ fn enter(game: &mut Game) {
         game.sim()
             .enemies
             .of(Encounter::Relief)
+            .take(forecourt::POSTS.len())
             .all(|e| e.pos.x.abs() > 7.0)
     );
     for _ in 0..240 {
@@ -39,15 +40,21 @@ fn enter(game: &mut Game) {
         game.sim()
             .enemies
             .of(Encounter::Relief)
+            .take(forecourt::POSTS.len())
             .all(|e| e.pos.x.abs() < 5.0)
     );
     game.debug_place(terrain::point(-5.0, forecourt::ENTRY - 1.0), 0.0);
-    for _ in 0..30 {
+    for _ in 0..15 {
         game.update(&InputFrame::default(), DT);
     }
     let enemies = &game.sim().enemies;
+    assert!(
+        enemies
+            .iter()
+            .any(|e| e.encounter == Encounter::Relief && e.awareness > 0.0)
+    );
     assert_eq!(enemies.status(Encounter::Relief), Status::Unaware);
-    assert_eq!(enemies.alive(Encounter::Relief), 3);
+    assert_eq!(enemies.alive(Encounter::Relief), 13);
     assert!(enemies.of(Encounter::Relief).all(|e| e.is_brawler()));
 }
 
@@ -68,12 +75,24 @@ fn bypassing_the_riflemen_still_reaches_the_relief() {
     game.update(&InputFrame::default(), DT);
     let enemies = &game.sim().enemies;
     assert_eq!(enemies.alive(Encounter::Camp), 3);
-    assert_eq!(enemies.alive(Encounter::Relief), 3);
+    assert_eq!(enemies.alive(Encounter::Relief), 13);
     assert_eq!(enemies.status(Encounter::Relief), Status::Unaware);
 }
 
 #[test]
-fn reinforcements_surround_her_until_the_last_wave() {
+fn one_sighting_reaches_both_flanks_before_anyone_falls() {
+    let mut game = quiet_camp();
+    enter(&mut game);
+    for _ in 0..90 {
+        game.update(&InputFrame::default(), DT);
+    }
+    let guards: Vec<_> = game.sim().enemies.of(Encounter::Relief).collect();
+    assert_eq!(guards.len(), 13);
+    assert!(guards.iter().all(|e| e.alert && e.alive()));
+}
+
+#[test]
+fn the_whole_forecourt_can_be_defeated_without_respawns() {
     let mut game = quiet_camp();
     enter(&mut game);
     let roster: Vec<_> = game
@@ -139,11 +158,26 @@ fn a_lost_brawl_starts_again_but_the_riflemen_stay_down() {
     let mut game = quiet_camp();
     enter(&mut game);
     let mut bot = fighter();
-    while game.sim().enemies.alive(Encounter::Relief) < 4 && bot.time < 30.0 {
+    while game
+        .sim()
+        .enemies
+        .of(Encounter::Relief)
+        .filter(|e| e.alert)
+        .count()
+        < 4
+        && bot.time < 30.0
+    {
         let input = bot.input(&game, DT);
         game.update(&input, DT);
     }
-    assert!(game.sim().enemies.alive(Encounter::Relief) >= 4);
+    assert!(
+        game.sim()
+            .enemies
+            .of(Encounter::Relief)
+            .filter(|e| e.alert)
+            .count()
+            >= 4
+    );
     game.debug_hurt(2.0);
     for _ in 0..240 {
         game.update(&InputFrame::default(), DT);

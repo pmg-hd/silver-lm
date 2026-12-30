@@ -301,6 +301,8 @@ pub fn binding(button: Buttons) -> (Physical, Physical) {
     if button == Buttons::JUMP {
         (Key("Space"), PadSouth)
     } else if button == Buttons::DODGE {
+        (Key("Ctrl"), PadEast)
+    } else if button == Buttons::SPRINT {
         (Key("Shift"), PadEast)
     } else if button == Buttons::CROUCH {
         (Key("C"), PadL3)

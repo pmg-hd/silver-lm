@@ -219,6 +219,7 @@ pub struct Enemy {
     pub stagger: f32,
     /// 0..1 while it only suspects something.
     pub awareness: f32,
+    pub alert_flash: f32,
     /// It knows where Silver is and fights.
     pub alert: bool,
     /// Phase of a boss, from 1; 0 for everybody else.
@@ -324,6 +325,7 @@ impl Enemy {
             health: 0.0,
             stagger: 0.0,
             awareness: 0.0,
+            alert_flash: 0.0,
             alert: false,
             phase: u8::from(kind == ActorKind::Warden),
             shield: kind == ActorKind::Warden,
@@ -369,6 +371,7 @@ impl Enemy {
         self.vel = Vec3::ZERO;
         self.stagger = 0.0;
         self.awareness = 0.0;
+        self.alert_flash = 0.0;
         self.clue_age = f32::MAX;
         self.call = None;
         self.aim = None;
@@ -461,6 +464,9 @@ impl Enemy {
             return;
         }
         self.reserve = false;
+        self.distracted = false;
+        self.clue_age = 0.0;
+        self.alert_flash = 0.9;
         self.alert = true;
         self.awareness = 1.0;
         self.searching = false;
@@ -648,9 +654,7 @@ impl Enemy {
     pub(super) fn step(&mut self, scene: &mut Scene) {
         let dt = scene.dt;
         self.time += dt;
-        if self.posted() && !self.alert && matches!(self.act, Act::Free) {
-            return;
-        }
+        self.alert_flash = (self.alert_flash - dt).max(0.0);
         self.unhurt += dt;
         self.tumble += dt;
         self.recoil += dt;
@@ -662,12 +666,33 @@ impl Enemy {
         let yaw = self.yaw;
         match self.act {
             Act::Dormant => {}
-            Act::Rising if self.time >= RISE_TIME => self.enter(Act::Free),
+            Act::Rising if self.time >= RISE_TIME => {
+                self.alert_flash = 0.9;
+                self.enter(Act::Free);
+            }
             Act::Gather if self.time >= GATHER_TIME => self.enter(Act::Free),
             Act::Rising | Act::Gather => self.settle(scene),
             Act::Free | Act::Swing(_) | Act::Aim { .. } => {
                 self.sense(scene);
-                self.think(scene);
+                if self.alert
+                    && self.clue_age > 0.35
+                    && matches!(self.act, Act::Free)
+                    && (self.is_brawler() || self.kind == ActorKind::Drone)
+                {
+                    // A concealed target leaves a last known position, not a live aim point.
+                    self.face(flat(self.clue - self.pos), 3.0, dt);
+                    if self.is_brawler() && flat(self.clue - self.pos).length() > 1.5 {
+                        self.go(scene, self.clue, 3.0);
+                    } else {
+                        self.settle(scene);
+                    }
+                } else if !self.alert && self.posted() {
+                    if self.awareness > t::SUSPICION {
+                        self.face(flat(self.clue - self.pos), 3.0, dt);
+                    }
+                } else {
+                    self.think(scene);
+                }
             }
             Act::Reel { seconds } if self.time >= seconds => self.enter(Act::Free),
             Act::Reel { .. } => self.settle(scene),

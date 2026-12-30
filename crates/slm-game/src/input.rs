@@ -137,10 +137,11 @@ impl Controls {
         } else {
             0.0
         };
-        if self.settings.toggle_sprint {
-            self.sprint_latch |= self.pressed(Buttons::DODGE);
-        }
-        if self.stick_rest > 0.2 || !self.settings.toggle_sprint {
+        if self.settings.toggle_sprint && self.pressed(Buttons::SPRINT) {
+            self.sprint_latch = !self.sprint_latch;
+            // A tap just before moving counts as well.
+            self.stick_rest = 0.0;
+        } else if self.stick_rest > 0.2 || !self.settings.toggle_sprint {
             self.sprint_latch = false;
         }
         if self.settings.toggle_crouch {
@@ -164,7 +165,11 @@ impl Controls {
 
     /// Sprint requested, by holding or toggling, and actually going somewhere.
     pub fn sprint(&self) -> bool {
-        (self.held(Buttons::DODGE) || self.sprint_latch) && self.stick.length() > 0.35
+        (if self.settings.toggle_sprint {
+            self.sprint_latch
+        } else {
+            self.held(Buttons::SPRINT)
+        }) && self.stick.length() > 0.35
     }
 
     pub fn crouch(&self) -> bool {
@@ -387,7 +392,7 @@ mod tests {
             ..Default::default()
         };
         c.frame(&InputFrame {
-            held: Buttons::DODGE,
+            held: Buttons::SPRINT,
             ..run
         });
         c.step(0.0, DT);
@@ -395,6 +400,18 @@ mod tests {
         for _ in 0..60 {
             c.step(0.0, DT);
         }
+        assert!(c.sprint());
+        let press = InputFrame {
+            held: Buttons::SPRINT,
+            ..run
+        };
+        c.frame(&press);
+        c.step(0.0, DT);
+        assert!(!c.sprint());
+        c.frame(&run);
+        c.step(0.0, DT);
+        c.frame(&press);
+        c.step(0.0, DT);
         assert!(c.sprint());
         c.frame(&InputFrame::default());
         for _ in 0..60 {

@@ -81,7 +81,7 @@ impl Story {
             });
         }
         if self.battles.taking_pistols && !taking && sim.player.arms.pistols {
-            self.show("card.pistols", "card.pistols.subtitle", 2.4);
+            self.show("card.pistols", "card.pistols.subtitle", 7.0);
         }
         self.battles.taking_pistols = taking;
         self.drones(sim);
@@ -115,21 +115,11 @@ impl Story {
         if z < 73. {
             sim.player.arms.fists = true;
         }
-        for (patrol, start, end) in [
-            (Encounter::Vanguard, 60., 27.),
-            (Encounter::Patrol, 18., -13.),
-        ] {
-            if z <= start && z >= end && sim.enemies.of(patrol).any(|e| e.alive() && !e.alert) {
-                sim.enemies.wake(patrol, &mut sim.events);
-            }
-        }
+        sim.enemies.watch_posts(sim.player.arms.pistols, z);
     }
 
     fn weapons(&mut self, sim: &mut Sim) {
-        if sim.combat.acts.contains(PlayerActs::TAKE_WEAPONS) {
-            self.voice.drop_rest(Cue::ShrineEcho);
-            self.voice.cue(Cue::SwordTaken);
-        }
+        let taken = sim.combat.acts.contains(PlayerActs::TAKE_WEAPONS);
         // Whoever walks past the altar is not left without a blade: it answers her.
         if !sim.player.arms.sword && sim.player.pos.z < RECALL_Z && sim.player.grounded() {
             sim.player.equip_sword();
@@ -140,8 +130,24 @@ impl Story {
                     sound: PropSound::AltarRelease,
                 });
             }
-            self.voice.cue(Cue::SwordTaken);
+        } else if !taken {
+            return;
         }
+        self.voice.drop_rest(Cue::ShrineEcho);
+        self.voice.cue(Cue::SwordTaken);
+        self.show("card.stances", "card.stances.subtitle", 10.0);
+    }
+
+    // The story sets the arena and weapon prerequisites. A statue still needs a
+    // clear view before its awakening (and the corresponding eye meter) begins.
+    fn visible_to_statue(sim: &Sim, encounter: Encounter) -> bool {
+        let p = &sim.player;
+        let head = p.pos + Vec3::Y * (p.stance.height * 0.93);
+        !p.submerged
+            && sim
+                .enemies
+                .of(encounter)
+                .any(|e| e.sees_body(&sim.physics, head, p.center(), p.cover))
     }
 
     fn guardian(&mut self, sim: &mut Sim, dt: f32) {
@@ -153,7 +159,7 @@ impl Story {
                     .enemies
                     .of(Encounter::Guardian)
                     .any(|e| flat(feet - e.pos).length() < GUARDIAN_WAKES);
-                if ready && near {
+                if ready && near && Self::visible_to_statue(sim, Encounter::Guardian) {
                     sim.enemies.wake(Encounter::Guardian, &mut sim.events);
                     // Whatever she was hearing or thinking, now there is only the statue.
                     self.voice.cut(Cue::ShrineEcho);
@@ -164,6 +170,7 @@ impl Story {
             Status::Defeated => {
                 if sim.enemies.status(Encounter::Shield) == Status::Unaware
                     && flat(feet - slm_level::KNIGHT).length() < GUARDIAN_WAKES
+                    && Self::visible_to_statue(sim, Encounter::Shield)
                 {
                     sim.enemies.wake(Encounter::Shield, &mut sim.events);
                     self.show("card.knight", "card.knight.subtitle", 2.5);
@@ -183,16 +190,7 @@ impl Story {
 
     fn drones(&mut self, sim: &mut Sim) {
         match sim.enemies.status(Encounter::Drones) {
-            Status::Unaware | Status::Fighting
-                if sim.player.arms.pistols
-                    && (flat(sim.player.pos - slm_level::AIRFIELD).length() < 26.
-                        || sim.enemies.status(Encounter::Drones) == Status::Fighting)
-                    && sim
-                        .enemies
-                        .of(Encounter::Drones)
-                        .any(|e| e.alive() && !e.alert) =>
-            {
-                sim.enemies.wake(Encounter::Drones, &mut sim.events);
+            Status::Fighting if !self.voice.has_told(Cue::DronesArrive) => {
                 self.voice.cue(Cue::DronesArrive);
             }
             Status::Defeated if self.once(Moment::DronesFall) => {
@@ -262,8 +260,7 @@ impl Story {
         let status = sim.enemies.status(Encounter::Relief);
         // A player can shoot a sentry before reaching the drill.
         if status == Status::Fighting && sim.enemies.relief_waiting() {
-            sim.enemies.open_relief(&mut sim.physics);
-            sim.enemies.wake(Encounter::Relief, &mut sim.events);
+            sim.enemies.open_relief();
         }
         if feet.z < EXIT {
             if matches!(status, Status::Fighting | Status::Unaware) {
@@ -281,14 +278,11 @@ impl Story {
                 // Somebody who slipped past the riflemen can still meet the relief.
                 let clear = sim.enemies.status(Encounter::Camp) == Status::Defeated;
                 if feet.x.abs() < 15.0 && (feet.z < -164.0 || clear && feet.z < -155.0) {
-                    sim.enemies.open_relief(&mut sim.physics);
+                    sim.enemies.open_relief();
                 }
                 return;
             }
             Status::Unaware | Status::Fighting => {
-                if feet.z < ENTRY && status == Status::Unaware && self.battles.camp_alerted {
-                    sim.enemies.wake(Encounter::Relief, &mut sim.events);
-                }
                 if (feet.z < ENTRY || status == Status::Fighting)
                     && self.once(Moment::ReliefArrives)
                 {
@@ -338,7 +332,11 @@ impl Story {
         let inside = feet.z < -197.6
             && flat(feet - layout.arena_center).length() < layout.arena_radius - 0.5;
         let mut status = sim.enemies.status(Encounter::Warden);
-        if status == Status::Unaware && inside && feet.z < -199.0 {
+        if status == Status::Unaware
+            && inside
+            && feet.z < -199.0
+            && Self::visible_to_statue(sim, Encounter::Warden)
+        {
             sim.enemies.wake(Encounter::Warden, &mut sim.events);
             self.voice.cue(Cue::WardenWakes);
             status = Status::Fighting;
