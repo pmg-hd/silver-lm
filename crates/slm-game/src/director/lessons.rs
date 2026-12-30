@@ -175,7 +175,7 @@ fn anchor(site: &LessonSite) -> Vec3 {
 }
 
 /// Button and verb that answer a topic.
-pub fn glyph(topic: Topic) -> (PromptGlyph, &'static str) {
+pub fn glyph(topic: Topic, style: slm_core::view::CombatStyle) -> (PromptGlyph, &'static str) {
     use PromptGlyph::{Combo, Hold, Look, Move, Press};
     let lesson = match topic {
         Topic::Lesson(lesson) => lesson,
@@ -199,6 +199,12 @@ pub fn glyph(topic: Topic) -> (PromptGlyph, &'static str) {
         Lesson::LightCombo => (Press(Buttons::LIGHT), "hint.attack"),
         Lesson::Parry => (Press(Buttons::PARRY), "hint.parry"),
         Lesson::Dodge => (Press(Buttons::DODGE), "hint.dodge"),
+        Lesson::Launcher if style != slm_core::view::CombatStyle::Sword => {
+            (Press(Buttons::SWORD), "hint.draw_sword")
+        }
+        Lesson::Pistols if style != slm_core::view::CombatStyle::Pistols => {
+            (Press(Buttons::PISTOLS), "hint.draw_pistols")
+        }
         Lesson::Launcher => (Press(Buttons::HEAVY), "hint.launch"),
         Lesson::Pistols => (Combo(Buttons::AIM, Buttons::FIRE), "hint.shoot"),
         Lesson::Stealth => (Hold(Buttons::CROUCH), "hint.crouch"),

@@ -128,6 +128,9 @@ pub struct Card {
     pub duration: f32,
 }
 
+/// Six rounds in each pistol. The reserve is unlimited.
+pub const PISTOL_CAPACITY: u8 = 12;
+
 #[derive(Clone, Debug, Default)]
 pub struct HudModel {
     pub conversation: Option<Conversation>,
@@ -136,6 +139,8 @@ pub struct HudModel {
     /// Available after collecting the weapons in the shrine.
     pub style: Option<crate::view::CombatStyle>,
     pub styles_unlocked: u8,
+    pub rounds: u8,
+    pub reload: Option<f32>,
     pub health: f32,
     /// Readiness of the grapple for pulling a light enemy, 0..1.
     pub aether: f32,

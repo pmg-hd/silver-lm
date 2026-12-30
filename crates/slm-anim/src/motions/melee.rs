@@ -133,6 +133,95 @@ pub(super) fn strike<'a>(shot: &'a Shot<'a>, step: u8, p: f32) -> Take<'a> {
     Take::action(facing(shot, pose), Footing::Plant(planted))
 }
 
+/// Cut out of a change of guard. From her fists she sinks and rises behind a vertical arc.
+/// From the pistols she steps through a long horizontal draw with the other arm trailing.
+pub(super) fn draw_cut<'a>(shot: &'a Shot<'a>, p: f32, rising: bool) -> Take<'a> {
+    let mut pose = base(shot.clock);
+    let hit = if rising { 0.34 } else { 0.42 };
+    let load = pulse(p, 0.0, 0.11, hit - 0.16, hit);
+    let drive = pulse(p, hit - 0.23, hit, hit + 0.13, 0.96);
+    let swing = smoothstep(hit - 0.20, hit + 0.20, p);
+    let recover = smoothstep(hit + 0.23, 1.0, p);
+    let yaw = pose.turn.y - 0.32 * load + 0.70 * drive;
+    pose.turn.y = yaw;
+    pose.chest.y += 0.33 * drive - 0.24 * load;
+    pose.chest.x += if rising {
+        0.19 * drive - 0.24 * load
+    } else {
+        -0.22 * drive
+    };
+    pose.hips.y += if rising {
+        0.07 * drive - 0.14 * load
+    } else {
+        -0.12 * drive
+    };
+    pose.hips.z += 0.07 * load - if rising { 0.055 } else { 0.17 } * drive;
+    let step = pulse(p, 0.02, 0.14, hit - 0.11, hit);
+    pose.legs[LEFT] = plant(LEFT, yaw, 0.04, 0.0);
+    pose.legs[LEFT].ball.y += 0.10 * step;
+    pose.legs[RIGHT] = plant(RIGHT, yaw, -0.52 + 0.46 * drive, 0.12 + 0.50 * drive);
+    let axis = if rising {
+        Vec3::new(-0.25, 0.97, 0.0)
+    } else {
+        Vec3::new(-0.98, -0.19, 0.0)
+    };
+    let angle = 2.45 * (swing - 0.5) + if rising { 0.46 * load } else { 0.0 };
+    let blade = Vec3::NEG_Z * angle.cos() + axis * angle.sin();
+    let height = if rising { -0.12 + 0.19 * load } else { 0.16 };
+    let from = Vec3::new(-0.04, height, -0.52) + axis * (swing - 0.5) * 1.05;
+    let reach = pulse(p, hit - 0.18, hit, hit + 0.02, hit + 0.24);
+    let right = &mut pose.arms[RIGHT];
+    right.at = (from - Vec3::Z * (0.43 * reach)).lerp(Vec3::new(0.30, -0.88, 0.0), recover);
+    right.elbow = Vec3::new(0.8, -0.6, 0.25);
+    if !rising {
+        right.elbow = Vec3::new(0.17, -1.2, 0.0).lerp(right.elbow, recover);
+    }
+    right.blade = Some(blade.lerp(Vec3::new(0.42, -0.42, -0.72), recover));
+    pose.arms[LEFT].at = Vec3::new(-0.16, -0.31, -0.35).lerp(Vec3::new(-0.64, -0.45, 0.41), drive);
+    pose.arms[LEFT].grip = 0.25;
+    Take::action(facing(shot, pose), Footing::Plant([step < 0.01, p < 0.20]))
+}
+
+/// The simulation owns the jump arc. Turn around the body's centre of mass, pull the knees
+/// in to spin, then open the legs and reacquire the target before the descending shot.
+pub(super) fn backflip<'a>(shot: &'a Shot<'a>, p: f32) -> Take<'a> {
+    let mut pose = base(shot.clock);
+    let tuck = pulse(p, 0.12, 0.32, 0.48, 0.70);
+    let open = smoothstep(0.50, 0.73, p);
+    let reach = smoothstep(0.58, 0.72, p);
+    pose.hips = Vec3::ZERO;
+    pose.turn = Vec3::X * (TAU * smoothstep(0.02, 0.76, p));
+    pose.chest = Vec3::X * (-0.50 * tuck);
+    pose.head = Vec3::X * (-0.18 * tuck);
+    for side in [LEFT, RIGHT] {
+        let s = sign(side);
+        let leg = &mut pose.legs[side];
+        leg.aloft = 1.0;
+        leg.hang = Vec3::new(0.06 * s, -0.95 + 0.12 * open, s * (0.14 + 0.14 * open))
+            .lerp(Vec3::new(0.12 * s, -0.22, -0.40 + 0.09 * s), tuck);
+        leg.knee = Vec3::new(0.10 * s, tuck, -1.0);
+        leg.point = 0.66 * (1.0 - open);
+        let arm = &mut pose.arms[side];
+        arm.at = Vec3::new(0.52 * s, 0.66, -0.18)
+            .lerp(Vec3::new(0.27 * s, -0.64, -0.44), tuck)
+            .lerp(Vec3::new(0.13 * s, -0.05, -0.84), open);
+    }
+    let mut rig = solve(shot, &pose);
+    let direction = shot
+        .body()
+        .aim
+        .map_or(Vec3::NEG_Z, |aim| shot.place.direction(aim));
+    if reach > 0.0 {
+        layers::turn_chest(&mut rig, shot.h, direction, 0.82 * reach);
+        layers::face_direction(&mut rig, shot.h, direction, 0.0, reach);
+        layers::aim_pistols(&mut rig, shot.h, direction, shot.body().recoil, reach);
+    }
+    Take {
+        look: 0.0,
+        ..Take::action(rig, Footing::Free)
+    }
+}
+
 /// A clockwise turn on the lead foot. Chamber the rear knee before extending the heel, pull
 /// it back under the hip, then complete the turn before taking weight on that leg again.
 fn kick<'a>(shot: &'a Shot<'a>, p: f32) -> Take<'a> {

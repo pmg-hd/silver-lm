@@ -149,6 +149,7 @@ impl Sim {
             self.controls.step(view.yaw, dt * haste);
             if self.player.pos.z <= slm_level::aurelia::BRIDGE && self.level.checkpoint.on_road() {
                 self.controls.peaceful();
+                self.player.stow_weapons();
             }
             if self.level.checkpoint.on_road() && !self.scenario.is_arena() {
                 let mut journey = std::mem::take(&mut self.journey);
@@ -179,10 +180,15 @@ impl Sim {
         let foes = combat::aim::foes(&self.enemies, self.combat.lock);
         self.combat.begin();
         self.player.timing_assist = self.gameplay.timing_assist;
-        let brawl =
-            self.scenario.is_arena() || self.enemies.status(Encounter::Quarry) == Status::Fighting
-            || self.enemies.status(Encounter::Relief) == Status::Fighting;
-        self.player.select_style(&mut self.controls, brawl);
+        self.player.select_style(&mut self.controls);
+        if self.player.grounded()
+            && (self.combat.fighting
+                || foes
+                    .iter()
+                    .any(|f| f.alert && f.gap(self.player.pos) < 10.0))
+        {
+            self.controls.evade_in_combat();
+        }
         self.player.step(&mut Ctx {
             dt: dt * haste,
             controls: &mut self.controls,

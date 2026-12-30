@@ -633,6 +633,10 @@ impl Camera {
         dt: f32,
     ) {
         const ANTICIPATION: f32 = 0.24;
+        /// Metres per second when closing in for a predicted obstruction.
+        const PREVIEW_SPEED: f32 = 12.0;
+        /// Response time for a column already obstructing the wide view.
+        const RETREAT_TIME: f32 = 0.03;
         /// Where a leap ends is known from its first moment.
         const FLIGHT: f32 = 0.5;
         let (yaw, pitch) = self.angles(1.0);
@@ -715,34 +719,48 @@ impl Camera {
         };
         let swing = damp(self.now.duck, duck, rate, dt) - self.now.duck;
         self.now.duck += swing.clamp(-most * dt, most * dt);
-        let free = best.min(free_from(here, self.now.duck));
+        let clear = self.now.clear;
+        let hurry = distance / orbit_lead;
+        let free = free_from(here, duck).min(free_from(here, self.now.duck));
+        let mut next = if free < clear {
+            // The wide crowd view lags behind her. When a column is within
+            // a stride, retract sooner so she cannot slip behind it mid-punch.
+            let close = 1.0 - smoothstep(0.5, 1.5, free);
+            let retreat = (clear - free) * self.crowd * close / RETREAT_TIME;
+            approach(clear, free, hurry.max(retreat) * dt)
+        } else {
+            damp(clear, free, 3.0, dt).min(distance)
+        };
         // Along a leap, or running among several, there is time to come closer without a rush.
         let way = match landing {
             Some(at) => Some(flat(at - cue.feet)),
             None if self.crowd > 0.0 => Some(flat(cue.velocity) * FLIGHT),
             None => None,
         };
-        let far = way.map_or(free, |way| {
-            let along = |k: f32| {
-                let there = here + way * k;
-                if physics.clear(here, there, group::OPAQUE) {
-                    let turned = yaw + self.spin * FLIGHT * k;
-                    free_from(there, self.now.duck).min(free_at(there, turned, self.now.duck))
-                } else {
-                    distance
-                }
-            };
-            free.min(along(0.4)).min(along(0.7)).min(along(1.0))
-        });
-        self.now.clear = if free < self.now.clear {
-            // The wider group shot anticipates the landing, so it has more time
-            // to retract around a column. The final sight test still wins.
-            approach(self.now.clear, free, distance / orbit_lead * dt)
-        } else if far < self.now.clear {
-            approach(self.now.clear, far, distance / FLIGHT * dt)
-        } else {
-            damp(self.now.clear, free, 3.0, dt).min(distance)
+        // What is `soon` seconds ahead leaves that long to come closer. At full speed the wide shot of
+        // a group darted in at every column long before it was in the way.
+        let mut expect = |free: f32, soon: f32| {
+            if free < clear {
+                let pace = way.map_or(hurry, |_| {
+                    hurry.min((clear - free) / soon).min(PREVIEW_SPEED)
+                });
+                next = next.min(approach(clear, free, pace * dt));
+            }
         };
+        expect(free_from(ahead, duck), orbit_lead);
+        if turning {
+            expect(free_at(here, yaw + swept * 0.5, duck), orbit_lead * 0.5);
+            expect(free_at(here, yaw + swept, duck), orbit_lead);
+        }
+        for k in [0.4, 0.7, 1.0] {
+            let there = here + way.unwrap_or_default() * k;
+            if way.is_some() && physics.clear(here, there, group::OPAQUE) {
+                let turned = yaw + self.spin * FLIGHT * k;
+                let free = free_from(there, self.now.duck);
+                expect(free.min(free_at(there, turned, self.now.duck)), FLIGHT * k);
+            }
+        }
+        self.now.clear = next;
     }
 
     fn tremble(&mut self, dt: f32) {

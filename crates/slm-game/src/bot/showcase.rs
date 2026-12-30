@@ -8,7 +8,7 @@ use std::f32::consts::FRAC_PI_2;
 use glam::{Vec2, Vec3};
 use slm_core::input::{Buttons, InputDevice, InputFrame};
 use slm_core::math::{Rng, approach, damp_vec3, flat, wrap_angle, yaw_of};
-use slm_core::view::ActorId;
+use slm_core::view::{ActorId, CombatStyle};
 
 use super::{Detour, Taps};
 use crate::Game;
@@ -167,7 +167,13 @@ impl Showcase {
             Vec2::ZERO
         };
         let look = Vec2::new(self.look(view.camera.position, yaw, hands.look, dt), 0.0);
-        let held = self.taps.step(dt);
+        // These are hand-to-hand drills. Put away whatever the previous fight left out.
+        let holster = match sim.player.style {
+            CombatStyle::Sword => Buttons::SWORD,
+            CombatStyle::Pistols => Buttons::PISTOLS,
+            CombatStyle::Unarmed => Buttons::empty(),
+        };
+        let held = self.taps.step(dt) | holster;
         let input = InputFrame {
             move_axis,
             look,

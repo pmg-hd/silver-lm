@@ -3,7 +3,6 @@
 use glam::Vec2;
 use slm_core::input::{Buttons, InputDevice};
 use slm_core::settings::{Physical, binding};
-use slm_core::view::CombatStyle;
 
 use crate::draw::{Align, Canvas, Color, Rect, Shape};
 use crate::text::{Family, Style};
@@ -17,30 +16,11 @@ pub enum Glyph {
     Move,
     /// Mouse or right stick.
     Look,
-    /// Direct selection on the keyboard, cycling on the horizontal D-pad.
-    Styles(Option<CombatStyle>, u8),
     /// The pad's pause button, which `Physical` has no name for.
     PadMenu,
 }
 
-const STYLE_KEYS: [(CombatStyle, Buttons, &str); 3] = [
-    (CombatStyle::Unarmed, Buttons::UNARMED, "1"),
-    (CombatStyle::Sword, Buttons::SWORD, "2"),
-    (CombatStyle::Pistols, Buttons::PISTOLS, "3"),
-];
-const STYLE_GAP: f32 = 8.0;
-
 pub fn for_button(button: Buttons, device: InputDevice) -> Glyph {
-    if let Some((_, _, key)) = STYLE_KEYS.into_iter().find(|&(_, b, _)| b == button) {
-        return if device == InputDevice::KeyboardMouse {
-            Glyph::Physical(Physical::Key(key))
-        } else {
-            Glyph::Styles(None, 3)
-        };
-    }
-    if button.intersects(Buttons::STYLE_PREV | Buttons::STYLE_NEXT) {
-        return Glyph::Styles(None, 3);
-    }
     let (keyboard, pad) = binding(button);
     match (device, button) {
         (InputDevice::KeyboardMouse, _) => Glyph::Physical(keyboard),
@@ -94,14 +74,6 @@ pub fn width(canvas: &mut Canvas, glyph: Glyph, device: InputDevice, h: f32) -> 
         Glyph::Look if keyboard => h * 1.5,
         Glyph::Physical(MouseLeft | MouseRight | MouseMiddle) => h * 0.72,
         Glyph::Move if keyboard => h * 0.78 * 3.0 + h * 0.16,
-        Glyph::Styles(_, count) if keyboard => {
-            STYLE_KEYS
-                .into_iter()
-                .take(count as usize)
-                .map(|(_, _, key)| key_width(canvas, key, h))
-                .sum::<f32>()
-                + count.saturating_sub(1) as f32 * STYLE_GAP
-        }
         Glyph::Physical(PadL1 | PadR1 | PadL2 | PadR2) => h * 1.24,
         Glyph::PadMenu if device == InputDevice::PlayStationPad => h * 0.62,
         _ => h,
@@ -125,23 +97,6 @@ pub fn draw(canvas: &mut Canvas, glyph: Glyph, device: InputDevice, at: Vec2, h:
         Glyph::Move => draw_stick(canvas, at, h, "L", true),
         Glyph::Look if keyboard => draw_mouse(canvas, MouseMove, at, h),
         Glyph::Look => draw_stick(canvas, at, h, "R", true),
-        Glyph::Styles(selected, count) if keyboard => {
-            let mut x = at.x - width(canvas, glyph, device, h) * 0.5;
-            for (style, _, key) in STYLE_KEYS.into_iter().take(count as usize) {
-                let w = key_width(canvas, key, h);
-                let center = Vec2::new(x + w * 0.5, at.y);
-                if selected == Some(style) {
-                    let rim = Rect::centered(center, Vec2::new(w, h)).grow(2.0);
-                    canvas.add(Shape::round(rim, 10.0).fill(AETHER));
-                }
-                let active = selected.is_none_or(|s| s == style);
-                let saved = canvas.push(Vec2::ZERO, if active { 1.0 } else { 0.6 });
-                draw_key(canvas, key, center, h);
-                canvas.pop(saved);
-                x += w + STYLE_GAP;
-            }
-        }
-        Glyph::Styles(..) => draw_dpad(canvas, at, h, &[Vec2::NEG_X, Vec2::X]),
         Glyph::PadMenu => draw_menu(canvas, at, h, sony),
         Glyph::Physical(physical) => match physical {
             Key(label) => draw_key(canvas, label, at, h),
@@ -155,8 +110,10 @@ pub fn draw(canvas: &mut Canvas, glyph: Glyph, device: InputDevice, at: Vec2, h:
             PadR3 => draw_stick(canvas, at, h, if sony { "R3" } else { "RS" }, false),
             PadStickLeft => draw_stick(canvas, at, h, "L", true),
             PadStickRight => draw_stick(canvas, at, h, "R", true),
-            PadUp => draw_dpad(canvas, at, h, &[Vec2::NEG_Y]),
-            PadDown => draw_dpad(canvas, at, h, &[Vec2::Y]),
+            PadUp => draw_dpad(canvas, at, h, Vec2::NEG_Y),
+            PadDown => draw_dpad(canvas, at, h, Vec2::Y),
+            PadLeft => draw_dpad(canvas, at, h, Vec2::NEG_X),
+            PadRight => draw_dpad(canvas, at, h, Vec2::X),
         },
     }
 }
@@ -352,7 +309,7 @@ fn draw_stick(canvas: &mut Canvas, at: Vec2, h: f32, label: &str, tilt: bool) {
     );
 }
 
-fn draw_dpad(canvas: &mut Canvas, at: Vec2, h: f32, directions: &[Vec2]) {
+fn draw_dpad(canvas: &mut Canvas, at: Vec2, h: f32, towards: Vec2) {
     let long = h * 0.94;
     let short = h * 0.34;
     let radius = h * 0.08;
@@ -369,11 +326,9 @@ fn draw_dpad(canvas: &mut Canvas, at: Vec2, h: f32, directions: &[Vec2]) {
                 .fill(FACE.mix(SILVER, 0.08)),
         );
     }
-    for &towards in directions {
-        let size = towards.abs() * (long - short) * 0.5 + towards.perp().abs() * short;
-        let arm = Rect::centered(at + towards * (long + short) * 0.25, size - w);
-        canvas.add(Shape::round(arm, radius * 0.6).gradient(AETHER_PALE, AETHER, Vec2::Y));
-    }
+    let size = towards.abs() * (long - short) * 0.5 + towards.perp().abs() * short;
+    let arm = Rect::centered(at + towards * (long + short) * 0.25, size - w);
+    canvas.add(Shape::round(arm, radius * 0.6).gradient(AETHER_PALE, AETHER, Vec2::Y));
 }
 
 fn draw_menu(canvas: &mut Canvas, at: Vec2, h: f32, sony: bool) {
@@ -403,20 +358,17 @@ mod tests {
     use crate::text::FontSet;
 
     #[test]
-    fn styles_use_number_keys_and_the_horizontal_pad() {
-        for (button, key) in [
-            (Buttons::UNARMED, "1"),
-            (Buttons::SWORD, "2"),
-            (Buttons::PISTOLS, "3"),
+    fn weapon_glyphs_show_their_own_key_and_pad_direction() {
+        for (button, key, direction) in [
+            (Buttons::SWORD, "1", Physical::PadLeft),
+            (Buttons::PISTOLS, "2", Physical::PadRight),
         ] {
             assert_eq!(
                 for_button(button, InputDevice::KeyboardMouse),
                 Glyph::Physical(Physical::Key(key))
             );
-        }
-        for pad in [InputDevice::XboxPad, InputDevice::PlayStationPad] {
-            for button in [Buttons::STYLE_PREV, Buttons::STYLE_NEXT] {
-                assert_eq!(for_button(button, pad), Glyph::Styles(None, 3));
+            for pad in [InputDevice::XboxPad, InputDevice::PlayStationPad] {
+                assert_eq!(for_button(button, pad), Glyph::Physical(direction));
             }
         }
     }

@@ -12,29 +12,27 @@ pub fn load() -> Result<Vec<(ActorKind, CharacterAsset)>> {
     let wardrobe = Wardrobe::load()?;
     [Iria, Mara, Teo, Alba, Ines]
         .into_iter()
-        .map(|person| (ActorKind::Resident(person), costume(person)))
+        .map(|person| Ok((ActorKind::Resident(person), costume(person)?)))
         .chain(
             [Shopper, Porter, Scholar]
                 .into_iter()
-                .map(|role| (ActorKind::Passerby(role), street_costume(role))),
+                .map(|role| Ok((ActorKind::Passerby(role), street_costume(role)))),
         )
-        .map(|(kind, look)| {
-            let mut resident = wardrobe.dress(&look)?;
-            // The moving lips and eyelids cross the ink hull at portrait range.
-            for part in &mut resident.model.parts {
-                if part.material.shading == slm_core::material::Shading::Face {
-                    part.material.outline = 0.;
-                }
-            }
-            Ok((kind, resident))
+        .map(|entry: Result<_>| {
+            let (kind, look) = entry?;
+            Ok((kind, wardrobe.dress(&look)?))
         })
         .collect()
 }
 
-fn costume(person: Resident) -> Look {
+fn costume(person: Resident) -> Result<Look> {
     use Resident::*;
     let (hair, hair_color, top, color) = match person {
-        Iria => ("braid", 0x683a28, "top:work", 0x308782),
+        Iria => {
+            return Ok(ron::from_str(include_str!(
+                "../../../assets/models/people/iria.ron"
+            ))?);
+        }
         Mara => ("bob", 0xac5026, "top:wrap", 0xb94228),
         Teo => ("crop", 0x382429, "top:sailor", 0x427191),
         Alba => ("bun", 0x4e3028, "dress:pinafore", 0x974355),
@@ -52,13 +50,13 @@ fn costume(person: Resident) -> Look {
     if person != Alba {
         worn.push(piece("bottom:work", 0x26364c));
     }
-    if matches!(person, Iria | Teo) {
+    if person == Teo {
         worn.push(piece("extra:tool_belt", 0x783b21));
     }
     if person != Teo {
         worn.push(piece("extra:earrings", 0xefba64));
     }
-    Look {
+    Ok(Look {
         hair: hair.into(),
         brows: "soft".into(),
         hair_root: Paint::hex(hair_color),
@@ -73,7 +71,7 @@ fn costume(person: Resident) -> Look {
         }),
         worn,
         ..Look::default()
-    }
+    })
 }
 
 fn street_costume(role: Passerby) -> Look {

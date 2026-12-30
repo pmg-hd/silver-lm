@@ -18,7 +18,7 @@ EXPRESSIONS = "blink smile focus pain mouth_open".split()
 MATERIALS = ("skin_body face_head face_eye_white face_eye_shine face_iris face_lash face_mouth hair_main "
              "cloth_main cloth_second cloth_accent cloth_leather metal_trim").split()
 KINDS = "skin brows beard hair top bottom dress shoes over hat extra".split()
-TAGS = "f m elder work fine plain sleeveless long flat_hair rare".split()
+TAGS = "f m elder work fine plain sleeveless long flat_hair rare signature".split()
 BUDGET = {"head": 12000, "hair": 14000, "beard": 14000, "brows": 2000}
 SPRINGS = [f"spring_hair_tail_{s}_a_{n}" for s in "lr" for n in range(1, 5)] + [f"spring_hair_back_{s}_{n}" for s in "abc" for n in range(1, 5)] \
     + [f"spring_hair_front_{s}_{n}" for s in "lr" for n in (1, 2)] + [f"spring_coat_{s}_{n}" for s in range(8) for n in range(1, 5)] \
@@ -166,4 +166,5 @@ def main():
     sys.exit(bool(bad))
 
 
-main()
+if __name__ == '__main__':
+    main()

@@ -124,13 +124,36 @@ slowed to fit. Heavies keep deflect and riposte. A fresh timed guard reflects a 
 shooter. In sword style a sustained guard also stops subsequent rounds from the front. Each
 produces a metal impact without granting a new riposte or restarting hit stop.
 
-The entry gallery unlocks fists before the first of two six-soldier patrols. Two punches lead into a spinning kick, repeating until
-the altar unlocks the blade. From then on the fourth hit is a sword finisher and the heavy
-attack can launch. The twin altar beyond the shield bearer enables aimed fire in all styles. A perfect unarmed
-guard against a brawler in front or to the side starts a short counterattack. Kicks, counters
-and finishers can throw a body into others. In pistol style the primary button shoots too,
-with a buffered first round while the pistols come up. Choosing a style resets the next combo
-step and preserves the attack already in flight.
+### Combat styles
+
+Silver starts with Iris. The entry gallery unlocks two punches and a spinning kick before the
+first patrol. A perfect unarmed guard against a brawler in front or to the side starts a
+short counterattack. Kicks, counters and finishers can throw a body into others.
+
+The shrine unlocks Athena (1 or D-pad left). The twin altar unlocks Artemis (2 or D-pad
+right). Press the active weapon's button to return to Iris. Press the other button to swap
+directly. Each press preserves the current attack, combo memory and target lock. Sword
+attacks use a four-cut chain. With pistols, the primary button fires from the hip and the
+aim button raises both guns for a precise shot. The same button with the sword guards
+against frontal fire, including the usual timed reflection. The two pistols alternate for
+six shots each, then reload together for 1.05 s from an infinite reserve. Heavy reloads
+early. Holstering interrupts the reload and preserves the remaining rounds.
+
+On the ground in combat, crouch triggers an evasive roll or a sword slide. Both accept
+directional input during attack recovery, default to a sidestep away from a frontal blow,
+and share the perfect dodge and two-dodge limit with the existing quickstep. The slide
+starts at 9.6 m/s with 0.25 s of protection versus 12.8 m/s and 0.30 s for the roll.
+
+A single signed draw value runs from pistols in hand through empty hands to sword in hand.
+The reach uses the arms while the legs keep moving. A normal draw takes 0.22 s, or 0.16 s
+per weapon near an alert enemy. An attack can shorten the reach to 0.05 s per weapon.
+Defensive inputs take priority. Swimming, climbing and grappling temporarily free the hands.
+
+With an alert opponent nearby, a primary attack within 0.38 s of switching can turn the
+motion into an attack. Iris to Athena rises through the target. Artemis to Athena closes
+the gap. Athena to Iris finishes with a spinning kick. Iris to Artemis fires on the descent
+of a backward somersault. Aiming, obstructions or a drop behind Silver keep the shot on
+the ground. A weapon button alone never starts an attack.
 
 In sword style, holding an opening light cut pauses its wind-up after 0.10 s. Release early
 to finish the original slash. After another 0.56 s the blade automatically delivers a
@@ -390,8 +413,8 @@ the brain has to be passed to `Enemy::new`, and `max_health` has to ask it.
   today, within 0.85 m of the camera; nobody winding up a blow may fade more. A wider fade is M2, if videos ask.
 * **Built:** `combat::gather` finds the group and `Camera::attend` turns towards it. Whoever stands between the camera
   and her makes it walk round slowly (`Group::veil`). `CameraAsk::landing` and the measured turn of the view let the
-  arm shorten early in front of columns. `tests/eye.rs` plays every drill and checks that each attacker is in the
-  picture or announced.
+  arm shorten early in front of columns, only as fast as it takes to be there in time. `tests/eye.rs` plays
+  every drill and checks that each attacker is in the picture or announced.
 * **Hitstop** (`sg/combat/tempo.rs`), per event and not per victim: leap 0.04, release 0.04, body on body 0.05,
   counter 0.07, wall 0.07, double 0.09, finisher 0.14. Budget: 0.18 s in any 1.5 s, or the dance
   stutters; only in a crowd, so duels keep their weight.
@@ -417,7 +440,7 @@ Flat, closed, with something to throw people at.
 * `Enemies::new` puts the statue, the camp and the Warden in the world: the arena starts without them.
 * `leap`: 5 brawlers that rarely attack. `counter`: 3, always one behind. `throw`: 4, crates and columns near.
   The next group comes by itself. `waves`: the real thing.
-* Story encounters are skipped, both barriers up, sword and pistols in hand, director and story not stepped.
+* Story encounters are skipped, both barriers up, both weapons available and stowed, director and story not stepped.
   Six crates through a `spawn_crate` taken out of `populate` (`sg/level.rs:176`), removed and respawned with
   each retry. `retry_spot` (`sg/sim.rs:344`) already handles this hall.
 * **It must never touch saved progress**: no `GameEvent::Checkpoint` (`sg/sim.rs:254`, saved in

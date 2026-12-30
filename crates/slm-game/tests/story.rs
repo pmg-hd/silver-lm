@@ -169,12 +169,12 @@ fn the_sword_does_not_stay_behind() {
     let sim = game.sim();
     assert!(sim.player.arms.sword && !sim.player.arms.pistols);
     assert!(!sim.level.sword_in_altar);
-    assert_eq!(game.view().hud.card.unwrap().title_key, "card.stances");
+    assert_eq!(game.view().hud.card.unwrap().title_key, "card.styles");
     assert_eq!(sim.enemies.status(Encounter::Guardian), Status::Fighting);
 }
 
 #[test]
-fn shrine_guide_leaves_movement_and_both_stances_live() {
+fn shrine_guide_leaves_movement_and_both_styles_live() {
     use slm_core::view::CombatStyle;
     let mut game = at(CheckpointId::Shrine);
     game.debug_place(Vec3::new(0.0, 3.0, -121.5), 0.0);
@@ -189,11 +189,11 @@ fn shrine_guide_leaves_movement_and_both_stances_live() {
     wait(&mut game, 2.8);
     let start = game.sim().player.pos;
     assert_eq!(game.view().hud.styles_unlocked, 2);
-    assert_eq!(game.view().hud.card.unwrap().title_key, "card.stances");
+    assert_eq!(game.view().hud.card.unwrap().title_key, "card.styles");
     for (button, style) in [
-        (Buttons::UNARMED, CombatStyle::Unarmed),
+        (Buttons::empty(), CombatStyle::Unarmed),
         (Buttons::PISTOLS, CombatStyle::Unarmed),
-        (Buttons::STYLE_NEXT, CombatStyle::Sword),
+        (Buttons::SWORD, CombatStyle::Sword),
     ] {
         game.update(
             &InputFrame {
@@ -214,7 +214,7 @@ fn shrine_guide_leaves_movement_and_both_stances_live() {
         );
     }
     assert!(game.sim().player.pos.distance(start) > 0.5);
-    assert_eq!(game.view().hud.card.unwrap().title_key, "card.stances");
+    assert_eq!(game.view().hud.card.unwrap().title_key, "card.styles");
     wait(&mut game, 10.0);
     assert!(game.view().hud.card.is_none());
 }

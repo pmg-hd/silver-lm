@@ -371,9 +371,12 @@ fn menus(stage: &mut Stage, tag: &str, full: bool) -> Result<()> {
     stage.press(next);
     stage.wait(0.8);
     stage.shot(&format!("{tag}_options_controls"))?;
-    stage.times(down, 11);
+    stage.times(down, 12);
     stage.wait(0.8);
     stage.shot(&format!("{tag}_options_bindings"))?;
+    stage.press(down);
+    stage.wait(0.8);
+    stage.shot(&format!("{tag}_options_bindings_pistols"))?;
     stage.times(down, 3);
     stage.wait(0.8);
     stage.shot(&format!("{tag}_options_bindings_guard"))?;
@@ -540,6 +543,7 @@ fn hud(stage: &mut Stage, tag: &str) -> Result<()> {
     stage.hud = HudModel {
         in_combat: true,
         style: Some(CombatStyle::Sword),
+        styles_unlocked: 3,
         enemies: enemies.clone(),
         lock_on: Some(stage.world_at(Vec2::new(0.60, 0.50), 7.0)),
         prompts: vec![prompt(
@@ -578,11 +582,15 @@ fn hud(stage: &mut Stage, tag: &str) -> Result<()> {
     stage.hud.subtitle = None;
     stage.wait(0.15);
     stage.shot(&format!("{tag}_hud_combat_style"))?;
+    stage.hud.style = Some(CombatStyle::Unarmed);
+    stage.wait(0.15);
+    stage.shot(&format!("{tag}_hud_combat_style_unarmed"))?;
 
     // Boss, low health, aiming.
     stage.hud = HudModel {
         in_combat: true,
         style: Some(CombatStyle::Pistols),
+        styles_unlocked: 3,
         health: 0.18,
         aether: 0.9,
         vials: 1,
@@ -643,18 +651,18 @@ fn hud(stage: &mut Stage, tag: &str) -> Result<()> {
             duration: 5.0,
         })
     };
-    for (key, hint, count, style) in [
-        ("card.stances", "card.stances.subtitle", 2, CombatStyle::Sword),
-        ("card.pistols", "card.pistols.subtitle", 3, CombatStyle::Pistols),
+    for (key, hint, count) in [
+        ("card.styles", "card.styles.subtitle", 2),
+        ("card.pistols", "card.pistols.subtitle", 3),
     ] {
         stage.hud = HudModel {
             card: card(key, Some(hint), 1.0),
             styles_unlocked: count,
-            style: Some(style),
+            style: Some(CombatStyle::Unarmed),
             ..base.clone()
         };
         stage.wait(1.0);
-        stage.shot(&format!("{tag}_hud_stances_{count}"))?;
+        stage.shot(&format!("{tag}_hud_styles_{count}"))?;
     }
     stage.hud = HudModel {
         card: card("options.god_rays", Some("options.shadows"), 0.55),

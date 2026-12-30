@@ -61,6 +61,7 @@ impl Threat {
 /// She turns under the blow and answers. Half of a duet; the other half joins at contact.
 #[derive(Clone, Copy, Debug)]
 pub struct Counter {
+    pub(super) sword: bool,
     pub against: Threat,
     pub duet: DuetId,
     /// Frame of the pair.
@@ -109,6 +110,7 @@ impl Player {
         let yaw = yaw_of(against.toward);
         let (_, first) = duet(id).root(DuetRole::Lead, 0.0);
         let counter = Counter {
+            sword: self.style == slm_core::view::CombatStyle::Sword,
             against: *against,
             duet: id,
             anchor: self.pos,
@@ -181,16 +183,17 @@ impl Player {
         }
         let passed = |moment: f32| before < moment && clock >= moment;
         let dir = super::hold::toward(counter.yaw);
-        if passed(answer - SWISH)
-            && self.arms.sword
-            && self.style == slm_core::view::CombatStyle::Sword
-        {
-            ctx.events.push(GameEvent::SwordSwing {
-                pos: self.center() + dir * 0.6,
-                dir,
-                combo: 3,
-                heavy: false,
-            });
+        if passed(answer - SWISH) {
+            if counter.sword {
+                ctx.events.push(GameEvent::SwordSwing {
+                    pos: self.center() + dir * 0.6,
+                    dir,
+                    combo: 3,
+                    heavy: false,
+                });
+            } else {
+                ctx.events.push(GameEvent::MeleeSwing { combo: 2 });
+            }
         }
         if passed(answer) {
             self.combo.serial += 1;

@@ -494,6 +494,9 @@ impl<'a> Picker<'a> {
     }
 
     fn weight(&self, piece: &Piece) -> f32 {
+        if piece.has("signature") {
+            return 0.0;
+        }
         let mut weight = liking(&self.folk.likes, |name| {
             piece.has(name) || piece.name == name
         });

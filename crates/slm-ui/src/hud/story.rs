@@ -1,14 +1,14 @@
 //! Subtitles and large cards.
 
-use crate::glyphs::{self, Glyph};
 use glam::Vec2;
-use slm_core::input::{Buttons, InputDevice};
+use slm_core::input::Buttons;
 use slm_core::ui_model::{Card, Speaker, Subtitle};
 use slm_core::view::CombatStyle;
 
 use super::HudCx;
 use crate::anim::{Feel, lerp, settle, smooth};
 use crate::draw::{Align, Color, Ink, Rect, Shape};
+use crate::glyphs;
 use crate::text::{Family, Style};
 use crate::theme::*;
 use crate::widgets::ornament;
@@ -102,24 +102,24 @@ fn draw_subtitle(cx: &mut HudCx<'_>, subtitle: Subtitle) {
     cx.canvas.pop(saved);
 }
 
-/// The first lesson only knows the two stances available at the shrine.
+/// The first lesson only shows the two styles available at the shrine.
 /// Keep the centre free for movement and the bottom edge free for subtitles.
-fn draw_stances(cx: &mut HudCx<'_>, card: Card) {
+fn draw_styles(cx: &mut HudCx<'_>, card: Card) {
     use CombatStyle::{Pistols, Sword, Unarmed};
-    let rows: &[_] = if card.title_key == "card.stances" {
+    let rows: &[_] = if card.title_key == "card.styles" {
         &[
+            (Unarmed, None, "combat.unarmed", "combat.unarmed.use"),
             (
-                Unarmed,
-                Buttons::UNARMED,
-                "combat.unarmed",
-                "combat.unarmed.use",
+                Sword,
+                Some(Buttons::SWORD),
+                "combat.sword",
+                "combat.sword.use",
             ),
-            (Sword, Buttons::SWORD, "combat.sword", "combat.sword.use"),
         ]
     } else {
         &[(
             Pistols,
-            Buttons::PISTOLS,
+            Some(Buttons::PISTOLS),
             "combat.pistols",
             "combat.pistols.use",
         )]
@@ -146,12 +146,12 @@ fn draw_stances(cx: &mut HudCx<'_>, card: Card) {
         GOLD,
         width - 78.0,
     );
-    let keyboard = cx.device == InputDevice::KeyboardMouse;
+    let x = 83.0;
     for (i, &(style, button, name, description)) in rows.iter().enumerate() {
         let y = 86.0 + 79.0 * i as f32;
         let active = cx.model.style == Some(style);
         let tint = if active { AETHER_PALE } else { PEARL };
-        if keyboard {
+        if let Some(button) = button {
             glyphs::draw(
                 cx.canvas,
                 glyphs::for_button(button, cx.device),
@@ -161,12 +161,11 @@ fn draw_stances(cx: &mut HudCx<'_>, card: Card) {
             );
         } else {
             cx.canvas.add(
-                Shape::diamond(Vec2::new(39.0, y + 12.0), Vec2::new(8.0, 11.0))
+                Shape::diamond(Vec2::new(45.0, y + 12.0), Vec2::new(8.0, 11.0))
                     .fill(if active { AETHER } else { GLASS })
                     .border(1.5, tint),
             );
         }
-        let x = if keyboard { 83.0 } else { 66.0 };
         cx.canvas.text_fit(
             cx.text.get(name),
             SPEAKER,
@@ -191,33 +190,20 @@ fn draw_stances(cx: &mut HudCx<'_>, card: Card) {
         AETHER_PALE.fade(0.5),
         AETHER_PALE.fade(0.1),
     );
-    let y = height - 29.0;
-    let (x, hint) = if keyboard {
-        (27.0, card.subtitle_key.unwrap_or_default())
-    } else {
-        glyphs::draw(
-            cx.canvas,
-            Glyph::Styles(None, cx.model.styles_unlocked),
-            cx.device,
-            Vec2::new(43.0, y),
-            39.0,
-        );
-        (76.0, "combat.switch_pad")
-    };
     cx.canvas.text_fit(
-        cx.text.get(hint),
+        cx.text.get(card.subtitle_key.unwrap_or_default()),
         VALUE,
-        Vec2::new(x, y),
+        Vec2::new(27.0, height - 29.0),
         Align::Left,
         AETHER_PALE,
-        width - x - 22.0,
+        width - 49.0,
     );
     cx.canvas.pop(saved);
 }
 
 fn draw_card(cx: &mut HudCx<'_>, card: Card) {
-    if matches!(card.title_key, "card.stances" | "card.pistols") {
-        return draw_stances(cx, card);
+    if matches!(card.title_key, "card.styles" | "card.pistols") {
+        return draw_styles(cx, card);
     }
     if is_final(card) {
         return draw_final(cx, card);

@@ -25,9 +25,8 @@ const KEYS: &[(Scancode, Buttons)] = &[
     (Scancode::LCtrl, Buttons::DODGE),
     (Scancode::R, Buttons::HEAVY),
     (Scancode::Q, Buttons::PARRY),
-    (Scancode::_1, Buttons::UNARMED),
-    (Scancode::_2, Buttons::SWORD),
-    (Scancode::_3, Buttons::PISTOLS),
+    (Scancode::_1, Buttons::SWORD),
+    (Scancode::_2, Buttons::PISTOLS),
     (Scancode::F, Buttons::GRAPPLE),
     (Scancode::E, Buttons::INTERACT),
     (Scancode::V, Buttons::HEAL),
@@ -58,8 +57,8 @@ const PAD: &[(Button, Buttons)] = &[
     (Button::Start, Buttons::PAUSE),
     (Button::DPadUp, Buttons::HEAL.union(Buttons::UI_UP)),
     (Button::DPadDown, Buttons::INTERACT.union(Buttons::UI_DOWN)),
-    (Button::DPadLeft, Buttons::STYLE_PREV.union(Buttons::UI_LEFT)),
-    (Button::DPadRight, Buttons::STYLE_NEXT.union(Buttons::UI_RIGHT)),
+    (Button::DPadLeft, Buttons::SWORD.union(Buttons::UI_LEFT)),
+    (Button::DPadRight, Buttons::PISTOLS.union(Buttons::UI_RIGHT)),
 ];
 
 /// Keys that belong to the system: pressing them is not an answer to "press any key".
@@ -160,7 +159,7 @@ impl InputMapper {
                     MouseButton::Left => {
                         self.mouse_left = true;
                         self.pointer.pressed = true;
-                        self.tapped |= if self.mouse_right { Buttons::FIRE } else { Buttons::LIGHT };
+                        self.tapped |= Buttons::LIGHT;
                     }
                     MouseButton::Right => {
                         self.mouse_right = true;
@@ -215,7 +214,7 @@ impl InputMapper {
             held |= Buttons::AIM;
         }
         if self.mouse_left {
-            held |= if self.mouse_right { Buttons::FIRE } else { Buttons::LIGHT };
+            held |= Buttons::LIGHT;
         }
         if self.mouse_middle {
             held |= Buttons::LOCK_ON;
@@ -388,6 +387,29 @@ mod tests {
         let (second, _) = m.frame(&controls, 0.016);
         assert!(!second.pressed(Buttons::JUMP) && !second.held(Buttons::JUMP));
         assert!(second.released(Buttons::JUMP));
+    }
+
+    #[test]
+    fn switching_out_of_aim_keeps_the_mouse_on_the_primary_attack() {
+        let mut m = InputMapper::new();
+        m.mouse_right = true;
+        m.mouse_left = true;
+        m.keys.push(Scancode::_1);
+        let frame = m.frame(&ControlSettings::default(), 0.016).0;
+        assert!(frame.held.contains(Buttons::LIGHT | Buttons::SWORD | Buttons::AIM));
+        assert!(!frame.held(Buttons::FIRE));
+    }
+
+    #[test]
+    fn number_keys_and_dpad_toggle_the_same_weapons() {
+        for (key, pad, weapon, menu) in [
+            (Scancode::_1, Button::DPadLeft, Buttons::SWORD, Buttons::UI_LEFT),
+            (Scancode::_2, Button::DPadRight, Buttons::PISTOLS, Buttons::UI_RIGHT),
+        ] {
+            assert!(KEYS.contains(&(key, weapon)));
+            assert!(PAD.contains(&(pad, weapon | menu)));
+        }
+        assert!(!KEYS.iter().any(|(key, _)| *key == Scancode::_3));
     }
 
     #[test]

@@ -50,7 +50,7 @@ pub enum Command {
     Strike(Blow),
     /// What something that slides or rolls is doing in this frame.
     Rub(Rubbing),
-    /// Ends the held instances of a sound.
+    /// Fade out a held sound or an interrupted vocal take.
     Release(Sfx),
     Cue(Cue),
     /// The score steps back to `depth` for a moment.
@@ -364,6 +364,7 @@ pub struct Voices {
 
 /// Buses the voices are mixed into.
 pub struct Outputs<'a> {
+    pub voice_gain: f32,
     pub world: &'a mut Stereo,
     pub world_room: &'a mut Stereo,
     pub mind: &'a mut Stereo,
@@ -419,7 +420,10 @@ impl Voices {
             return;
         }
 
-        let same = |v: &Voice| v.sfx == shot.sfx && v.slope >= 0.0;
+        // A hit can interrupt an exhalation. Fade the old take across the onset of the new one.
+        let same = |v: &Voice| {
+            (v.sfx == shot.sfx || (spec.bus == Bus::Voice && v.bus == Bus::Voice)) && v.slope >= 0.0
+        };
         if spec.looped
             && let Some(held) = self.slots.iter_mut().flatten().find(|v| same(v))
         {
@@ -473,7 +477,7 @@ impl Voices {
 
     pub fn release(&mut self, sfx: Sfx) {
         for voice in self.slots.iter_mut().flatten() {
-            if voice.sfx == sfx && voice.looped {
+            if voice.sfx == sfx && (voice.looped || voice.bus == Bus::Voice) {
                 voice.slope = -1.0 / 0.12;
             }
         }
@@ -538,15 +542,20 @@ impl Voices {
                     Ears::place(listener, listener.pos + offset, spec.reach, self.rate)
                 }
             };
-            voice.heard = voice.gain * voice.level * ears.gain[0].max(ears.gain[1]);
+            let gain = if voice.bus == Bus::Voice {
+                voice.gain * out.voice_gain
+            } else {
+                voice.gain
+            };
+            voice.heard = gain * voice.level * ears.gain[0].max(ears.gain[1]);
             let bus = match voice.bus {
                 Bus::World => &mut *out.world,
-                Bus::Mind => &mut *out.mind,
+                Bus::Mind | Bus::Voice => &mut *out.mind,
                 Bus::Interface => &mut *out.interface,
             };
             voice
                 .ears
-                .run(&mono, n, &ears, voice.gain, spec.send, bus, out.world_room);
+                .run(&mono, n, &ears, gain, spec.send, bus, out.world_room);
             if gone {
                 *slot = None;
             }

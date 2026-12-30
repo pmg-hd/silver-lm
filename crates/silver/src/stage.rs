@@ -406,28 +406,30 @@ impl Stage {
         let load = &actor.loadout;
         match actor.kind {
             ActorKind::Silver | ActorKind::Echo => {
-                if load.has_sword && load.sword_out < 0.99 && actor.kind == ActorKind::Silver && actor.body.motion != Motion::TakeSword {
-                    // Slide the hilt inwards as she draws so it clears the aiming reticle.
-                    let draw = load.pistols_out;
-                    let offset = Vec3::new(0.29, 0.21, 0.34)
-                        .lerp(Vec3::new(0.05, 0.10, 0.34), draw);
-                    let back = sockets.chest * Mat4::from_translation(offset)
-                        * Mat4::from_rotation_z(-0.65 + 0.29 * draw)
-                        * Mat4::from_rotation_x(-std::f32::consts::FRAC_PI_2)
-                        * Mat4::from_rotation_z(std::f32::consts::FRAC_PI_2);
-                    attach("sword", back, Fx { dissolve: actor.fx.dissolve.max(load.sword_out), ..actor.fx });
-                }
-                if load.has_sword && load.sword_out > 0.01 {
-                    let dissolve = actor.fx.dissolve.max(1.0 - load.sword_out);
-                    let fx = Fx { dissolve, glow: actor.fx.glow * (1.0 + 2.5 * load.blade_charge), ..actor.fx };
-                    attach("sword", sockets.hand_right, fx);
+                if load.has_sword {
+                    let back = sockets.sword_on_back(load.pistols_out);
+                    let glow = actor.fx.glow * (1.0 + 2.5 * load.blade_charge);
+                    if let Some(grip) = Sockets::transfer(actor, load.sword_out) {
+                        attach("sword", mix_rigid(back, sockets.hand_right, grip), Fx { glow, ..actor.fx });
+                    } else {
+                        // An attack or a ledge can interrupt the reach. Keep the quick aether
+                        // exchange so an authored move always has its hands when it needs them.
+                        if load.sword_out < 0.99 && actor.kind == ActorKind::Silver && actor.body.motion != Motion::TakeSword {
+                            attach("sword", back, Fx { dissolve: actor.fx.dissolve.max(load.sword_out), ..actor.fx });
+                        }
+                        if load.sword_out > 0.01 {
+                            let dissolve = actor.fx.dissolve.max(1.0 - load.sword_out);
+                            attach("sword", sockets.hand_right, Fx { dissolve, glow, ..actor.fx });
+                        }
+                    }
                 }
                 if load.has_pistols {
+                    let grip = Sockets::transfer(actor, load.pistols_out).unwrap_or(load.pistols_out);
                     for (hand, holster) in
                         [(sockets.hand_right, sockets.holster_right), (sockets.hand_left, sockets.holster_left)]
                     {
                         attach("holster", holster, actor.fx);
-                        attach("pistol", mix_rigid(holster, hand, load.pistols_out), actor.fx);
+                        attach("pistol", mix_rigid(holster, hand, grip), actor.fx);
                     }
                 }
             }

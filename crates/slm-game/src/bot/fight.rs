@@ -102,6 +102,13 @@ impl Fighter {
             },
             ..Order::default()
         };
+        if encounter == Encounter::Drones && !foe.alert && gap > 14.0 {
+            // After a retry the first drone can go down before the far pair
+            // notices her. Cross the deck to bring them into the fight.
+            order.go = dir;
+            order.held = self.taps.step(dt);
+            return order;
+        }
         if !foe.hostile() && !foe.unaware() {
             // Rising statues and the Warden between phases: room and respect.
             order.go = if gap < 5.0 { -dir * 0.5 } else { Vec3::ZERO };
@@ -165,10 +172,11 @@ impl Fighter {
         }
         let flying = foe.kind == ActorKind::Drone && !matches!(foe.act, Act::Reel { .. });
         let shoots = self.shooting > 0.0 || flying && foe.center().y - feet.y > 2.0;
-        if shoots && !foe.is_open() && gap > 2.5 {
+        if shoots && sim.player.arms.pistols && !foe.is_open() && gap > 2.5 {
             order.look = Look::Aim(foe.weak_point().unwrap_or(foe.center()));
             order.go = across * self.side * 0.7;
-            order.held = Buttons::AIM | self.taps.step(dt);
+            // A lingering light tap would fire as soon as the pistols came up.
+            order.held = Buttons::AIM | (self.taps.step(dt) - Buttons::LIGHT);
             if !endangers(sim, foe) {
                 order.held |= Buttons::FIRE;
             }
@@ -203,7 +211,7 @@ impl Fighter {
         let airborne = !sim.player.grounded();
         self.cuts += 1;
         let button = match self.cuts % 9 {
-            _ if foe.is_open() => Buttons::LIGHT,
+            _ if !sim.player.arms.sword || foe.is_open() => Buttons::LIGHT,
             0 if airborne => Buttons::HEAVY,
             5 if !airborne => Buttons::HEAVY,
             _ => Buttons::LIGHT,

@@ -92,10 +92,10 @@ The first low slab opens onto 13 m of level ground. Silver can finish a full sli
 and follow the glowing chevrons towards the wall on her right. A 9 m gap still demands the wall. The escape
 keeps its shorter approach and longer crossing.
 
-### Combat stances
+### Combat styles
 
 Silver starts with Iris. Taking the sword at the shrine adds Athena and shows a ten-second
-guide comparing the two stances. The pistol altar introduces Artemis in a seven-second guide.
+guide comparing the two styles. The pistol altar introduces Artemis in a seven-second guide.
 Both appear above the action while the player keeps moving. Keyboard prompts show the
 unlocked number keys and gamepad prompts show the horizontal directions on the D-pad.
 
@@ -105,8 +105,8 @@ All thirteen soldiers are posted around the tents at level load. As Silver passe
 three walk to the gate while ten watch the flanks. Each can relay an alarm to nearby allies. Silver can take the guards by surprise or aim high at the
 gate ring and slip through. The patrol also arrives if she bypasses the camp.
 
-Silver switches to fists here unless the player has chosen a style. Two punches lead into a
-spinning kick and a sword finisher. A perfect unarmed counter or a directed kick can send one
+Silver keeps the current weapon through the gate. Stow it to return to Iris and chain two
+punches into a spinning kick. A perfect unarmed counter or a directed kick can send one
 soldier into another. Crouch in tall grass or break sight behind cover to let suspicion fade
 before the eye fills. A red exclamation mark confirms detection.
 
@@ -140,7 +140,8 @@ The bar drops immediately and briefly shows the health lost to a chain of hits.
 | Sprint (hold or toggle in Controls) | Shift | B / ○ |
 | Dodge | Ctrl | B / ○ |
 | Crouch, slide, dive | C | L3 |
-| Iris (fists and kicks) / Athena (sword) / Artemis (pistols) | 1 / 2 / 3 | D-pad left / right to cycle |
+| Draw or sheathe the sword (Athena) | 1 | D-pad left |
+| Draw or holster the pistols (Artemis) | 2 | D-pad right |
 | Primary attack | Left mouse | X / □ |
 | Heavy attack (launcher, plunge) | R | Y / △ |
 | Parry / hold sword guard against frontal fire | Q | LB / L1 |

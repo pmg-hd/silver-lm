@@ -58,7 +58,7 @@ def main():
 
     os.makedirs(o.cache, exist_ok=True)
     fig = Figure(o.library, o.makehuman)
-    frame = digest(*(f for f in glob.glob(os.path.join(HERE, "*.py")) if os.path.basename(f) not in ("build.py", "check.py", "export.py", "preview.py")))
+    frame = digest(*(f for f in glob.glob(os.path.join(HERE, "*.py")) if os.path.basename(f) not in ("build.py", "check.py", "iria.py", "iria_pattern.py", "export.py", "preview.py")))
     # Pieces only fit the skeleton they were built on.
     bones = hashlib.sha1(b"".join(s.round(5).tobytes() for s in fig.joint_shift.values()) + "".join(fig.rig.index).encode()).hexdigest()[:8]
     only = [m for m in o.only.split(",") if m]
@@ -89,6 +89,10 @@ def main():
         built.append(done)
         print(f"{m}: {time.time() - t:.1f} s")
     export.write(o.out, fig, built, o.draft)
+    if not o.draft:
+        from pathlib import Path
+        from iria import Tailor
+        Tailor(Path(o.out), draft=False).build()
 
 
 main()

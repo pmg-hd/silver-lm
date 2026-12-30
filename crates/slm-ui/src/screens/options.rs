@@ -68,6 +68,7 @@ enum Opt {
     Master,
     Music,
     Effects,
+    Voice,
     Interface,
     MouseSensitivity,
     StickSensitivity,
@@ -87,7 +88,6 @@ enum Opt {
 enum Bound {
     Move,
     Look,
-    Styles,
     Button(Buttons),
 }
 
@@ -131,6 +131,7 @@ const AUDIO: &[Row] = &[
     Row::Option(Opt::Master, "options.master"),
     Row::Option(Opt::Music, "options.music"),
     Row::Option(Opt::Effects, "options.effects"),
+    Row::Option(Opt::Voice, "options.voice"),
     Row::Option(Opt::Interface, "options.interface"),
 ];
 
@@ -150,7 +151,8 @@ const CONTROLS: &[Row] = &[
     Row::Binding(Bound::Button(Buttons::SPRINT), "bind.sprint"),
     Row::Binding(Bound::Button(Buttons::DODGE), "bind.dodge"),
     Row::Binding(Bound::Button(Buttons::CROUCH), "bind.crouch"),
-    Row::Binding(Bound::Styles, "bind.style"),
+    Row::Binding(Bound::Button(Buttons::SWORD), "bind.sword"),
+    Row::Binding(Bound::Button(Buttons::PISTOLS), "bind.pistols"),
     Row::Binding(Bound::Button(Buttons::LIGHT), "bind.light"),
     Row::Binding(Bound::Button(Buttons::HEAVY), "bind.heavy"),
     Row::Binding(Bound::Button(Buttons::PARRY), "bind.parry"),
@@ -347,6 +349,7 @@ fn field(settings: &mut Settings, opt: Opt) -> Field<'_> {
         Opt::Master => percent(&mut a.master, 0.0),
         Opt::Music => percent(&mut a.music, 0.0),
         Opt::Effects => percent(&mut a.effects, 0.0),
+        Opt::Voice => percent(&mut a.voice, 0.0),
         Opt::Interface => percent(&mut a.interface, 0.0),
         Opt::MouseSensitivity | Opt::StickSensitivity => Field::Slider {
             value: if opt == Opt::MouseSensitivity {
@@ -844,7 +847,10 @@ impl Options {
                 (key, values)
             }
             Row::Language(_, _) => ("options.language", None),
-            Row::Binding(Bound::Styles | Bound::Button(Buttons::PARRY), key) => (key, None),
+            Row::Binding(Bound::Button(Buttons::SWORD | Buttons::PISTOLS), _) => {
+                ("bind.style", None)
+            }
+            Row::Binding(Bound::Button(Buttons::PARRY), key) => (key, None),
             Row::Binding(..) => ("options.bindings", None),
             _ => return,
         };
@@ -1068,7 +1074,6 @@ fn draw_row(cx: &mut Cx<'_>, settings: &mut Settings, row: Row, area: Rect, on: 
                     Bound::Move if device == InputDevice::KeyboardMouse => (Glyph::Move, 29.0),
                     Bound::Move => (Glyph::Move, 42.0),
                     Bound::Look => (Glyph::Look, 42.0),
-                    Bound::Styles => (Glyph::Styles(None, 3), 38.0),
                     Bound::Button(button) => (glyphs::for_button(button, device), 38.0),
                 };
                 glyphs::draw(cx.canvas, glyph, device, Vec2::new(x, middle), h);
@@ -1248,6 +1253,22 @@ mod tests {
             assert!(change(&mut settings, Opt::Hints, Change::Cycle));
         }
         assert_eq!(settings.gameplay.hints, start);
+    }
+
+    #[test]
+    fn silvers_voice_can_be_muted_without_changing_other_effects() {
+        let mut settings = Settings::default();
+        let original = settings.audio;
+        assert!(change(&mut settings, Opt::Voice, Change::Fraction(0.0)));
+        assert_eq!(
+            settings.audio,
+            AudioSettings {
+                voice: 0.0,
+                ..original
+            }
+        );
+        assert!(restore_defaults(&mut settings, Tab::Audio));
+        assert_eq!(settings.audio, original);
     }
 
     #[test]

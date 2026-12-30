@@ -229,6 +229,150 @@ fn melee_contact_and_support_foot() {
     }
 }
 
+/// Use the shipped model for measurements that depend on the exact mounts and limb lengths.
+fn silver_model() -> &'static CharacterAsset {
+    static ASSET: OnceLock<CharacterAsset> = OnceLock::new();
+    ASSET.get_or_init(|| CharacterAsset::load("models/silver.glb").unwrap())
+}
+
+#[test]
+fn drawing_and_stowing_meet_the_moving_hilt_and_holsters() {
+    for (motion, speed) in [
+        (Motion::Ground, 0.0),
+        (Motion::Ground, 2.0),
+        (Motion::Ground, 3.9),
+        (Motion::Ground, 7.0),
+        (Motion::Crouch, 0.0),
+    ] {
+        for sword in [true, false] {
+            let mut stage = Stage::of(silver_model());
+            let mut a = actor(ActorKind::Silver);
+            a.body.motion = motion;
+            a.body.velocity = Vec3::NEG_Z * speed;
+            let mut previous = Vec3::ZERO;
+            for frame in -80_i32..=60 {
+                // Run in, draw, then reverse at full extension.
+                let p = (frame.min(60 - frame) as f32 / 30.0).max(0.0);
+                a.loadout.unarmed = !(0..=30).contains(&frame);
+                a.position += a.body.velocity / 120.0;
+                if sword {
+                    a.loadout.sword_out = p;
+                } else {
+                    a.loadout.pistols_out = p;
+                }
+                stage.step(&a, 1.0 / 120.0);
+                let s = stage.animator.sockets();
+                let hand = s.hand_right.w_axis.truncate() - a.position;
+                if frame >= 0 {
+                    assert!(
+                        hand.distance(previous) < 0.15,
+                        "wrist jumped at {p}, {speed} m/s"
+                    );
+                }
+                previous = hand;
+                if (0.40..=0.46).contains(&p) {
+                    if sword {
+                        assert!(s.hand_right.w_axis.distance(s.sword_on_back(0.0).w_axis) < 0.01);
+                    } else {
+                        assert!(s.hand_right.w_axis.distance(s.holster_right.w_axis) < 0.01);
+                        assert!(s.hand_left.w_axis.distance(s.holster_left.w_axis) < 0.01);
+                    }
+                }
+                if sword && p >= 0.40 {
+                    let tip = s.hand_right.transform_point3(Vec3::NEG_Z * 1.18);
+                    assert!(tip.y > 0.01, "blade below floor at {p}, {speed} m/s");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn changing_weapons_keeps_the_sprint_in_step() {
+    let mut sprint = Stage::new();
+    let mut draw = Stage::new();
+    let mut a = actor(ActorKind::Silver);
+    a.body.velocity = Vec3::NEG_Z * 7.0;
+    for frame in -60..=60 {
+        a.position += a.body.velocity / 120.0;
+        a.loadout.unarmed = true;
+        a.loadout.sword_out = 0.0;
+        a.loadout.pistols_out = 0.0;
+        sprint.step(&a, 1.0 / 120.0);
+        a.loadout.unarmed = frame < 0;
+        let t = (frame as f32 / 20.0).max(0.0);
+        a.loadout.sword_out = (1.0 - (t - 1.0).abs()).max(0.0);
+        a.loadout.pistols_out = (t - 2.0).max(0.0);
+        draw.step(&a, 1.0 / 120.0);
+        for foot in ["ball_l", "ball_r"] {
+            assert!(sprint.joint(foot).distance(draw.joint(foot)) < 0.001);
+        }
+    }
+}
+
+#[test]
+fn switch_cuts_reach_the_target_on_contact_and_clear_the_floor() {
+    use slm_core::view::SwitchAttack::{LungeSlash, RisingSlash};
+    for (attack, hit) in [(RisingSlash, 34), (LungeSlash, 42)] {
+        let mut stage = Stage::of(silver_model());
+        let mut a = actor(ActorKind::Silver);
+        a.loadout.sword_out = 1.0;
+        let dt = 0.46 / 100.0;
+        for _ in 0..70 {
+            stage.step(&a, dt);
+        }
+        a.body.motion = Motion::Light { step: 0 };
+        a.body.switch_attack = Some(attack);
+        for frame in 0..=100 {
+            a.body.time = dt * frame as f32;
+            a.body.progress = frame as f32 / 100.0;
+            stage.step(&a, dt);
+            let hand = stage.animator.sockets().hand_right;
+            let tip = hand.transform_point3(Vec3::NEG_Z * 1.18);
+            assert!(tip.y > 0.0, "{attack:?} below floor at {frame}");
+            if frame == hit {
+                assert!(
+                    tip.z < -1.55 && tip.x.abs() < 0.45,
+                    "{attack:?} missed at {tip}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn backflip_inverts_and_aims_both_pistols_in_time_for_the_shot() {
+    let mut stage = Stage::of(silver_model());
+    let mut a = actor(ActorKind::Silver);
+    a.loadout.pistols_out = 1.0;
+    let dt = 0.56 / 100.0;
+    for _ in 0..70 {
+        stage.step(&a, dt);
+    }
+    a.body.motion = Motion::Air;
+    a.body.switch_attack = Some(slm_core::view::SwitchAttack::Backflip);
+    a.body.grounded = false;
+    let aim = Vec3::new(0.1, -0.25, -1.0).normalize();
+    for frame in 0..=100 {
+        let p = frame as f32 / 100.0;
+        a.body.time = 0.56 * p;
+        a.body.progress = p;
+        a.body.aim = (p >= 0.62).then_some(aim);
+        a.position.y = 3.6 * p * (1.0 - p);
+        stage.step(&a, dt);
+        if frame == 40 {
+            let head = stage.joint("Head").y;
+            assert!(stage.joint("ball_l").y > head + 0.6);
+            assert!(stage.joint("ball_r").y > head + 0.6);
+        } else if frame == 73 {
+            let s = stage.animator.sockets();
+            for hand in [s.hand_left, s.hand_right] {
+                assert!((-hand.z_axis.truncate()).angle_between(aim) < 0.06);
+            }
+        }
+    }
+}
+
 #[test]
 fn sword_guard_covers_the_chest() {
     let mut stage = Stage::new();

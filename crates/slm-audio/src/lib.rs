@@ -1,4 +1,5 @@
-//! Adaptive score and sound effects, synthesised with [`tono`](https://github.com/marmikshah/tono).
+//! Adaptive score and effects synthesised with [`tono`](https://github.com/marmikshah/tono),
+//! mixed with Silver's recorded vocal reactions.
 //!
 //! [`create`] returns at once and renders effects and score in the background; everything joins
 //! as soon as it exists. [`AudioControl`] belongs to the game thread and

@@ -33,12 +33,13 @@ The full design is in [docs/PROLOGUE.md](docs/PROLOGUE.md).
 | Jump, climb | Space | A / ✕ |
 | Sprint (hold or toggle in Controls) | Shift | B / ○ |
 | Dodge | Ctrl | B / ○ |
-| Crouch, slide, dive | C | L3 |
-| Iris (fists and kicks) / Athena (sword) / Artemis (pistols) | 1 / 2 / 3 | D-pad left / right to cycle |
+| Crouch, slide, dive / combat roll or sword slide | C | L3 |
+| Draw or sheathe the sword (Athena) | 1 | D-pad left |
+| Draw or holster the pistols (Artemis) | 2 | D-pad right |
 | Primary attack | Left mouse | X / □ |
-| Heavy attack: launcher, plunge | R | Y / △ |
+| Heavy attack (launcher, plunge) / reload pistols | R | Y / △ |
 | Parry / hold sword guard | Q | LB / L1 |
-| Aim pistols / fire | Right mouse / left mouse while aiming | LT / RT |
+| Aim pistols or hold sword guard / fire pistols | Right mouse / left mouse | LT / RT |
 | Energy grapple | F | RB / R1 |
 | Interact | E | D-pad down |
 | Healing vial | V | D-pad up |
@@ -47,7 +48,14 @@ The full design is in [docs/PROLOGUE.md](docs/PROLOGUE.md).
 | Pause | Esc | Start / Options |
 
 Hold Shift to sprint for up to six seconds. Choose Toggle in Controls to start and stop
-with a tap. The gold bar recovers when you ease off. Ctrl dodges and C slides at speed.
+with a tap. The gold bar recovers when you ease off. Ctrl sidesteps. Outside combat C crouches at rest or while walking and slides at speed.
+In combat C rolls in the chosen direction, or sideways at rest. With the blade it gives a
+shorter slide. Hold right mouse to cover against frontal fire, or time the press to reflect
+a round. The pistols share 12 shots and reload automatically. Press R for an early reload.
+
+*Options → Audio → Silver's voice* adjusts her efforts, combat cries and breathing.
+It starts at 80%. Turning it down to zero leaves footsteps and weapons audible.
+The Effects slider controls the whole group.
 
 An eye fills as a patrol spots Silver. Break sight behind cover or crouch in tall grass.
 A red exclamation mark means the enemy has spotted her and will alert nearby allies.
@@ -55,8 +63,9 @@ A red exclamation mark means the enemy has spotted her and will alert nearby all
 Vaulting, wall running, ledge grabbing and landing rolls are contextual and need no button.
 
 Walk down the middle of the corridor or vault the rubble on the left. The long gallery leads to two courts
-with six soldiers apiece before the first jump. Chain two punches into a spinning kick. Once
-Silver takes the sword at the shrine she can finish that combo with the blade.
+with six soldiers apiece before the first jump. Silver starts in Iris, chaining two punches
+into a spinning kick. After collecting a weapon, press its button to draw it. Press the
+same button again to go back to Iris, or the other button to swap in one move.
 
 In sword style, hold the first light attack until the blade flashes to break the second
 knight's shield. Release early for a normal cut or cancel into a dodge or guard. The heavy
@@ -64,8 +73,12 @@ attack launches an enemy. Follow the gilt arrows west to two separate knight cou
 armoury, press E at the crystal arch to take both pistols. Turn east to face three drones
 and five soldiers on the flight deck before returning to the camp.
 Tap the primary attack in pistol style to fire from the hip or hold it to alternate both guns.
-Aiming works in every style once the pistols are unlocked. The D-pad cycles only through
-available styles. The practice arena starts with all three.
+Hold aim with the pistols drawn for a precise shot. Both weapons are available in the arena.
+
+In close combat, tap the primary attack as you change weapons to chain a special move.
+Draw the sword from Iris for a rising cut or from Artemis for a lunging cut. Sheathe the
+sword for a spinning kick. Drawing pistols from Iris with a hip shot lets Silver flip
+back and fire if there is room. Hold aim to keep your feet planted.
 
 In a crowd, point with WASD or the left stick and attack to leap between enemies. Use the grapple
 up close to throw one soldier into another. At range F pulls a light soldier in. The blue

@@ -6,7 +6,7 @@
 use glam::{Quat, Vec3};
 use slm_core::duet::{SoloId, solo};
 use slm_core::math::{damp, flat, smoothstep};
-use slm_core::view::{ActorKind, ActorView, BodyState, LeapStyle, Motion, Side};
+use slm_core::view::{ActorKind, ActorView, BodyState, LeapStyle, Motion, Side, SwitchAttack};
 
 use crate::clips::{ClipId, ClipLibrary, Retarget};
 use crate::duet;
@@ -367,6 +367,14 @@ impl Performer {
         }
         let p = body.progress.clamp(0.0, 1.0);
         let t = body.time.max(0.0);
+        if let Some(attack) = body.switch_attack {
+            return match attack {
+                SwitchAttack::RisingSlash => melee::draw_cut(shot, p, true),
+                SwitchAttack::LungeSlash => melee::draw_cut(shot, p, false),
+                SwitchAttack::SpinKick => melee::strike(shot, 2, p),
+                SwitchAttack::Backflip => melee::backflip(shot, p),
+            };
+        }
         let mut take = match body.motion {
             Motion::Ground => self.ground(shot),
             Motion::Crouch => self.crouch(shot),
@@ -865,14 +873,18 @@ fn heroine_idle<'a>(shot: &'a Shot<'a>, idle: f32, ready: f32) -> Rig<'a> {
             h.clavicle[side],
             Quat::from_rotation_y(-sign(side) * 0.09) * Quat::from_rotation_z(-sign(side) * 0.05),
         );
-        ArmPose::relaxed(side).apply(&mut rig, h, side, 1.0);
+        let mut arm = ArmPose::relaxed(side);
+        if shot.actor.kind == ActorKind::Resident(slm_core::view::Resident::Iria) {
+            // Leave room for a flared skirt and the tools on the belt.
+            arm.hand = Vec3::new(0.49, -0.865, -0.18);
+        }
+        arm.apply(&mut rig, h, side, 1.0);
         Grip::RELAXED.apply(&mut rig, h, side, 1.0);
     }
-    if shot.actor.loadout.pistols_out < 0.5 {
-        let rest_hand = smoothstep(4.0, 4.9, idle);
-        if rest_hand > 0.0 {
-            hand_on_hip(shot, &mut rig, rest_hand);
-        }
+    let rest_hand =
+        smoothstep(4.0, 4.9, idle) * (1.0 - smoothstep(0.0, 0.4, shot.actor.loadout.pistols_out));
+    if rest_hand > 0.0 && shot.actor.kind != ActorKind::Resident(slm_core::view::Resident::Iria) {
+        hand_on_hip(shot, &mut rig, rest_hand);
     }
     layers::face_direction(
         &mut rig,
@@ -2422,7 +2434,23 @@ fn dormant<'a>(shot: &'a Shot<'a>) -> Take<'a> {
 fn talk<'a>(shot: &'a Shot<'a>, t: f32) -> Take<'a> {
     let h = shot.h;
     let gesture = smoothstep(0.15, 0.75, (t * 0.75 + 0.6).sin());
-    let mut rig = if shot.bearing == Bearing::Gentleman {
+    let mut rig = if shot.actor.kind == ActorKind::Resident(slm_core::view::Resident::Iria) {
+        // Iria leaves the lamp and key visible. The free hand describes the
+        // ferry route while the other rests just above her belt.
+        let mut rig = heroine_idle(shot, 0.0, 0.0);
+        ArmPose {
+            hand: Vec3::new(0.13, -0.42, -0.24),
+            elbow: Vec3::new(1.0, -0.6, 0.65),
+            rotation: hand_with_palm(RIGHT, Vec3::new(-0.65, -0.42, -0.8), Vec3::new(-0.95, -0.1, 0.35)),
+        }.apply(&mut rig, h, RIGHT, 0.94);
+        let wave = (t * 2.8).sin();
+        ArmPose {
+            hand: Vec3::new(0.26 + 0.16 * wave, -0.28 + 0.09 * wave, -0.66),
+            elbow: Vec3::new(0.5, -1.0, 0.45),
+            rotation: hand_with_palm(LEFT, Vec3::new(-0.4, 0.18, -0.9), Vec3::Y),
+        }.apply(&mut rig, h, LEFT, gesture);
+        rig
+    } else if shot.bearing == Bearing::Gentleman {
         let mut rig = gentleman_idle(shot);
         let wave = (t * 2.3).sin();
         let open = ArmPose {

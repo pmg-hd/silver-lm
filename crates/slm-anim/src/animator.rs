@@ -7,7 +7,7 @@ use std::sync::Arc;
 use glam::{Mat4, Quat, Vec3};
 use slm_core::math::{Spring, damp, damp_vec3, flat, smoothstep, wrap_angle, yaw_of};
 use slm_core::settings::PhysicsRate;
-use slm_core::view::{ActorView, Expression, Motion};
+use slm_core::view::{ActorView, Expression, Motion, SwitchAttack};
 
 use crate::asset::CharacterAsset;
 use crate::clips::{ClipLibrary, Retarget};
@@ -268,8 +268,11 @@ impl Animator {
 
         // --- Motion -----------------------------------------------------------------------
         let restarted = body.time + 1e-4 < self.motion_time && body.motion != Motion::Ground;
+        // Swapping changes the idle and guard stances. At speed only the arms change,
+        // so leave the current stride and the planted foot alone.
         let swapped = self.unarmed != actor.loadout.unarmed
-            && matches!(body.motion, Motion::Ground | Motion::ParryStance);
+            && (body.motion == Motion::ParryStance
+                || (body.motion == Motion::Ground && self.performer.gait.moving < 0.99));
         self.unarmed = actor.loadout.unarmed;
         let changed = !fresh && (self.motion != Some(body.motion) || restarted || swapped);
         if fresh || changed {
@@ -322,6 +325,11 @@ impl Animator {
         // --- Layers -----------------------------------------------------------------------
         self.arms = settle(self.arms, take.arms, 16.0, dt, fresh);
         self.gaze_weight = settle(self.gaze_weight, take.look, 10.0, dt, fresh);
+        if body.switch_attack == Some(SwitchAttack::Backflip) {
+            // The flip controls when to turn back to the target and extend both arms.
+            self.arms = 0.0;
+            self.gaze_weight = 0.0;
+        }
         self.lung = settle(self.lung, take.breath, 8.0, dt, fresh);
         // From the trunk to the hands, so nothing moves a weapon after it has been aimed.
         self.turn_to_aim(&mut take.rig, h, actor, bearing, place, dt);
@@ -369,6 +377,8 @@ impl Animator {
             lean,
             dt,
         );
+        // Foot placement can turn the thighs. Find the moving holsters only after that solve.
+        self.mounts.draw(&mut take.rig, h, actor);
         if let (Some(view), Some(partner)) = (&body.duet, env.partner) {
             // Last, so that nothing moves her hands away from him any more.
             duet::hold(&mut take.rig, h, view, partner, place, scale);
@@ -558,16 +568,37 @@ impl Animator {
             Bearing::Heroine => {
                 let sword = actor.loadout.sword_out.clamp(0.0, 1.0);
                 let pistols = actor.loadout.pistols_out.clamp(0.0, 1.0);
+                let sword = Sockets::transfer(actor, sword).unwrap_or(sword);
+                let pistols = Sockets::transfer(actor, pistols).unwrap_or(pistols);
                 let aiming = self.aim.weight * pistols * self.arms;
                 let carry = sword * self.arms * (1.0 - aiming);
+                let swing = (self.performer.gait.phase * TAU).sin();
                 if carry > 0.0 {
-                    let swing = (self.performer.gait.phase * TAU).sin();
-                    let calm = if body.grounded { 1.0 } else { 0.0 };
-                    ArmPose::sword_low().apply(rig, h, RIGHT, carry * (1.0 - run) * calm);
-                    ArmPose::sword_trail(swing).apply(rig, h, RIGHT, carry * run.max(1.0 - calm));
+                    let trail = if body.grounded && body.motion != Motion::Crouch {
+                        run
+                    } else {
+                        1.0
+                    };
+                    ArmPose::sword_low().apply(rig, h, RIGHT, carry * (1.0 - trail));
+                    ArmPose::sword_trail(swing).apply(rig, h, RIGHT, carry * trail);
+                }
+                if pistols > 0.0 {
+                    let stride = swing * self.performer.gait.moving;
+                    for side in [LEFT, RIGHT] {
+                        let pose = ArmPose::pistol_low(side, stride, run);
+                        pose.apply(rig, h, side, pistols * self.arms);
+                    }
                 }
                 if aiming > 0.0 {
                     layers::aim_pistols(rig, h, self.aim.direction, body.recoil, aiming);
+                }
+                if let Some(p) = body.reload {
+                    for side in [LEFT, RIGHT] {
+                        let t = p - if side == LEFT { 0.12 } else { 0.0 };
+                        let fold = smoothstep(0.02, 0.27, t) * (1.0 - smoothstep(0.62, 0.88, t));
+                        let seat = smoothstep(0.3, 0.46, t) * (1.0 - smoothstep(0.46, 0.58, t));
+                        ArmPose::reload(side, seat).apply(rig, h, side, fold * pistols * self.arms);
+                    }
                 }
                 Grip::PISTOL.apply(rig, h, LEFT, pistols * (1.0 - take.hands[LEFT]));
                 Grip::PISTOL.apply(rig, h, RIGHT, pistols * (1.0 - take.hands[RIGHT]));
@@ -756,7 +787,9 @@ impl Animator {
             half_width: 0.60 * self.retarget.scale,
             half_length: 1.08 * self.retarget.scale,
         });
-        let leaping = matches!(actor.body.motion, Motion::Leap { .. }) && !actor.body.grounded;
+        let leaping = (matches!(actor.body.motion, Motion::Leap { .. })
+            || actor.body.switch_attack == Some(SwitchAttack::Backflip))
+            && !actor.body.grounded;
         // The landing would throw loose hair up again, so it takes a while to share the motion of the
         // body, and falls faster than hair does: it frames her face in time for the next move.
         let (carry, haste) = if leaping { (LOOSE, 18.0) } else { (1.0, 5.0) };

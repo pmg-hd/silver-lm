@@ -39,6 +39,7 @@ fn sparks(pad: &Pad) -> usize {
 #[test]
 fn sustained_guard_sheds_frontal_rounds_without_reflecting_them() {
     let mut pad = Pad::new(clear_field());
+    pad.tap(Buttons::SWORD);
     pad.hold(Buttons::PARRY, 0.8);
     let front = pad.sim.player.facing();
     for from in [front, front + Vec3::X, front - Vec3::X] {
@@ -62,7 +63,7 @@ fn sustained_guard_sheds_frontal_rounds_without_reflecting_them() {
 fn a_rear_shot_or_another_style_still_costs_health() {
     for (style, behind) in [
         (Buttons::SWORD, true),
-        (Buttons::UNARMED, false),
+        (Buttons::empty(), false),
         (Buttons::PISTOLS, false),
     ] {
         let mut pad = Pad::new(clear_field());
@@ -80,6 +81,7 @@ fn a_rear_shot_or_another_style_still_costs_health() {
 #[test]
 fn holding_through_a_perfect_parry_resumes_guard_without_rearming_it() {
     let mut pad = Pad::new(clear_field());
+    pad.tap(Buttons::SWORD);
     let front = pad.sim.player.facing();
     fire(&mut pad, front);
     pad.hold(Buttons::PARRY, 0.2);
@@ -111,6 +113,7 @@ fn guard_follows_a_locked_rifleman_beyond_melee_range() {
     sim.enemies.wake(Encounter::Camp, &mut sim.events);
     sim.enemies.get_mut(id).unwrap().pos = terrain::point(0.0, -146.0);
     let mut pad = Pad::new(sim);
+    pad.tap(Buttons::SWORD);
     pad.tap(Buttons::LOCK_ON);
     assert_eq!(pad.sim.combat.lock, Some(id));
     pad.sim.enemies.get_mut(id).unwrap().pos = terrain::point(6.0, -146.0);
@@ -121,4 +124,27 @@ fn guard_follows_a_locked_rifleman_beyond_melee_range() {
     assert!(sparks(&pad) >= 2);
     assert!(!pad.acts.contains(PlayerActs::PARRY_PERFECT));
     assert_eq!(pad.sim.player.health, 1.0);
+}
+
+#[test]
+fn right_mouse_reflects_then_covers_and_switches_to_pistol_aim() {
+    let mut pad = Pad::new(clear_field());
+    pad.tap(Buttons::SWORD);
+    let front = pad.sim.player.facing();
+    fire(&mut pad, front);
+    pad.hold(Buttons::AIM, 0.6);
+    assert!(pad.acts.contains(PlayerActs::PARRY_PERFECT));
+    fire(&mut pad, front);
+    pad.hold(Buttons::AIM, 0.12);
+    assert_eq!(sparks(&pad), 1);
+    assert_eq!(pad.sim.player.health, 1.0);
+    pad.hold(Buttons::AIM | Buttons::PISTOLS, 0.4);
+    assert!(pad.sim.player.guns.aiming);
+    pad.hold(Buttons::AIM | Buttons::SWORD, 0.3);
+    assert!(matches!(
+        pad.sim.player.state,
+        State::Guard { fresh: false, .. }
+    ));
+    pad.wait(0.1);
+    assert!(matches!(pad.sim.player.state, State::Ground));
 }

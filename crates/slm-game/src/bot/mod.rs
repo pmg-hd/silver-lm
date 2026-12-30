@@ -19,7 +19,7 @@ use glam::{Vec2, Vec3};
 use slm_core::events::GameEvent;
 use slm_core::input::{Buttons, InputDevice, InputFrame};
 use slm_core::math::{Rng, flat, wrap_angle, yaw_forward, yaw_of};
-use slm_core::view::Motion;
+use slm_core::view::{CombatStyle, Motion};
 
 pub use route::{escape, garden, lake, prologue, ruins, temple};
 pub use showcase::Showcase;
@@ -351,6 +351,21 @@ impl Bot {
         let mut order = order;
         if matches!(self.current().task, Task::Fight(_)) {
             order.go = self.detour.steer(game, order.go, dt);
+        }
+        // Draw on the same press as the action. This also covers scripted shots
+        // and the first silent takedown after leaving the flight deck.
+        let player = &game.sim().player;
+        if order.held.intersects(Buttons::AIM | Buttons::FIRE) {
+            if player.arms.pistols && player.style != CombatStyle::Pistols {
+                order.held |= Buttons::PISTOLS;
+            }
+        } else if order
+            .held
+            .intersects(Buttons::LIGHT | Buttons::HEAVY | Buttons::PARRY)
+            && player.arms.sword
+            && player.style != CombatStyle::Sword
+        {
+            order.held |= Buttons::SWORD;
         }
         let camera_yaw = yaw_of(view.camera.rotation * Vec3::NEG_Z);
         let angle = yaw_of(order.go) - camera_yaw;

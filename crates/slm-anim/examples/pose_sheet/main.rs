@@ -353,11 +353,14 @@ fn draw_weapons(
     let load = &actor.loadout;
     match actor.kind {
         ActorKind::Silver | ActorKind::Resident(_) | ActorKind::Passerby(_) | ActorKind::Echo => {
-            if load.sword_out > 0.5 {
+            let grip = |p| Sockets::transfer(actor, p).unwrap_or(p) > 0.5;
+            if grip(load.sword_out) {
                 sword("sword", s.hand_right, 1.0);
+            } else if load.has_sword && actor.kind == ActorKind::Silver && actor.body.motion != Motion::TakeSword {
+                sword("sword", s.sword_on_back(load.pistols_out), 1.0);
             }
             if load.has_pistols {
-                let out = load.pistols_out > 0.5;
+                let out = grip(load.pistols_out);
                 let sockets = if out {
                     [s.hand_right, s.hand_left]
                 } else {

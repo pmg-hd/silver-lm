@@ -86,18 +86,26 @@ pub fn pack_static(vertices: &[Vertex]) -> Vec<GpuVertex> {
         .collect()
 }
 
+/// Preserve the affine sum after UNORM16 quantization. A one-unit discrepancy
+/// scales the world translation too, displacing a cheek by 6 mm at the sluice.
+fn pack_weights(weights: [f32; 4]) -> [u16; 4] {
+    let sum: f32 = weights.iter().sum();
+    if sum <= 1e-6 {
+        return [u16::MAX, 0, 0, 0];
+    }
+    let mut packed = weights.map(|w| (w / sum * 65535.0).round() as u16);
+    let total: i32 = packed.iter().copied().map(i32::from).sum();
+    let largest = packed.iter_mut().max().unwrap();
+    *largest = (i32::from(*largest) + 65535 - total) as u16;
+    packed
+}
+
 pub fn pack_skinned(vertices: &[SkinnedVertex], indices: &[u32]) -> Vec<GpuSkinnedVertex> {
     let tangents = tangents(vertices, indices);
     vertices
         .iter()
         .zip(tangents)
         .map(|(v, t)| {
-            let sum: f32 = v.weights.iter().sum();
-            let scale = if sum > 1e-6 { 65535.0 / sum } else { 0.0 };
-            let mut weights = v.weights.map(|w| (w * scale + 0.5) as u16);
-            if sum <= 1e-6 {
-                weights[0] = 65535;
-            }
             GpuSkinnedVertex {
                 position: v.position,
                 normal: pack_unit(v.normal.into(), 0.0),
@@ -106,7 +114,7 @@ pub fn pack_skinned(vertices: &[SkinnedVertex], indices: &[u32]) -> Vec<GpuSkinn
                 smooth_normal: pack_unit(v.smooth_normal.into(), 0.0),
                 tangent: pack_unit(t.truncate(), t.w),
                 joints: v.joints,
-                weights,
+                weights: pack_weights(v.weights),
             }
         })
         .collect()
@@ -268,6 +276,19 @@ impl Geometry {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn skinning_preserves_world_translation_after_packing() {
+        for weights in [
+            [0.25; 4],
+            [0.0, 0.5, 0.5, 0.0],
+            [0.28, 0.49, 0.11, 0.12],
+            [0.0; 4],
+        ] {
+            let packed = pack_weights(weights);
+            assert_eq!(packed.into_iter().map(u32::from).sum::<u32>(), 65535);
+        }
+    }
 
     #[test]
     fn half_floats() {

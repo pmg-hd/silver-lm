@@ -6,6 +6,7 @@ mod combat;
 mod interface;
 mod movement;
 mod recipe;
+mod silver;
 mod world;
 
 use std::sync::OnceLock;
@@ -23,8 +24,15 @@ pub enum Bus {
     World,
     /// Belongs to the player's head: unaffected by slow motion and water.
     Mind,
+    /// One performer at natural pitch, with a separate trim within Effects.
+    Voice,
     /// Menus.
     Interface,
+}
+
+enum Source {
+    Synth(fn(&mut Vary) -> Fx),
+    Takes(&'static [&'static [u8]]),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -74,14 +82,17 @@ macro_rules! effects {
                 }
             }
 
-            fn recipe(self) -> fn(&mut Vary) -> Fx {
-                match self { $(Sfx::$name => $recipe),* }
+            fn source(self) -> Source {
+                match self { $(Sfx::$name => effects!(@source $recipe $(, $flag)*)),* }
             }
         }
     };
     (@looped $spec:ident) => { $spec.looped = true };
     (@mind $spec:ident) => { $spec.bus = Bus::Mind };
+    (@voice $spec:ident) => { $spec.bus = Bus::Voice };
     (@interface $spec:ident) => { $spec.bus = Bus::Interface };
+    (@source $recipe:path, voice) => { Source::Takes($recipe) };
+    (@source $recipe:path $(, $flag:ident)*) => { Source::Synth($recipe) };
 }
 
 // name(variants, level, priority, max voices, reach, reverb send, flags) = recipe;
@@ -208,6 +219,13 @@ effects! {
     Behind(3, -23.0, 8, 2, 14.0, 0.10) = combat::behind;
     Grip(3, -25.0, 6, 2, 7.0, 0.12) = combat::grip;
     Hurl(3, -21.0, 6, 2, 8.0, 0.25) = combat::hurl;
+
+    // --- Silver, ordered by priority when several actions coincide ---
+    SilverBreath(silver::BREATH.len() as u8, -30.0, 4, 1, 1.0, 0.10, voice) = silver::BREATH;
+    SilverEffort(silver::EFFORT.len() as u8, -25.0, 5, 1, 1.0, 0.16, voice) = silver::EFFORT;
+    SilverGasp(silver::GASP.len() as u8, -25.0, 6, 1, 1.0, 0.12, voice) = silver::GASP;
+    SilverCry(silver::CRY.len() as u8, -20.5, 7, 1, 1.0, 0.22, voice) = silver::CRY;
+    SilverHurt(silver::HURT.len() as u8, -20.0, 8, 1, 1.0, 0.18, voice) = silver::HURT;
 }
 
 /// Endless beds, mixed by hand instead of through the voice pool.
@@ -268,9 +286,12 @@ impl SfxBank {
         }
     }
 
-    /// Renders the menu sounds, which are needed long before all others.
+    /// The menu also previews Silver's voice. Make both ready before the score.
     pub fn prepare_interface(&self) {
-        self.prepare_where(|sfx| sfx.spec().bus == Bus::Interface, &|| false);
+        self.prepare_where(
+            |sfx| matches!(sfx.spec().bus, Bus::Interface | Bus::Voice),
+            &|| false,
+        );
     }
 
     /// Renders whatever is missing on the current rayon pool, until `stop` says otherwise.
@@ -334,9 +355,14 @@ impl SfxBank {
 fn render_variant(sfx: Sfx, variant: u8, rate: u32) -> Clip {
     let spec = sfx.spec();
     let mut vary = Vary::new(sfx as u32, variant as u32);
-    let fx = sfx.recipe()(&mut vary);
-    let tonal = fx.tonal;
-    let mut samples = fx.render(rate, &mut vary);
+    let (mut samples, tonal) = match sfx.source() {
+        Source::Synth(recipe) => {
+            let fx = recipe(&mut vary);
+            let tonal = fx.tonal;
+            (fx.render(rate, &mut vary), tonal)
+        }
+        Source::Takes(takes) => (silver::samples(takes[variant as usize], rate), false),
+    };
     if spec.looped {
         ambience::close_loop(&mut samples, rate, tonal);
         let gain = db(spec.level) / average_level(&samples, rate);

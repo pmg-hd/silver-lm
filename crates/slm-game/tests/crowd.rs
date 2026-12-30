@@ -15,7 +15,7 @@ use slm_core::events::GameEvent;
 use slm_core::input::Buttons;
 use slm_core::math::{Rng, flat, wrap_angle, yaw_of};
 use slm_core::settings::{ControlSettings, GameplaySettings};
-use slm_core::view::{ActorId, ActorKind};
+use slm_core::view::{ActorId, ActorKind, CombatStyle};
 use slm_game::bot::Showcase;
 use slm_game::combat::{aim, tuning as t};
 use slm_game::enemies::{Act, Encounter};
@@ -157,7 +157,16 @@ fn play(encounter: Encounter, seconds: f32, seed: u64) -> String {
     let mut events = 0;
     for beat in 0..(seconds / FRAME) as u32 {
         pad.look_at_enemies();
-        let (held, stick) = answer(&pad, id, &mut rng, beat + 13 * seed as u32, seed);
+        let (mut held, stick) = answer(&pad, id, &mut rng, beat + 13 * seed as u32, seed);
+        // Replay the same attacks, drawing whichever weapon the next action needs.
+        let style = pad.sim.player.style;
+        if held.contains(Buttons::FIRE) && style != CombatStyle::Pistols {
+            held |= Buttons::PISTOLS;
+        } else if held.intersects(Buttons::LIGHT | Buttons::HEAVY | Buttons::PARRY)
+            && style != CombatStyle::Sword
+        {
+            held |= Buttons::SWORD;
+        }
         time += pad.sim.combat.tempo.spend(FRAME);
         while time >= STEP {
             time -= STEP;

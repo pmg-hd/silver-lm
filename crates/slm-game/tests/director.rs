@@ -5,7 +5,7 @@ use slm_core::events::GameEvent;
 use slm_core::input::{Buttons, InputFrame};
 use slm_core::settings::{GameplaySettings, HintMode};
 use slm_core::ui_model::{PromptAnchor, PromptGlyph};
-use slm_core::view::{ActorKind, Motion};
+use slm_core::view::{ActorKind, CombatStyle, Motion};
 use slm_game::Game;
 use slm_game::bot::{self, Bot};
 use slm_game::enemies::Encounter;
@@ -381,6 +381,7 @@ fn beating_the_guardian_does_not_teach_stealth() {
             slm_game::player::State::Takedown(_)
         ));
         let held = match left {
+            _ if sim.player.arms.sword && sim.player.style != CombatStyle::Sword => Buttons::SWORD,
             Some(left) if left < 0.1 => Buttons::PARRY,
             Some(left) if left < 0.5 => Buttons::empty(),
             _ if now % 0.2 < 0.1 => Buttons::LIGHT,

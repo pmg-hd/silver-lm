@@ -250,6 +250,21 @@ impl Journey {
                     },
                     time,
                     grounded: true,
+                    face: slm_core::view::Expression {
+                        smile: match self.page.filter(|_| talking) {
+                            Some(Page::History) => 0.26,
+                            Some(Page::PaidLight | Page::PaidPatrol) => 0.86,
+                            _ if talking => 0.63,
+                            _ => 0.37,
+                        },
+                        mouth_open: if talking {
+                            let syllable = (time * 13.0).sin() * 0.5 + 0.5;
+                            (0.10 + 0.34 * syllable) * (time * 2.9).cos().max(0.0)
+                        } else {
+                            0.0
+                        },
+                        ..Default::default()
+                    },
                     look_at: Some(position + facing.with_y(0.) + Vec3::Y * 1.5),
                     ..Default::default()
                 },

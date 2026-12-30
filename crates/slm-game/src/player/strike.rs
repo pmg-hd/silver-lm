@@ -1,4 +1,4 @@
-//! Silver's sword: the light combo, the launcher, the air, the plunge and takedowns.
+//! Silver's hand-to-hand and sword attacks: the light combo, the launcher, the air, the plunge and takedowns.
 //!
 //! A move owns its timing (see [`Cut`]); the target only bends it. She turns to whoever the player
 //! means and closes the distance during the wind-up, so a press always becomes a hit if there is
@@ -9,7 +9,7 @@ use glam::Vec3;
 use slm_core::events::{GameEvent, PropSound};
 use slm_core::input::Buttons;
 use slm_core::math::{damp, damp_vec3, flat, yaw_of};
-use slm_core::view::{ActorId, CombatStyle};
+use slm_core::view::{ActorId, CombatStyle, SwitchAttack};
 use slm_level::metrics;
 
 use super::{Air, Ctx, Grip, Player, State};
@@ -33,6 +33,17 @@ const ALTAR_ARM: f32 = 0.78;
 
 /// Angle to the stick within which a takedown in a crowd finds its victim.
 const TAKEDOWN_CONE: f32 = 0.6;
+
+// Light attacks off a draw preserve the combo index. Their contact frames
+// follow the rising and lunging poses, with the same normal cancel windows.
+const RISING: Cut = Cut {
+    contact: 0.34 * t::LIGHT[0].duration,
+    ..t::LIGHT[0]
+};
+const LUNGE: Cut = Cut {
+    contact: 0.42 * t::LIGHT[0].duration,
+    ..t::LIGHT[0]
+};
 
 const TAKEDOWN_CUT: Cut = Cut {
     duration: t::TAKEDOWN_TIME,
@@ -160,7 +171,9 @@ impl Player {
         if self.try_altar(ctx) {
             return true;
         }
-        if !(self.arms.sword || self.arms.fists) || self.depth > 0.9 || !self.frees_hands(ctx) {
+        let sword = self.arms.sword && self.style == CombatStyle::Sword;
+        let fists = self.arms.fists && self.style == CombatStyle::Unarmed;
+        if !(sword || fists) || self.depth > 0.9 || self.is_swallowing() {
             return false;
         }
         if !self.grounded() {
@@ -168,7 +181,7 @@ impl Player {
         }
         let light = ctx.controls.peek(Buttons::LIGHT, t::ATTACK_BUFFER);
         let use_it = ctx.controls.peek(Buttons::INTERACT, t::ATTACK_BUFFER);
-        if self.arms.sword
+        if sword
             && (light || use_it)
             && let Some(foe) = self.takedown_target(ctx)
         {
@@ -181,7 +194,7 @@ impl Player {
         if light && self.try_leap(ctx) {
             return true;
         }
-        if self.arms.sword && ctx.controls.take_within(Buttons::HEAVY, t::ATTACK_BUFFER) {
+        if sword && ctx.controls.take_within(Buttons::HEAVY, t::ATTACK_BUFFER) {
             self.begin(ctx, StrikeKind::Launcher, &t::LAUNCHER);
             *ctx.acts |= PlayerActs::LAUNCHER;
             self.combo.next = 0;
@@ -189,35 +202,39 @@ impl Player {
         }
         if ctx.controls.take_within(Buttons::LIGHT, t::ATTACK_BUFFER) {
             // A riposte goes straight to the strongest cut.
-            let step = if !self.arms.sword {
-                if self.combo.riposte > 0.0 {
-                    2
-                } else {
-                    self.combo.next % 3
-                }
-            } else if self.combo.riposte > 0.0 {
-                3
+            let combo: &'static [Cut] = if sword { &t::LIGHT } else { &t::MELEE };
+            let length = combo.len() as u8;
+            let transition = self.take_follow_up(ctx).filter(|_| {
+                self.combo.riposte <= 0.0 && (!sword || self.combo.next < length - 1)
+            });
+            let step = if self.combo.riposte > 0.0 || transition == Some(SwitchAttack::SpinKick) {
+                length - 1
             } else {
-                self.combo.next
+                self.combo.next % length
             };
-            let cut = if self.style == CombatStyle::Unarmed && step < 3 {
-                &t::MELEE[step as usize]
-            } else {
-                &t::LIGHT[step as usize]
+            let cut = match transition {
+                Some(SwitchAttack::RisingSlash) => &RISING,
+                Some(SwitchAttack::LungeSlash) => &LUNGE,
+                _ => &combo[step as usize],
             };
             self.begin(ctx, StrikeKind::Light(step), cut);
+            self.switch_attack = transition;
             *ctx.acts |= PlayerActs::LIGHT;
-            if step == 3 || (!self.arms.sword && step == 2) {
+            if step + 1 == length {
                 *ctx.acts |= PlayerActs::COMBO;
             }
-            self.combo.next = (step + 1) % if self.arms.sword { 4 } else { 3 };
+            self.combo.next = (step + 1) % length;
             return true;
         }
         false
     }
 
     pub(super) fn try_air_attack(&mut self, ctx: &mut Ctx) -> bool {
-        if !self.arms.sword || self.depth > 0.0 || !self.frees_hands(ctx) {
+        if !self.arms.sword
+            || self.style != CombatStyle::Sword
+            || self.depth > 0.0
+            || self.is_swallowing()
+        {
             return false;
         }
         if ctx.controls.peek(Buttons::HEAVY, t::ATTACK_BUFFER) && self.height(ctx) > PLUNGE_HEIGHT {
@@ -277,8 +294,7 @@ impl Player {
         self.combo.serial += 1;
         self.combo.launched = false;
         let bonus = self.combo.take_riposte();
-        let unarmed =
-            self.style == CombatStyle::Unarmed && matches!(kind, StrikeKind::Light(0..=2));
+        let unarmed = self.style == CombatStyle::Unarmed;
         self.enter(State::Attack(Attack {
             unarmed,
             kind,
@@ -294,6 +310,7 @@ impl Player {
             _ => 0,
         };
         if unarmed {
+            ctx.events.push(GameEvent::MeleeSwing { combo });
             return;
         }
         ctx.events.push(GameEvent::SwordSwing {
@@ -305,8 +322,13 @@ impl Player {
     }
 
     pub(super) fn attack_step(&mut self, ctx: &mut Ctx, mut attack: Attack) {
-        if self.crowded {
-            // No press of a dance gets lost, however early it comes.
+        let crossing_styles = match self.style {
+            CombatStyle::Unarmed => !attack.unarmed,
+            CombatStyle::Sword => attack.unarmed,
+            CombatStyle::Pistols => false,
+        };
+        if self.crowded || crossing_styles {
+            // An early follow-up can arrive before a long finisher reaches its cancel window.
             ctx.controls.keep(self.time);
         }
         if self.combo.launched && self.time > attack.cut.contact + 0.05 {
@@ -338,6 +360,7 @@ impl Player {
                 return;
             }
             self.combo.next = 0;
+            self.switch_attack = None;
             attack.kind = StrikeKind::Light(3);
             attack.cut = &t::CHARGED;
             ctx.events.push(GameEvent::SwordSwing {
@@ -401,7 +424,12 @@ impl Player {
         if left > 0.0 {
             let speed = match foe {
                 Some(foe) => {
-                    let standoff = if attack.unarmed { 0.40 } else { t::STANDOFF };
+                    let standoff =
+                        if attack.unarmed || self.switch_attack == Some(SwitchAttack::LungeSlash) {
+                            0.40
+                        } else {
+                            t::STANDOFF
+                        };
                     let gap = (foe.gap(self.pos) - standoff).max(0.0);
                     (gap / (left + 0.02)).min(t::LUNGE_SPEED)
                 }

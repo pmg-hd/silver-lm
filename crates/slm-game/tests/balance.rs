@@ -6,7 +6,7 @@ use common::{Pad, sim_with};
 use glam::{Vec2, Vec3};
 use slm_core::input::Buttons;
 use slm_core::math::{Rng, flat};
-use slm_core::view::ActorKind;
+use slm_core::view::{ActorKind, CombatStyle};
 use slm_game::STEP;
 use slm_game::combat::tuning as t;
 use slm_game::enemies::{Act, Encounter, Status};
@@ -148,7 +148,14 @@ fn fight(who: &Fighter, encounter: Encounter, seed: u64) -> Result {
                 if distance > 2.5 { forward } else { Vec2::ZERO },
             )
         };
-        pad.step(held, stick);
+        // Shoot at range and fight up close with the sword. A second press
+        // would put the selected weapon away, so only tap on a change.
+        let draw = match (held.contains(Buttons::AIM), sim.player.style) {
+            (true, CombatStyle::Pistols) | (false, CombatStyle::Sword) => Buttons::empty(),
+            (true, _) => Buttons::PISTOLS,
+            (false, _) => Buttons::SWORD,
+        };
+        pad.step(held | draw, stick);
     }
     Result {
         won: pad.sim.enemies.status(encounter) == Status::Defeated,

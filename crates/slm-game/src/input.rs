@@ -39,6 +39,8 @@ pub struct Controls {
     /// Toggle modes and "keep running": stays on until the stick rests.
     sprint_latch: bool,
     crouch_latch: bool,
+    combat_crouch: bool,
+    pub(crate) combat_dodge: bool,
     stick_rest: f32,
     /// Edges that arrived on frames too short to contain a step.
     waiting_pressed: Buttons,
@@ -67,6 +69,8 @@ impl Controls {
             meant: [Vec3::ZERO; TRACKED],
             sprint_latch: false,
             crouch_latch: false,
+            combat_crouch: false,
+            combat_dodge: false,
             stick_rest: 0.0,
             waiting_pressed: Buttons::empty(),
             waiting_released: Buttons::empty(),
@@ -118,6 +122,12 @@ impl Controls {
         self.peaceful = false;
         self.pressed = std::mem::take(&mut self.waiting_pressed);
         self.released = std::mem::take(&mut self.waiting_released);
+        if !self.held(Buttons::CROUCH) || self.pressed(Buttons::CROUCH) {
+            self.combat_crouch = false;
+        }
+        if self.pressed(Buttons::DODGE) {
+            self.combat_dodge = false;
+        }
         let world = |stick: Vec2| {
             if stick.length() < 0.12 {
                 Vec3::ZERO
@@ -168,7 +178,7 @@ impl Controls {
     const COMBAT: Buttons = Buttons::from_bits_retain(
         Buttons::LIGHT.bits() | Buttons::HEAVY.bits() | Buttons::PARRY.bits()
         | Buttons::AIM.bits() | Buttons::FIRE.bits() | Buttons::LOCK_ON.bits()
-        | Buttons::GRAPPLE.bits());
+        | Buttons::GRAPPLE.bits() | Buttons::SWORD.bits() | Buttons::PISTOLS.bits());
 
     /// Suppress offensive input at the bridge without losing held keys or locomotion.
     pub fn peaceful(&mut self) {
@@ -202,7 +212,25 @@ impl Controls {
         }) && self.stick.length() > 0.35
     }
 
+    /// Route the press through the same buffer as a sidestep. Suppress crouching
+    /// for the whole press, even if combat ends before the button comes up.
+    pub(crate) fn evade_in_combat(&mut self) {
+        if self.pressed(Buttons::CROUCH) {
+            self.stand_up();
+            self.combat_crouch = true;
+            self.combat_dodge = true;
+            self.forget(Buttons::CROUCH);
+            self.pressed.insert(Buttons::DODGE);
+            self.renew(Buttons::DODGE);
+            self.since[index(Buttons::DODGE)] = 0.0;
+            self.meant[index(Buttons::DODGE)] = self.meant(Buttons::CROUCH);
+        }
+    }
+
     pub fn crouch(&self) -> bool {
+        if self.combat_crouch {
+            return false;
+        }
         if self.settings.toggle_crouch {
             self.crouch_latch
         } else {

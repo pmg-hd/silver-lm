@@ -52,6 +52,7 @@ const SWISH: f32 = 0.07;
 /// Drive on the ground, flight, contact and settling.
 #[derive(Clone, Copy, Debug)]
 pub struct Leap {
+    pub(super) sword: bool,
     pub style: LeapStyle,
     pub target: ActorId,
     /// Where she takes off and where she comes down.
@@ -149,7 +150,13 @@ impl Player {
         // Whoever stands in the way of the one she means is the one she meets.
         for _ in 0..3 {
             self.combo.meant = Some(foe.id);
-            if foe.gap(self.pos) <= t::LEAP_FROM {
+            // The draw lunge can cover a wider gap without breaking into a leap.
+            let reach = if self.arms.follow_up == Some(slm_core::view::SwitchAttack::LungeSlash) {
+                t::MAGNET_RANGE
+            } else {
+                t::LEAP_FROM
+            };
+            if foe.gap(self.pos) <= reach {
                 return None;
             }
             match self.plan_leap(ctx, &foe) {
@@ -189,6 +196,7 @@ impl Player {
                 continue;
             }
             return Ok(Leap {
+                sword: self.style == slm_core::view::CombatStyle::Sword,
                 style,
                 target: foe.id,
                 from: self.pos,
@@ -263,6 +271,7 @@ impl Player {
             leap.blind = false;
             if let Some(better) = self.choose_leap(ctx, late) {
                 leap = Leap {
+                    sword: leap.sword,
                     bonus: leap.bonus,
                     ..better
                 };
@@ -296,14 +305,18 @@ impl Player {
                 });
             }
             let swish = leap.contact() - SWISH;
-            if self.arms.sword && self.time >= swish && self.time - ctx.dt < swish {
-                let dir = self.facing();
-                ctx.events.push(GameEvent::SwordSwing {
-                    pos: self.center() + dir * 0.6,
-                    dir,
-                    combo: 2,
-                    heavy: false,
-                });
+            if self.time >= swish && self.time - ctx.dt < swish {
+                if leap.sword {
+                    let dir = self.facing();
+                    ctx.events.push(GameEvent::SwordSwing {
+                        pos: self.center() + dir * 0.6,
+                        dir,
+                        combo: 2,
+                        heavy: false,
+                    });
+                } else {
+                    ctx.events.push(GameEvent::MeleeSwing { combo: 2 });
+                }
             }
             self.glide(ctx, &mut leap, left);
             self.state = State::Leap(leap);

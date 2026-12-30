@@ -9,7 +9,7 @@ use slm_core::audio::{AudioState, MusicArea, UiSound};
 use slm_core::events::{Footfall, GameEvent, Impact, PropSound, Rub, Slider, SurfaceKind, Thing};
 use slm_core::settings::AudioSettings;
 use slm_core::ui_model::Speaker;
-use slm_core::view::ActorKind;
+use slm_core::view::{ActorKind, Piece};
 
 const RATE: u32 = 48_000;
 /// A request of the size audio devices usually make; deliberately not a multiple of the mixer's.
@@ -317,6 +317,31 @@ fn quiet_stage() -> Stage {
 }
 
 #[test]
+fn the_voice_slider_mutes_the_recordings_without_muting_the_blade() {
+    let mut stage = quiet_stage();
+    stage.state.area = MusicArea::Garden;
+    stage.state.waterfall_pos = Vec3::splat(10_000.0);
+    stage.state.core_pos = Vec3::splat(10_000.0);
+    stage.control.event(&GameEvent::CatchBreath);
+    assert!(stage.play(0.6) > -48.0);
+    stage.control.set_settings(&AudioSettings {
+        voice: 0.0,
+        music: 0.0,
+        ..AudioSettings::default()
+    });
+    stage.play(1.0);
+    stage.control.event(&GameEvent::MeleeSwing { combo: 2 });
+    assert!(stage.play(0.4) < -65.0);
+    stage.control.event(&GameEvent::SwordSwing {
+        pos: Vec3::NEG_Z,
+        dir: Vec3::X,
+        combo: 0,
+        heavy: false,
+    });
+    assert!(stage.play(0.4) > -45.0);
+}
+
+#[test]
 fn falls_tell_how_hard_they_were() {
     let mut stage = quiet_stage();
     let mut loudest = |thing, surface, speed| {
@@ -339,6 +364,14 @@ fn falls_tell_how_hard_they_were() {
                 "{thing:?} on {surface:?}: {soft:.0} dB, {hard:.0} dB"
             );
         }
+    }
+    for (piece, surface) in [
+        (Piece::Rubble(0), SurfaceKind::Stone),
+        (Piece::Casing, SurfaceKind::Dirt),
+        (Piece::Casing, SurfaceKind::Grass),
+    ] {
+        let level = loudest(Thing::Piece(piece), surface, 5.0);
+        assert!(level > -52.0, "{piece:?} on {surface:?} is lost at {level:.0} dB");
     }
     // A pause holds what is ringing, and it goes on afterwards.
     let shield = Impact {
