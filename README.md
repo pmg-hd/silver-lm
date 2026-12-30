@@ -48,6 +48,12 @@ The full design is in [docs/PROLOGUE.md](docs/PROLOGUE.md).
 | Lock on | Middle mouse or Tab | R3 |
 | Change locked target | Flick mouse left or right | Flick right stick left or right |
 | Pause | Esc | Start / Options |
+| Save a screenshot | F12 | — |
+
+Press F12 once to save the next frame the game presents, including its HUD or menus.
+The game creates a `screenshots/` folder in the working directory and gives each PNG
+a unique name. Check `silver.log` for the saved path or an error. This shortcut leaves
+the system clipboard alone.
 
 Hold Shift to sprint for up to six seconds. Choose Toggle in Controls to start and stop
 with a tap. The gold bar recovers when you ease off. Ctrl sidesteps. Outside combat C crouches at rest or while walking and slides at speed.

@@ -82,6 +82,7 @@ pub struct InputMapper {
     swallowed: Buttons,
     /// Any key or button at all went down, bound to something or not.
     any: bool,
+    screenshot: bool,
     pointer: Pointer,
     device: InputDevice,
     /// Pad that produced the last input, if a pad did.
@@ -123,6 +124,11 @@ impl InputMapper {
         std::mem::take(&mut self.any)
     }
 
+    /// Consume only after the renderer has presented a frame.
+    pub fn take_screenshot(&mut self) -> bool {
+        std::mem::take(&mut self.screenshot)
+    }
+
     fn use_keyboard(&mut self) {
         self.device = InputDevice::KeyboardMouse;
         self.active_pad = None;
@@ -135,6 +141,8 @@ impl InputMapper {
 
     pub fn handle(&mut self, event: &Event) {
         match *event {
+            // Keep the title screen and the current controller prompts intact.
+            Event::KeyDown { scancode: Some(Scancode::F12), repeat: false, .. } => self.screenshot = true,
             Event::KeyDown { scancode: Some(code), repeat: false, .. } => {
                 if !self.keys.contains(&code) {
                     self.keys.push(code);
@@ -202,6 +210,7 @@ impl InputMapper {
         self.pointer = Pointer { position: self.pointer.position, ..Pointer::default() };
         self.tapped = Buttons::empty();
         self.any = false;
+        self.screenshot = false;
     }
 
     /// Consumes the events gathered since the previous call.
@@ -491,6 +500,32 @@ mod tests {
         m.tapped = both;
         assert!(m.frame(&controls, 0.016).0.pressed(both));
         assert!(!m.frame(&controls, 0.016).0.held(both));
+    }
+
+    #[test]
+    fn screenshot_survives_a_skipped_frame_without_advancing_the_title() {
+        let press = |repeat| Event::KeyDown {
+            timestamp: 0,
+            window_id: 0,
+            keycode: None,
+            scancode: Some(Scancode::F12),
+            keymod: Mod::NOMOD,
+            repeat,
+            which: 0,
+            raw: 0,
+        };
+        let mut m = InputMapper::new();
+        m.device = InputDevice::XboxPad;
+        m.handle(&press(false));
+        let (frame, _) = m.frame(&ControlSettings::default(), 0.016);
+        assert_eq!(frame.device, InputDevice::XboxPad);
+        assert!(frame.held.is_empty() && frame.pressed.is_empty() && !m.take_any());
+        assert!(m.take_screenshot());
+        m.handle(&press(true));
+        assert!(!m.take_screenshot());
+        m.handle(&press(false));
+        m.release_all();
+        assert!(!m.take_screenshot());
     }
 
     #[test]

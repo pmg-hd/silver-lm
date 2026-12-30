@@ -23,6 +23,7 @@ use slm_ui::{Screen, Ui, UiCommand, UiPaint, UiUpdate};
 use crate::access_keys::AccessKeys;
 use crate::failure::Failure;
 use crate::input::{self, InputMapper};
+use crate::screenshot::ScreenshotWriter;
 use crate::stage::{self, Content, Stage};
 use crate::{audio, preferences};
 
@@ -159,6 +160,7 @@ pub fn run(mut settings: Settings, scenario: Scenario) -> Result<()> {
     let mut session: Option<Session> = None;
     let mut _playback = None;
     let mut input = InputMapper::new();
+    let mut screenshots = ScreenshotWriter::default();
     let started = Instant::now();
     let mut last = started;
     let mut fullscreen = settings.graphics.fullscreen;
@@ -308,6 +310,11 @@ pub fn run(mut settings: Settings, scenario: Scenario) -> Result<()> {
                     size: pass.size,
                 });
             })?;
+            // Read back the same output the swap chain received, before a settings change
+            // can recreate the render targets. An occluded window can skip presentation.
+            if renderer.stats().presented && input.take_screenshot() {
+                screenshots.capture(&mut renderer);
+            }
         } else {
             std::thread::sleep(Duration::from_millis(30));
         }

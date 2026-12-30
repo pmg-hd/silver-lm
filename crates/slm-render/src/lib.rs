@@ -77,6 +77,8 @@ pub struct OverlayPass<'a> {
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct FrameStats {
+    /// A swap-chain image was submitted for presentation. False for headless or skipped frames.
+    pub presented: bool,
     pub draw_calls: u32,
     pub triangles: u64,
     /// Part of `triangles` spent on sun shadows.
@@ -432,6 +434,7 @@ impl Renderer {
         overlay: &mut dyn FnMut(&mut OverlayPass<'_>),
     ) -> Result<()> {
         if self.size.0 == 0 || self.size.1 == 0 {
+            self.stats = FrameStats::default();
             return Ok(());
         }
         let started = Instant::now();
@@ -617,6 +620,7 @@ impl Renderer {
         gpu.queue.submit([commands]);
         if let Some(texture) = surface {
             gpu.queue.present(texture);
+            stats.presented = true;
         }
         self.stats = stats;
         self.history = Some(now);

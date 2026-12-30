@@ -411,6 +411,7 @@ fn resizing_fades_and_overlays() {
         })
         .unwrap();
     assert_eq!(calls, 1);
+    assert!(!renderer.stats().presented, "headless frames never reach a window");
     let image = renderer.capture().unwrap();
     assert_eq!(
         image.get_pixel(5, 5).0,

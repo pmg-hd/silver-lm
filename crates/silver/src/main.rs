@@ -10,6 +10,7 @@ mod fx;
 mod headless;
 mod input;
 mod preferences;
+mod screenshot;
 mod stage;
 mod residents;
 mod window;

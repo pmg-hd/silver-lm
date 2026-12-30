@@ -3,4 +3,5 @@
 *.blend1
 __pycache__/
 /captures
+/screenshots/
 /settings.ron
