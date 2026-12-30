@@ -14,6 +14,7 @@ use slm_level::road::{BOARD, KEEPER, LENS, PRISM, YARD};
 
 pub struct Road {
     fight: Showcase,
+    arrival: super::Arrival,
     wait: f32,
     step: usize,
     detour: Detour,
@@ -23,6 +24,7 @@ impl Road {
     pub fn new(seed: u64, quarry: bool) -> Self {
         Self {
             fight: Showcase::quarry(seed),
+            arrival: super::Arrival::new(seed),
             wait: 0.,
             step: if quarry { 10 } else { 0 },
             detour: Detour::default(),
@@ -62,10 +64,11 @@ impl Road {
             10 if !p.cleared => return walk(YARD),
             10 if p.lamp == Stage::Active && !p.lens => LENS,
             10 if p.lamp == Stage::Active && !p.prism => PRISM,
-            10 if p.lamp != Stage::Active => return frame,
+            10 if p.lamp != Stage::Active => return self.arrival.input(game, dt),
             10 if feet.z < -432. => return walk(Vec3::new(0., -8., -430.)),
             10 => KEEPER,
-            15.. => return frame,
+            15.. if feet.z > -435. => return walk(Vec3::new(0., -8., -439.)),
+            15.. => return self.arrival.input(game, dt),
             _ => feet,
         };
         if target != feet && feet.distance(target) > 2.35 {

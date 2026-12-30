@@ -52,6 +52,7 @@ fn fight(who: &Fighter, encounter: Encounter, seed: u64) -> Result {
         Encounter::Drones => terrain::point(0.0, -136.0),
         Encounter::Camp => layout.troopers[0].points[0] + Vec3::Z * 12.0,
         Encounter::Patrol | Encounter::Shield | Encounter::Vanguard => Vec3::new(0.,0.,-25.),
+        Encounter::Mill => slm_level::aurelia::MILL,
         Encounter::Quarry => slm_level::road::YARD,
         Encounter::Relief => slm_level::forecourt::center(),
         Encounter::Warden | Encounter::Arena => layout.warden + Vec3::Z * 9.0,
@@ -65,7 +66,7 @@ fn fight(who: &Fighter, encounter: Encounter, seed: u64) -> Result {
     } else {
         sim_with(feet, 0.0, &[encounter])
     };
-    if matches!(encounter, Encounter::Drones | Encounter::Quarry) {
+    if matches!(encounter, Encounter::Drones | Encounter::Quarry | Encounter::Mill) {
         sim.enemies.spawn(encounter, &mut sim.physics);
     }
     sim.enemies.wake(encounter, &mut sim.events);

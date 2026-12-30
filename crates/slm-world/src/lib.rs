@@ -21,6 +21,7 @@ mod scene;
 mod skyline;
 mod valley;
 mod quarry;
+mod aurelia;
 mod temple;
 
 use glam::{Mat4, Vec3};

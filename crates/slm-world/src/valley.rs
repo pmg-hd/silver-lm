@@ -12,7 +12,7 @@ use crate::organic::{boulder, bush};
 
 pub const RIVER: WaterBody = WaterBody {
     center: Vec2::new(0., -290.),
-    half_extent: Vec2::new(225., 560.),
+    half_extent: Vec2::new(235., 760.),
     level: -27.,
 };
 
@@ -51,8 +51,13 @@ fn elevation(p: Vec2) -> f32 {
         smoothstep(13., 4., x.abs()) * smoothstep(-450., -431., z) * smoothstep(-354., -376., z);
     let gorge = y.max(approach).min(145. - 154. * deck);
     // Cut a basin under the playable quarry, leaving its independent shoreline exposed.
-    let basin = smoothstep(53.,34.,x.abs()) * smoothstep(-416.,-432.,z) * smoothstep(-566.,-548.,z);
-    gorge.min(170. - basin*202.)
+    let width = 34. + 29. * smoothstep(-618.,-672.,z);
+    let basin = smoothstep(width+24.,width,x.abs()) * smoothstep(-416.,-432.,z) * smoothstep(-824.,-792.,z);
+    // Let the northern terraces rise from a lower shelf, keeping the spires
+    // visible between the river bluffs all the way from the south bridge.
+    let terrace = smoothstep(-754.,-810.,z)*smoothstep(-1040.,-941.,z)
+        * smoothstep(220.,112.,(x-44.).abs());
+    gorge.min(170. - basin*202.).min(148.-terrace*165.)
 }
 
 fn canopy() -> Canvas {
@@ -121,7 +126,7 @@ pub fn build() -> Vec<Grove> {
                 smoothstep(87., 140., y + patch * 21.),
             );
         v.color = tint.extend(1.).to_array();
-        if x.abs()<37. && (-552.0..=-428.0).contains(&z) {continue;}
+        if x.abs()<64. && (-813.0..=-428.0).contains(&z) {continue;}
         // Talus at the foot of the crags. Mix shrubs into the sheltered,
         // gentler banks without putting any on the masonry or in the river.
         if z < -350. && z > -535. && x.abs() < 78. && x.abs() > 7. && y > -28. {

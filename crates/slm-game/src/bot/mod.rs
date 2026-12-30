@@ -6,7 +6,9 @@
 //! Steps either go somewhere or hand over to a brain: [`fight`] or [`stealth`].
 
 mod fight;
+mod arrival;
 mod road;
+pub use arrival::Arrival;
 mod route;
 mod showcase;
 mod stealth;
@@ -119,6 +121,7 @@ impl Step {
             Encounter::Guardian => "fight the guardian",
             Encounter::Drones => "fight the drones",
             Encounter::Camp => "fight the camp",
+            Encounter::Mill => "reach the mill",
             Encounter::Quarry => "clear the quarry",
             Encounter::Relief => "fight the relief",
             Encounter::Warden => "fight the Warden",

@@ -64,7 +64,7 @@ pub fn build() -> StaticScene {
     StaticScene {
         models,
         grass,
-        water: vec![l.water, crate::valley::RIVER],
+        water: vec![l.water, slm_level::aurelia::CANAL, crate::valley::RIVER],
         waterfalls,
         lights: lights(),
         ambient_motes: motes(),
@@ -81,7 +81,7 @@ fn unique_art() -> Canvas {
         // Crates break, so the simulation spawns them as props.
         .filter(|s| s.look != Look::Crate && module(s).is_none())
         // These colliders have custom geometry in the garden or at the sluice.
-        .filter(|s| !matches!(s.name, "court_tree" | "altar_crystal" | "sluice_gate" | "notice_board" | "quarry_face"))
+        .filter(|s| !matches!(s.name, "court_tree" | "altar_crystal" | "sluice_gate" | "notice_board" | "quarry_face" | "south_quarter"))
         .map(dress::dress)
         .collect();
     let builders: [fn() -> Canvas; 6] = [
@@ -197,11 +197,12 @@ fn colonnades() -> Vec<garden::Grove> {
 
 /// Art that is drawn many times, or so far away that culling it in pieces would not pay off.
 fn repeated_art() -> Vec<garden::Grove> {
-    let builders: [fn() -> Vec<garden::Grove>; 7] = [
+    let builders: [fn() -> Vec<garden::Grove>; 8] = [
         colonnades,
         garden::plants,
         crate::valley::build,
         crate::quarry::build,
+        crate::aurelia::build,
         skyline::aqueducts,
         skyline::aurelia,
         || {
@@ -419,7 +420,10 @@ mod tests {
             for (model, places) in scene()
                 .models
                 .iter()
-                .filter(|(m, _)| m.name.starts_with("ruins_"))
+                .filter(|(m, _)| m.name.starts_with("ruins_") || matches!(m.name.as_str(),
+                    "south_quarter" | "quay_paving" | "canal_parapet" | "lantern_inn"
+                    | "sea_houses" | "clay_houses" | "fruit_stall" | "cloth_stall"
+                    | "sundial" | "south_lantern" | "lemon_trees"))
             {
                 for transform in places {
                     for part in model.parts.iter().filter(|p| {

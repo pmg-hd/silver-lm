@@ -60,7 +60,7 @@ impl Content {
                     .iter()
                     .map(|(kind, path)| Ok((*kind, CharacterAsset::load(path)?)))
                     .collect::<Result<Vec<_>>>()?;
-                characters.push((ActorKind::Resident, keeper()?));
+                characters.extend(crate::residents::load()?);
                 let mut weapons = HashMap::new();
                 weapons.insert("holster".to_owned(), slm_world::pistol_holster());
                 for file in ["models/weapons.glb", "models/enemy_weapons.glb"] {
@@ -90,6 +90,8 @@ fn build_props() -> Vec<(PropKind, ModelData)> {
         PropKind::Core,
         PropKind::Vial,
         PropKind::Relic,
+        PropKind::Mailbag,
+        PropKind::Wick,
         PropKind::Charge,
         PropKind::Drill,
         PropKind::Crate,
@@ -222,6 +224,9 @@ impl Stage {
         let held = |a: &&ActorView| a.body.duet.is_some_and(|d| d.role == DuetRole::Partner);
         let others = view.actors.iter().filter(|a| !held(a));
         for actor in view.actors.iter().filter(held).chain(others) {
+            if actor.kind == ActorKind::Silver && view.hud.conversation.as_ref().is_some_and(|c| !c.notice) {
+                continue;
+            }
             if actor.kind == ActorKind::Drone {
                 self.push_drone(actor, time);
             } else if let Some(sockets) = self.push_humanoid(game, view, actor, time, sim_dt, physics)
@@ -441,7 +446,7 @@ impl Stage {
                     attach("warden_shield", sockets.forearm_left, actor.fx);
                 }
             }
-            ActorKind::Drone | ActorKind::Resident => {}
+            ActorKind::Drone | ActorKind::Resident(_) | ActorKind::Passerby(_) => {}
         }
 
         Self::advance_trail(puppet, &sockets, load.blade_trail, dt);
@@ -664,28 +669,4 @@ mod tests {
         assert_eq!(mix_rigid(a, b, 0.0), a);
         assert_eq!(mix_rigid(a, b, 1.0), b);
     }
-}
-
-fn keeper() -> Result<CharacterAsset> {
-    use slm_core::people::{Look, Worn, Paint};
-    let piece = |name, color| Worn::new(name, Paint::hex(color), Paint::hex(0xede2be), Paint::hex(0xeeba69));
-    let mut resident = slm_anim::people::Wardrobe::load()?.dress(&Look {
-        hair: "braid".into(),
-        brows: "soft".into(),
-        worn: vec![
-            piece("top:work", 0x308782),
-            piece("bottom:work", 0x26364c),
-            piece("shoes:ankle", 0x653928),
-            piece("extra:tool_belt", 0x783b21),
-            piece("extra:earrings", 0xefba64),
-        ],
-        ..Look::default()
-    })?;
-    // The resident kit's moving lip and eyelid contours cross the ink hull at portrait range.
-    for part in &mut resident.model.parts {
-        if part.material.shading == slm_core::material::Shading::Face {
-            part.material.outline = 0.;
-        }
-    }
-    Ok(resident)
 }

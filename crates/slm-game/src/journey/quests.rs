@@ -20,6 +20,12 @@ pub struct Progress {
     pub lens: bool,
     pub prism: bool,
     pub cleared: bool,
+    pub mill_clear: bool,
+    pub corrected: bool,
+    pub lit: bool,
+    pub mail: Stage,
+    pub satchel: bool,
+    pub registered: bool,
 }
 
 impl Progress {
@@ -93,6 +99,45 @@ impl Progress {
                 _ => LENS,
             };
             track("job.lamp", goals, target);
+        }
+        use slm_level::aurelia::{BAG, CLERK, MILL, WRIGHT};
+        if self.mail == Stage::Active {
+            let mut goals = vec![
+                Goal {
+                    label: "mail.road",
+                    count: self.mill_clear as usize,
+                    total: 1,
+                },
+                Goal {
+                    label: "mail.bag",
+                    count: self.satchel as usize,
+                    total: 1,
+                },
+            ];
+            let target = if !self.mill_clear {
+                MILL
+            } else if !self.satchel {
+                BAG
+            } else {
+                goals.push(Goal {
+                    label: "mail.return",
+                    count: 0,
+                    total: 1,
+                });
+                WRIGHT
+            };
+            track("mail.title", goals, target);
+        }
+        if self.mail == Stage::Paid && !self.registered {
+            track(
+                "mail.ledger",
+                vec![Goal {
+                    label: "mail.sign",
+                    count: 0,
+                    total: 1,
+                }],
+                CLERK,
+            );
         }
         list
     }

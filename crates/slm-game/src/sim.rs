@@ -147,6 +147,9 @@ impl Sim {
             self.walk_to_horizon(dt);
         } else {
             self.controls.step(view.yaw, dt * haste);
+            if self.player.pos.z <= slm_level::aurelia::BRIDGE && self.level.checkpoint.on_road() {
+                self.controls.peaceful();
+            }
             if self.level.checkpoint.on_road() && !self.scenario.is_arena() {
                 let mut journey = std::mem::take(&mut self.journey);
                 journey.step(self);
@@ -542,7 +545,7 @@ impl Sim {
             order(id) >= order(other)
         };
         self.journey = Default::default();
-        self.enemies.reset_quarry(&mut self.physics);
+        self.enemies.reset_road(&mut self.physics);
         self.level.checkpoint = id;
         self.level.pod_open = 1.0;
         if past(CheckpointId::Arcade) {

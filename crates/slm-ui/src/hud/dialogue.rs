@@ -68,7 +68,7 @@ pub fn draw(cx: &mut HudCx<'_>) {
             c.add(Shape::diamond(at(dx, dy), Vec2::splat(5.)).fill(accent));
         }
     }
-    let label = if paper { "job.guild" } else { "iria.role" };
+    let label = m.role;
     c.text(
         cx.text.get(label),
         SECTION,

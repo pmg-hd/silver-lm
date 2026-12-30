@@ -16,6 +16,7 @@
 pub mod metrics;
 pub mod terrain;
 pub mod road;
+pub mod aurelia;
 
 /// Z coordinates shared by the causeway, its lights and the two runners (bot and echo).
 pub mod causeway {
@@ -250,6 +251,8 @@ pub enum CheckpointId {
     EscapeSwing,
     Aqueduct,
     Quarry,
+    Mill,
+    Aurelia,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -613,6 +616,7 @@ fn build() -> Layout {
         b.aabb("tower_rail", Railing, x, [12.0, 12.95], [-348.0, -347.6]);
     }
     road::build(&mut b);
+    aurelia::build(&mut b);
     for x in [-5.0, 5.0] {
         for z in [-335.0, -346.0] {
             b.drum("tower_column", Column, Vec3::new(x, 12.0, z), 0.5, 6.5);
@@ -698,7 +702,7 @@ fn build() -> Layout {
     // The garden has no single path: its checkpoints span the island, from the lake to the grass.
     let garden = |z0: f32, z1: f32| Zone::new(Vec3::new(-36.0, -8.0, z1), Vec3::new(36.0, 30.0, z0));
     let point = |id, zone, spawn: [f32; 3]| Checkpoint { id, zone, spawn: spawn.into(), yaw: 0.0 };
-    let checkpoints = vec![
+    let mut checkpoints = vec![
         point(CheckpointId::Pod, slab(106.0, 92.0, 0.0), [0.0, 0.35, 102.2]),
         point(CheckpointId::Arcade, slab(32.,18.,0.),[0.,0.,26.]),
         point(CheckpointId::Causeway, slab(-23.0, -34.0, 0.0), [0.0, 0.0, -25.0]),
@@ -717,6 +721,7 @@ fn build() -> Layout {
         point(CheckpointId::Aqueduct, slab(-376.0, -432.0, AQUEDUCT_Y), [0.0, AQUEDUCT_Y, -390.0]),
         road::checkpoint(),
     ];
+    checkpoints.extend(aurelia::checkpoints());
 
     Layout {
         solids: b.solids,
@@ -931,7 +936,10 @@ mod tests {
             let on_road = (road::END..=road::SLUICE).contains(&c.spawn.z)
                 && c.spawn.x.abs() <= road::HALF
                 && (road::height(c.spawn.x, c.spawn.z) - c.spawn.y).abs() < 0.06;
-            assert!(on_solid || on_bridge || on_ground || on_road, "{:?} floats", c.id);
+            let on_trail = (aurelia::BRIDGE..=road::END).contains(&c.spawn.z)
+                && c.spawn.x.abs() <= road::HALF
+                && (aurelia::height(c.spawn.x, c.spawn.z) - c.spawn.y).abs() < 0.06;
+            assert!(on_solid || on_bridge || on_ground || on_road || on_trail, "{:?} floats", c.id);
         }
     }
 }

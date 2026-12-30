@@ -1,6 +1,8 @@
-//! The sluice is a safe hub. Only the quarry owns the patrol.
+//! Road encounters, resident interactions and quest presentation.
 mod dialogue;
 mod quests;
+mod stroll;
+mod town;
 use crate::{
     camera::Shot,
     enemies::{Encounter, Status},
@@ -13,9 +15,13 @@ use slm_core::{
     events::GameEvent,
     input::Buttons,
     ui_model::{Contact, ContactIcon, HudModel},
-    view::{ActorKind, ActorView, BodyState, Motion, PropKind, PropView},
+    view::{ActorKind, ActorView, BodyState, Motion, PropKind, PropView, Resident},
 };
-use slm_level::road::{BOARD, KEEPER, LENS, PRISM, Region};
+use slm_level::{
+    aurelia,
+    road::{BOARD, LENS, PRISM, Region},
+};
+use town::{PEOPLE, Scene, person};
 
 #[derive(Default)]
 pub struct Journey {
@@ -27,7 +33,8 @@ pub struct Journey {
 #[derive(Clone, Copy, PartialEq)]
 enum Site {
     Board,
-    Iria,
+    Local(Resident),
+    Satchel,
     Lens,
     Prism,
 }
@@ -36,7 +43,11 @@ impl Site {
     fn info(self) -> (Vec3, &'static str, f32) {
         match self {
             Self::Board => (BOARD, "job.board", 2.65),
-            Self::Iria => (KEEPER, "iria.name", 2.22),
+            Self::Local(r) => {
+                let (p, name, _) = person(r);
+                (p, name, 2.22)
+            }
+            Self::Satchel => (aurelia::BAG, "mail.bag", 1.4),
             Self::Lens => (LENS, "job.lens", 1.4),
             Self::Prism => (PRISM, "job.prism", 1.4),
         }
@@ -53,9 +64,11 @@ impl Journey {
     }
     fn sites(&self) -> impl Iterator<Item = Site> {
         let p = self.progress;
-        [Site::Board, Site::Iria, Site::Lens, Site::Prism]
+        [Site::Board, Site::Lens, Site::Prism, Site::Satchel]
             .into_iter()
+            .chain(PEOPLE.map(Site::Local))
             .filter(move |site| match site {
+                Site::Satchel => p.mail == Stage::Active && !p.satchel,
                 Site::Lens => p.lamp == Stage::Active && !p.lens,
                 Site::Prism => p.lamp == Stage::Active && !p.prism,
                 _ => true,
@@ -80,7 +93,10 @@ impl Journey {
         } else if keys.pressed(Buttons::UI_ACCEPT | Buttons::INTERACT) {
             let (_, action) = options.into_iter().nth(self.selected).unwrap();
             self.close();
-            if matches!(action, Action::PayLight | Action::PayPatrol) {
+            if matches!(
+                action,
+                Action::PayLight | Action::PayPatrol | Action::Deliver
+            ) {
                 sim.events.push(GameEvent::PickupVial {
                     pos: sim.player.pos,
                 });
@@ -88,6 +104,28 @@ impl Journey {
             match action {
                 Action::Open(next) => self.page = Some(next),
                 Action::Close => {}
+                Action::Correct => {
+                    self.progress.corrected = true;
+                    self.page = Some(Page::Town(Scene::Explanation));
+                }
+                Action::Shelter => {
+                    self.progress.lit = true;
+                    self.page = Some(Page::Town(Scene::Flame));
+                }
+                Action::Offer => {
+                    self.progress.mail = Stage::Active;
+                    self.page = Some(Page::Town(Scene::Brief));
+                }
+                Action::Volunteer => self.progress.mail = Stage::Active,
+                Action::Deliver => {
+                    self.progress.mail = Stage::Paid;
+                    sim.player.vials = sim.player.vials.saturating_add(2);
+                    self.page = Some(Page::Town(Scene::Delivered));
+                }
+                Action::Register => {
+                    self.progress.registered = true;
+                    self.page = Some(Page::Town(Scene::Signed));
+                }
                 Action::Accept => self.progress.bounty = Stage::Active,
                 Action::Refer => self.progress.lamp = Stage::Referred,
                 Action::Help => self.progress.lamp = Stage::Active,
@@ -114,8 +152,22 @@ impl Journey {
         let group = Encounter::Quarry;
         if sim.enemies.status(group) == Status::Defeated {
             self.progress.cleared = true;
+        } else if Region::at(feet) == Region::Mill && sim.enemies.status(group) != Status::Absent {
+            sim.enemies.remove(group, &mut sim.physics);
         } else if !before.cleared && Region::at(feet) == Region::Quarry {
             sim.enemies.quarry_patrol(&mut sim.physics, feet);
+        }
+        // The patrol has a bounded district. Neither the bridge nor the quarry inherits it.
+        let mill = Encounter::Mill;
+        match sim.enemies.status(mill) {
+            Status::Defeated => self.progress.mill_clear = true,
+            Status::Absent if !before.mill_clear && (-633.0..=-555.0).contains(&feet.z) => {
+                sim.enemies.spawn(mill, &mut sim.physics);
+            }
+            Status::Fighting | Status::Unaware if !(-643.0..=-549.0).contains(&feet.z) => {
+                sim.enemies.remove(mill, &mut sim.physics);
+            }
+            _ => {}
         }
         if let Some(page) = self.page {
             self.choose(sim, page);
@@ -124,19 +176,27 @@ impl Journey {
             && sim.player.health > 0.
             && let Some(site) = self.nearby(sim)
         {
-            if matches!(site, Site::Lens | Site::Prism) {
+            if matches!(site, Site::Lens | Site::Prism | Site::Satchel) {
                 sim.events
                     .push(GameEvent::PickupRelic { pos: site.info().0 });
             }
             match site {
+                Site::Satchel => self.progress.satchel = true,
                 Site::Lens => self.progress.lens = true,
                 Site::Prism => self.progress.prism = true,
                 Site::Board => self.page = Some(Page::Board),
-                Site::Iria => {
-                    self.page = Some(Page::Iria);
+                Site::Local(r) => {
+                    self.page = Some(match r {
+                        Resident::Iria => Page::Iria,
+                        Resident::Mara => Page::Town(Scene::Bridge),
+                        Resident::Teo => Page::Town(Scene::Workshop),
+                        Resident::Alba => Page::Town(Scene::Inn),
+                        Resident::Ines => Page::Town(Scene::Registry),
+                    });
+                    let (position, _, _) = person(r);
                     sim.camera.play_shot(Shot {
-                        eye: KEEPER + Vec3::new(1.50, 1.53, 0.93),
-                        target: KEEPER + Vec3::new(0.40, 1.34, -0.44),
+                        eye: position + Vec3::new(1.50, 1.53, 0.93),
+                        target: position + Vec3::new(0.40, 1.34, -0.44),
                         fov_y: 0.77,
                         blend_in: 0.36,
                         hold: 3600.,
@@ -159,19 +219,28 @@ impl Journey {
         props: &mut Vec<(u64, PropView)>,
     ) {
         let p = self.progress;
-        let talking = self.page.is_some_and(|page| !page.notice());
-        let delta = sim.player.pos - KEEPER;
+        let speaker = match self.page {
+            Some(Page::Town(scene)) => Some(scene.speaker()),
+            Some(page) if !page.notice() => Some(Resident::Iria),
+            _ => None,
+        };
         let time = sim.time as f32;
-        if delta.length() < 90. {
+        for (i, r) in PEOPLE.into_iter().enumerate() {
+            let (position, _, _) = person(r);
+            let talking = speaker == Some(r);
+            let delta = sim.player.pos - position;
+            if delta.length() > 85. {
+                continue;
+            }
             let facing = if talking {
                 Vec3::new(1.85, 0., 1.17)
             } else {
                 delta
             };
             actors.push(ActorView {
-                id: 5000,
-                kind: ActorKind::Resident,
-                position: KEEPER,
+                id: 5000 + i as u32,
+                kind: ActorKind::Resident(r),
+                position,
                 rotation: Quat::from_rotation_y(slm_core::math::yaw_of(facing)),
                 body: BodyState {
                     motion: if talking {
@@ -181,25 +250,46 @@ impl Journey {
                     },
                     time,
                     grounded: true,
-                    look_at: Some(KEEPER + facing + Vec3::Y * 1.5),
+                    look_at: Some(position + facing.with_y(0.) + Vec3::Y * 1.5),
                     ..Default::default()
                 },
                 loadout: Default::default(),
                 fx: Default::default(),
             });
         }
+        stroll::present(time, sim.player.pos, actors);
+        if p.lit {
+            props.push((
+                u64::MAX - 4,
+                PropView {
+                    kind: PropKind::Wick,
+                    transform: Mat4::from_translation(aurelia::FIRST_LAMP),
+                    state: 1.,
+                    fx: Default::default(),
+                },
+            ));
+        }
         hud.conversation = self.page.map(|page| page.view(p, self.selected));
         hud.quests = p.tracks(sim.enemies.quarry_losses(), sim.player.pos);
         let near = self.nearby(sim);
         for site in self.sites() {
             let (pos, label, h) = site.info();
-            if matches!(site, Site::Lens | Site::Prism) {
+            if matches!(site, Site::Lens | Site::Prism | Site::Satchel) {
                 let xf = Mat4::from_translation(pos + Vec3::Y * (0.68 + 0.08 * (2. * time).sin()))
                     * Mat4::from_rotation_y(time);
                 props.push((
-                    u64::MAX - site as u64,
+                    u64::MAX
+                        - match site {
+                            Site::Lens => 1,
+                            Site::Prism => 2,
+                            _ => 3,
+                        },
                     PropView {
-                        kind: PropKind::Relic,
+                        kind: if site == Site::Satchel {
+                            PropKind::Mailbag
+                        } else {
+                            PropKind::Relic
+                        },
                         transform: xf,
                         state: 0.,
                         fx: Default::default(),
@@ -207,14 +297,25 @@ impl Journey {
                 ));
             }
             let icon = match site {
-                Site::Lens | Site::Prism => ContactIcon::Item,
-                Site::Iria if p.bounty_ready() || p.lamp_ready() || p.lamp == Stage::Referred => {
+                Site::Lens | Site::Prism | Site::Satchel => ContactIcon::Item,
+                Site::Local(Resident::Iria)
+                    if p.bounty_ready() || p.lamp_ready() || p.lamp == Stage::Referred =>
+                {
+                    ContactIcon::Report
+                }
+                Site::Local(Resident::Mara) if p.mail == Stage::Available => ContactIcon::Offer,
+                Site::Local(Resident::Teo)
+                    if p.mail == Stage::Active && p.satchel && p.mill_clear =>
+                {
+                    ContactIcon::Report
+                }
+                Site::Local(Resident::Ines) if p.mail == Stage::Paid && !p.registered => {
                     ContactIcon::Report
                 }
                 Site::Board if p.bounty == Stage::Available || p.lamp == Stage::Available => {
                     ContactIcon::Offer
                 }
-                Site::Iria if p.lamp == Stage::Available => ContactIcon::Offer,
+                Site::Local(Resident::Iria) if p.lamp == Stage::Available => ContactIcon::Offer,
                 _ => ContactIcon::Idle,
             };
             let range = match icon {

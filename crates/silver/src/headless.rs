@@ -62,12 +62,14 @@ impl Default for Options {
 enum Driver {
     Bot(Box<Bot>),
     Road(Box<slm_game::bot::Road>),
+    Arrival(Box<slm_game::bot::Arrival>),
     Showcase(Box<Showcase>),
 }
 
 impl Driver {
     fn input(&mut self, game: &Game, dt: f32) -> InputFrame {
         match self {
+            Self::Arrival(arrival) => arrival.input(game,dt),
             Self::Road(road) => road.input(game, dt),
             Self::Bot(bot) => bot.input(game, dt),
             Self::Showcase(showcase) => showcase.input(game, dt),
@@ -113,7 +115,9 @@ pub fn run(mut settings: Settings, scenario: Scenario, options: &Options) -> Res
             bail!("unknown checkpoint {name}; known: {}", known.join(", "));
         };
         game.debug_teleport(checkpoint);
-        if checkpoint.on_road() {
+        if matches!(checkpoint, slm_level::CheckpointId::Mill | slm_level::CheckpointId::Aurelia) {
+            driver=Driver::Arrival(Box::new(slm_game::bot::Arrival::new(options.seed)));
+        } else if checkpoint.on_road() {
             driver = Driver::Road(Box::new(slm_game::bot::Road::new(options.seed, checkpoint == slm_level::CheckpointId::Quarry)));
         }
     }

@@ -11,6 +11,7 @@ mod headless;
 mod input;
 mod preferences;
 mod stage;
+mod residents;
 mod window;
 
 use std::process::ExitCode;

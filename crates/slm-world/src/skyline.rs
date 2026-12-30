@@ -381,17 +381,12 @@ pub fn aqueducts() -> Vec<Grove> {
 
 // --- Aurelia --------------------------------------------------------------------------------
 
-/// The city is modelled at full size but shown closer and proportionally smaller along the same
-/// line of sight: from the last balcony the angles are identical while the haze stays thin enough
-/// for the vista to glow.
-const VISTA_EYE: Vec3 = Vec3::new(0.0, 13.6, -342.0);
-const NEARER: f32 = 0.34;
-/// Scale of the city and its fragment of the Meridian beyond that, so they fill the last frame.
-const GRANDEUR: f32 = 1.2;
-
+/// The high district sits behind the playable south quarter. Keep the
+/// observatory on the bearing seen from the temple balcony.
 fn aurelia_frame() -> Mat4 {
-    let center = VISTA_EYE + (layout().aurelia - VISTA_EYE) * NEARER;
-    at(center) * Mat4::from_scale(Vec3::splat(NEARER * GRANDEUR))
+    let eye = Vec3::new(0.0, 13.6, -342.0);
+    let center = (eye + (layout().aurelia - eye) * 0.72).with_y(-17.);
+    at(center) * Mat4::from_scale(Vec3::splat(0.74))
 }
 
 fn windows(canvas: &mut Canvas, base: Vec3, radius: f32, y: f32, size: Vec2, count: usize) {

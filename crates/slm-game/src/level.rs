@@ -495,12 +495,17 @@ impl LevelState {
 
     /// The temple is linear. Beyond it, crossing back through the sluice also saves.
     pub fn reach_checkpoint(&mut self, feet: Vec3) -> bool {
-        if self.checkpoint == CheckpointId::Quarry
-            && feet.z > slm_level::road::SLUICE + 3.
-            && self.layout.checkpoints.iter().any(|c| c.id == CheckpointId::Aqueduct && c.zone.contains(feet))
-        {
-            self.checkpoint = CheckpointId::Aqueduct;
-            return true;
+        if self.checkpoint.on_road() {
+            // A few metres between triggers keep a footstep on a seam from saving twice.
+            let next = self.layout.checkpoints.iter().find(|c| {
+                c.id.on_road() && c.zone.contains(feet) && feet.z < c.zone.max.z - 1.
+                    && feet.z > c.zone.min.z + 3.
+            });
+            if let Some(c) = next && c.id != self.checkpoint {
+                self.checkpoint = c.id;
+                return true;
+            }
+            return false;
         }
         let order = |id| self.layout.checkpoints.iter().position(|c| c.id == id);
         let current = order(self.checkpoint);

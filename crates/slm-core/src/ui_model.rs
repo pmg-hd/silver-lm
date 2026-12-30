@@ -171,6 +171,7 @@ pub struct HudModel {
 #[derive(Clone,Debug)]
 pub struct Conversation {
     pub notice: bool,
+    pub role: &'static str,
     pub title: &'static str,
     pub line: &'static str,
     pub choices: Vec<&'static str>,

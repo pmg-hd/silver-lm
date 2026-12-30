@@ -61,10 +61,11 @@ pub enum Encounter {
     /// Whoever comes in `Scenario::Arena`. Never part of the prologue.
     Arena,
     Quarry,
+    Mill,
 }
 
 impl Encounter {
-    pub const ALL: [Encounter; 10] = [
+    pub const ALL: [Encounter; 11] = [
         Encounter::Vanguard,
         Encounter::Patrol,
         Encounter::Shield,
@@ -75,6 +76,7 @@ impl Encounter {
         Encounter::Warden,
         Encounter::Arena,
         Encounter::Quarry,
+        Encounter::Mill,
     ];
 
     /// Actors of an encounter are numbered from here.
@@ -91,6 +93,7 @@ impl Encounter {
             // Soren is 50.
             Self::Arena => 100,
             Self::Quarry => 130,
+            Self::Mill => 140,
         }
     }
 }
@@ -302,6 +305,12 @@ impl Enemies {
                     self.sentry(physics, encounter, id + i as u32, pos, std::f32::consts::PI);
                 }
             }
+            Encounter::Mill => {
+                let post = slm_level::aurelia::MILL;
+                for (i,(x,z)) in [(-4.,4.),(3.,2.),(6.,-2.),(-2.,-6.)].into_iter().enumerate() {
+                    self.sentry(physics, encounter, id + i as u32, post + Vec3::new(x,0.,z), std::f32::consts::PI);
+                }
+            }
             Encounter::Quarry => {
                 self.post_quarry(physics);
                 self.start_quarry(slm_level::road::YARD);
@@ -456,7 +465,9 @@ impl Enemies {
         }
     }
 
-    pub(crate) fn reset_quarry(&mut self, physics: &mut Physics) {
+    pub(crate) fn reset_road(&mut self, physics: &mut Physics) {
+        self.remove(Encounter::Mill, physics);
+        self.defeated[Encounter::Mill as usize] = false;
         self.remove(Encounter::Quarry, physics);
         self.defeated[Encounter::Quarry as usize] = false;
     }

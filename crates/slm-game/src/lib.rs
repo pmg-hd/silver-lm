@@ -230,6 +230,9 @@ impl Game {
         if id.on_road() {
             self.sim.journey.progress = progress;
             self.sim.player.vials = vials;
+            if progress.mill_clear {
+                self.sim.enemies.skip(enemies::Encounter::Mill, &mut self.sim.physics);
+            }
             if progress.cleared {
                 self.sim.enemies.skip(enemies::Encounter::Quarry, &mut self.sim.physics);
             }

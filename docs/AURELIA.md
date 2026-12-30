@@ -1,8 +1,8 @@
 # Aurelia — the road and the river town
 
-The first playable stretch after the [prologue](PROLOGUE.md#beats) connects the
-aqueduct and the stonecutters’ yard. The rest of the approach, the town and the
-field quests described below are planned.
+The playable route after the [prologue](PROLOGUE.md#beats) runs from the aqueduct through
+the quarry and mill to Aurelia’s south quarter. Further districts and the valley
+beyond town are planned.
 
 ## The Aqueduct Road
 
@@ -13,8 +13,8 @@ The player takes over on the aqueduct after her landing roll. Continue starts he
 The current regions share a scene. The 56 m aqueduct opens onto a 116 m long
 quarry with a winding descent, two hoists and a level cutting floor. Both use
 the same coordinates for art and collision. Crossing the sluice in either
-direction updates the checkpoint. The distant town is still scenery. Future
-regions can load during their approaches.
+direction updates the checkpoint. The skyline beyond the square is scenery.
+The playable routes use one scene, with no streaming or loading screen between them.
 
 ### The two notices
 
@@ -42,7 +42,32 @@ cargo test -p slm-game --test road
 cargo run -p silver -- --headless --lang es --checkpoint Aqueduct --seconds 80 --every 30 --out target/road
 ```
 
-### Later stretches and planned staging
+### The mill road and south quarter
+
+The last turn out of the quarry dips into a ravine. Four soldiers hold the log yard
+by the mill. Pursuit ends in the orchards. At the south bridge Silver puts her weapons
+away. Cross the canal to the market and inn, turn right for the quay, or walk straight
+to the sundial. The mill approach and bridge both save progress in either direction.
+
+Mara takes one look at Silver’s armour and sword and asks her rate for finding the
+missing mail. Silver can explain she just needs a bed, ask about the job, volunteer,
+shield the lamp from the wind or walk away. Alba at the inn notices the lamp. Ask
+her about the dark river to hear what happened across the water.
+
+**Letters from the mill** tracks the patrol and the satchel by the logs separately.
+Clearing the patrol early counts. Bring the mail to Teo at the quay for two vials.
+His sister’s letter is in the bag. He vouches for Silver, who can now give Inés her
+name at the sundial. The next time the neighbours ask, Inés knows who helped.
+
+The shared plan is in `slm-level/src/aurelia.rs`, the scenery in `slm-world/src/aurelia/`
+and the conversations in `slm-game/src/journey/town.rs`. The automated route uses
+normal gameplay inputs. Start it at the mill for a shorter recording.
+
+```sh
+cargo run -p silver -- --headless --lang es --checkpoint Mill --seconds 102 --every 30 --out target/arrival
+```
+
+### Planned staging and further encounters
 
 As the way opens, the lamps go dark **from the temple down to the bridge**. A single
 warm light comes back on at the far end. It starts to move. Follow the water all the
@@ -70,19 +95,6 @@ Let the next group start moving when one fighter remains in the previous wave. T
 with boots, a whistle or a shed door opening. Keep all styles available. Avoid a fresh tutorial,
 arena gates and a boss. Save at each approach and after the sluice. A retry restores that fight's
 starting resources. Never send pursuers across the orchard boundary or replay cleared waves on return.
-
-### The conversation at the south bridge (planned)
-
-At the bridge the lamplighter has both hands full. She holds out a box of matches and asks
-Silver to shield the flame from the wind. She has no idea who Silver is. The player can help,
-ask about the blackout or keep walking. A traveller who helps learns the woman's name and
-gets a seat at her table in the market. Ask about the blackout and she points out that the
-lamps on the **opposite bank** went dark too. The soldiers never crossed the river.
-If Silver walks on, the lamplighter finishes her round and can be met at the market later.
-
-Let the player hear the market before they see it. Weapons stay sheathed from the bridge on.
-Keep the first view of the square free of quest prompts. The player can follow a paper boat
-to the quay, sit at the inn or climb to the observatory before speaking to anyone.
 
 ## Terrain and production
 

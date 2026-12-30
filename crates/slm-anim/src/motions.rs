@@ -36,7 +36,8 @@ pub enum Bearing {
 impl Bearing {
     pub fn of(kind: ActorKind) -> Self {
         match kind {
-            ActorKind::Silver | ActorKind::Echo | ActorKind::Resident => Bearing::Heroine,
+            ActorKind::Resident(slm_core::view::Resident::Teo) | ActorKind::Passerby(slm_core::view::Passerby::Porter) => Bearing::Gentleman,
+            ActorKind::Silver | ActorKind::Echo | ActorKind::Resident(_) | ActorKind::Passerby(_) => Bearing::Heroine,
             ActorKind::Guardian | ActorKind::Warden => Bearing::Colossus,
             ActorKind::Trooper | ActorKind::Drone => Bearing::Soldier,
             ActorKind::Soren => Bearing::Gentleman,

@@ -170,3 +170,171 @@ fn holding_the_stick_through_multiple_render_frames_moves_only_one_row() {
     );
     assert_eq!(g.view().hud.conversation.as_ref().unwrap().selected, 2);
 }
+
+#[test]
+fn a_stranger_can_correct_mara_and_help_without_taking_a_bounty() {
+    use slm_level::aurelia::{CLERK, HOST, LIGHTER};
+    let mut g = start();
+    g.debug_teleport(CheckpointId::Aurelia);
+    open(&mut g, LIGHTER);
+    let line = |g: &Game| g.view().hud.conversation.as_ref().unwrap().line;
+    assert_eq!(line(&g), "mara.first");
+    press(&mut g, Buttons::UI_ACCEPT);
+    assert_eq!(line(&g), "mara.sorry");
+    press(&mut g, Buttons::UI_DOWN);
+    press(&mut g, Buttons::UI_DOWN);
+    press(&mut g, Buttons::UI_ACCEPT);
+    assert_eq!(line(&g), "mara.flame");
+    assert!(
+        g.view()
+            .props
+            .iter()
+            .any(|p| p.kind == slm_core::view::PropKind::Wick)
+    );
+    press(&mut g, Buttons::UI_BACK);
+    let p = g.sim().journey.progress;
+    assert!(p.corrected && p.lit && p.mail == Stage::Available);
+    let mut next = start();
+    next.continue_from(CheckpointId::Aurelia, p, 0);
+    open(&mut next, HOST);
+    assert_eq!(line(&next), "alba.light");
+    press(&mut next, Buttons::UI_BACK);
+    open(&mut next, CLERK);
+    assert_eq!(line(&next), "ines.first");
+    assert!(!next.sim().journey.progress.registered);
+}
+
+#[test]
+fn bridge_suppresses_attacks_and_still_allows_movement() {
+    use slm_core::view::Motion;
+    let mut g = start();
+    g.debug_teleport(CheckpointId::Aurelia);
+    let z = g.sim().player.pos.z;
+    for _ in 0..40 {
+        g.update(
+            &InputFrame {
+                held: Buttons::FIRE | Buttons::AIM | Buttons::HEAVY | Buttons::LIGHT,
+                move_axis: glam::Vec2::Y,
+                ..Default::default()
+            },
+            1. / 30.,
+        );
+        let silver = &g.view().actors[0];
+        assert_eq!(silver.body.motion, Motion::Ground);
+        assert_eq!(silver.loadout.sword_out, 0.);
+        assert_eq!(silver.loadout.pistols_out, 0.);
+    }
+    assert!(g.sim().player.pos.z < z - 3.);
+}
+
+#[test]
+fn courier_walks_from_the_mill_and_earns_a_reference() {
+    use slm_game::bot::Arrival;
+    let mut g = start();
+    g.debug_flags().immortal = true;
+    g.debug_teleport(CheckpointId::Mill);
+    let mut route = Arrival::new(1);
+    let mut visited = vec![];
+    for _ in 0..30 * 165 {
+        let f = route.input(&g, 1. / 30.);
+        g.update(&f, 1. / 30.);
+        let s = g.sim();
+        if let Some(c) = &g.view().hud.conversation
+            && visited.last() != Some(&c.line)
+        {
+            visited.push(c.line);
+        }
+        if s.journey.progress.registered {
+            break;
+        }
+    }
+    assert!(
+        visited.contains(&"mara.first") && visited.contains(&"mara.clear"),
+        "{visited:?}"
+    );
+    let p = g.sim().journey.progress;
+    assert!(
+        p.mill_clear && p.satchel && p.mail == Stage::Paid && p.registered,
+        "{visited:?}"
+    );
+    assert_eq!(g.sim().level.checkpoint, CheckpointId::Aurelia);
+    assert!(g.view().hud.quests.is_empty());
+    let vials = g.sim().player.vials;
+    assert!(vials >= 2);
+    g.continue_from(CheckpointId::Aurelia, p, vials);
+    open(&mut g, slm_level::aurelia::WRIGHT);
+    assert_eq!(
+        g.view().hud.conversation.as_ref().unwrap().line,
+        "teo.after"
+    );
+    press(&mut g, Buttons::UI_ACCEPT);
+    assert_eq!(g.sim().player.vials, vials);
+}
+
+#[test]
+fn walk_from_the_sluice_to_the_registry_and_keep_all_three_jobs() {
+    let mut g = start();
+    g.debug_flags().immortal = true;
+    let mut bot = Road::new(1, false);
+    for _ in 0..30 * 320 {
+        let frame = bot.input(&g, 1. / 30.);
+        g.update(&frame, 1. / 30.);
+        if g.sim().journey.progress.registered {
+            break;
+        }
+    }
+    let p = g.sim().journey.progress;
+    assert!(p.registered, "{:?} {p:?}", g.sim().player.pos);
+    assert_eq!([p.bounty, p.lamp, p.mail], [Stage::Paid; 3]);
+}
+
+#[test]
+fn offering_help_at_once_gives_directions_and_both_goals() {
+    let mut g = start();
+    g.debug_teleport(CheckpointId::Aurelia);
+    open(&mut g, slm_level::aurelia::LIGHTER);
+    press(&mut g, Buttons::UI_DOWN);
+    press(&mut g, Buttons::UI_DOWN);
+    press(&mut g, Buttons::UI_ACCEPT);
+    assert_eq!(
+        g.view().hud.conversation.as_ref().unwrap().line,
+        "mara.request"
+    );
+    press(&mut g, Buttons::UI_ACCEPT);
+    assert!(!g.sim().journey.open());
+    assert_eq!(g.sim().journey.progress.mail, Stage::Active);
+    let goals = &g.view().hud.quests[0].goals;
+    assert_eq!(goals.len(), 2);
+    assert!(goals.iter().all(|g| g.count == 0));
+    open(&mut g, slm_level::aurelia::CLERK);
+    press(&mut g, Buttons::UI_ACCEPT);
+    assert_eq!(
+        g.view().hud.conversation.as_ref().unwrap().line,
+        "ines.ledger"
+    );
+    assert!(!g.sim().journey.progress.registered);
+}
+
+#[test]
+fn starting_from_town_can_recover_the_bag_before_alerting_the_patrol() {
+    let mut g = start();
+    g.debug_flags().immortal = true;
+    g.debug_teleport(CheckpointId::Aurelia);
+    let mut route = slm_game::bot::Arrival::new(1);
+    let mut bag_first = false;
+    for _ in 0..30 * 165 {
+        let input = route.input(&g, 1. / 30.);
+        g.update(&input, 1. / 30.);
+        let p = g.sim().journey.progress;
+        bag_first |= p.satchel && !p.mill_clear;
+        if p.registered {
+            break;
+        }
+    }
+    let p = g.sim().journey.progress;
+    assert!(
+        bag_first && p.mill_clear && p.registered,
+        "{:?} {p:?}",
+        g.sim().player.pos
+    );
+}

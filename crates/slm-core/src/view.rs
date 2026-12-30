@@ -25,7 +25,24 @@ pub enum ActorKind {
     Drone,
     /// Soren Halberg.
     Soren,
-    Resident,
+    Resident(Resident),
+    Passerby(Passerby),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Passerby {
+    Shopper,
+    Porter,
+    Scholar,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Resident {
+    Iria,
+    Mara,
+    Teo,
+    Alba,
+    Ines,
 }
 
 /// Stable identity of an actor between frames (animation state is keyed by it).
@@ -359,6 +376,8 @@ pub enum PropKind {
     Vial,
     /// Sunken relic at the bottom of the lake.
     Relic,
+    Mailbag,
+    Wick,
     /// Syndicate demolition charge; `state` blinks.
     Charge,
     /// Syndicate extraction drill; `state` = spinning 0..1.

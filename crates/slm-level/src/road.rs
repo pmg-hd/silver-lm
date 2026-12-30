@@ -1,4 +1,4 @@
-//! Shared geography of the first two regions beyond the temple.
+//! Shared geography of the regions beyond the temple.
 //! Each owns its footprint. The threshold is shared and traversable both ways.
 use super::{AQUEDUCT_Y, Builder, Checkpoint, CheckpointId, Look, Zone};
 use glam::Vec3;
@@ -10,11 +10,17 @@ pub enum Region {
     Temple,
     Aqueduct,
     Quarry,
+    Mill,
+    Aurelia,
 }
 
 impl Region {
     pub fn at(feet: Vec3) -> Self {
-        if feet.z <= SLUICE {
+        if feet.z <= super::aurelia::BRIDGE {
+            Self::Aurelia
+        } else if feet.z <= END {
+            Self::Mill
+        } else if feet.z <= SLUICE {
             Self::Quarry
         } else if feet.z <= -376.0 {
             Self::Aqueduct
@@ -26,7 +32,10 @@ impl Region {
 
 impl CheckpointId {
     pub fn on_road(self) -> bool {
-        matches!(self, Self::Aqueduct | Self::Quarry)
+        matches!(
+            self,
+            Self::Aqueduct | Self::Quarry | Self::Mill | Self::Aurelia
+        )
     }
 }
 
@@ -66,7 +75,6 @@ pub fn height(x: f32, z: f32) -> f32 {
         + hills
         + 0.44 * erosion * (1. - yard) * smoothstep(-434., -447., z);
     let edge = smoothstep(34., 26., x.abs())
-        * smoothstep(-548., -536., z)
         * smoothstep(-432., -448., z).max(smoothstep(7., 3.5, x.abs()));
     -30. + (base + 30.) * edge
 }

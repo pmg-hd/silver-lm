@@ -1150,6 +1150,9 @@ fn ruin_grass() -> Vec<GrassBlade> {
     let mut out = Vec::new();
     let mut r = Rng::new(0x9A11);
     for solid in &layout().solids {
+        if solid.name == "south_quarter" {
+            continue;
+        }
         let (half, round) = match (solid.look, solid.shape) {
             (Look::Floor, Shape::Box(h)) => (Vec2::new(h.x, h.z), false),
             (Look::RoundFloor, Shape::Cylinder(radius, _)) => (Vec2::splat(radius), true),

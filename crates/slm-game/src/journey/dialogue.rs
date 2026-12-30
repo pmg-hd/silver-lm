@@ -1,5 +1,6 @@
 //! Pages share a single list of labelled actions between input and rendering.
 use super::quests::{Progress, Stage};
+use super::town::Scene;
 use slm_core::ui_model::Conversation;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -12,6 +13,7 @@ pub enum Page {
     Directions,
     PaidPatrol,
     PaidLight,
+    Town(Scene),
 }
 
 pub enum Action {
@@ -22,6 +24,12 @@ pub enum Action {
     PayPatrol,
     PayLight,
     Close,
+    Correct,
+    Shelter,
+    Offer,
+    Volunteer,
+    Deliver,
+    Register,
 }
 
 impl Page {
@@ -33,6 +41,7 @@ impl Page {
         use Page::*;
         let mut rows = vec![];
         match self {
+            Town(scene) => return scene.choices(p),
             Board => {
                 if p.bounty != Stage::Paid {
                     rows.push(("job.bounty", Open(Patrol)));
@@ -82,13 +91,20 @@ impl Page {
     }
     pub fn view(self, p: Progress, selected: usize) -> Conversation {
         use Page::*;
+        let role = match self {
+            Town(scene) => super::town::person(scene.speaker()).2,
+            _ if self.notice() => "job.guild",
+            _ => "iria.role",
+        };
         let title = match self {
+            Town(scene) => super::town::person(scene.speaker()).1,
             Board => "job.board",
             Patrol => "job.bounty",
             Light => "job.lamp",
             _ => "iria.name",
         };
         let line = match self {
+            Town(scene) => scene.line(p),
             Board if p.bounty == Stage::Paid && p.lamp == Stage::Paid => "job.empty",
             Board => "job.intro",
             Patrol => "job.patrol_note",
@@ -103,6 +119,7 @@ impl Page {
         };
         Conversation {
             notice: self.notice(),
+            role,
             title,
             line,
             selected,

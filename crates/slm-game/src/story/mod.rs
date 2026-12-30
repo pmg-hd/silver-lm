@@ -93,7 +93,7 @@ fn first_after(id: CheckpointId) -> Moment {
         CheckpointId::Hall => Moment::Hall,
         CheckpointId::EscapeStart | CheckpointId::EscapeMiddle => Moment::BridgeSwing,
         CheckpointId::EscapeSwing => Moment::Tower,
-        CheckpointId::Aqueduct | CheckpointId::Quarry => Moment::Finale,
+        CheckpointId::Aqueduct | CheckpointId::Quarry | CheckpointId::Mill | CheckpointId::Aurelia => Moment::Finale,
     }
 }
 

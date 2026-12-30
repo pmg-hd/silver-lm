@@ -22,6 +22,7 @@ pub struct Controls {
     /// Stick in world space, relative to the camera.
     pub wish: Vec3,
     blocked: bool,
+    peaceful: bool,
     menu_axis: bool,
     raw_stick_y: f32,
     held: Buttons,
@@ -54,6 +55,7 @@ impl Controls {
             stick: Vec2::ZERO,
             wish: Vec3::ZERO,
             blocked: false,
+            peaceful: false,
             menu_axis: false,
             raw_stick_y: 0.,
             held: Buttons::empty(),
@@ -113,6 +115,7 @@ impl Controls {
     /// Prepares the next simulation step.
     pub fn step(&mut self, camera_yaw: f32, dt: f32) {
         self.blocked = false;
+        self.peaceful = false;
         self.pressed = std::mem::take(&mut self.waiting_pressed);
         self.released = std::mem::take(&mut self.waiting_released);
         let world = |stick: Vec2| {
@@ -162,8 +165,24 @@ impl Controls {
         }
     }
 
+    const COMBAT: Buttons = Buttons::from_bits_retain(
+        Buttons::LIGHT.bits() | Buttons::HEAVY.bits() | Buttons::PARRY.bits()
+        | Buttons::AIM.bits() | Buttons::FIRE.bits() | Buttons::LOCK_ON.bits()
+        | Buttons::GRAPPLE.bits());
+
+    /// Suppress offensive input at the bridge without losing held keys or locomotion.
+    pub fn peaceful(&mut self) {
+        self.peaceful = true;
+        self.pressed -= Self::COMBAT;
+        self.released -= Self::COMBAT;
+        for button in Self::COMBAT.iter() {
+            self.forget(button);
+        }
+    }
+
     pub fn held(&self, button: Buttons) -> bool {
-        !self.blocked && self.held.intersects(button)
+        let held = if self.peaceful { self.held - Self::COMBAT } else { self.held };
+        !self.blocked && held.intersects(button)
     }
 
     pub fn pressed(&self, button: Buttons) -> bool {

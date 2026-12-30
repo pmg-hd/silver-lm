@@ -70,7 +70,7 @@ impl Thing {
             ActorKind::Guardian => Some(Self::Guardian),
             ActorKind::Warden => Some(Self::Warden),
             ActorKind::Drone => Some(Self::Drone),
-            ActorKind::Silver | ActorKind::Resident | ActorKind::Echo => None,
+            ActorKind::Silver | ActorKind::Resident(_) | ActorKind::Passerby(_) | ActorKind::Echo => None,
         }
     }
 }
