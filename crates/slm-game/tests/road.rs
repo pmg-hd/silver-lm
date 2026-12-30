@@ -338,3 +338,83 @@ fn starting_from_town_can_recover_the_bag_before_alerting_the_patrol() {
         g.sim().player.pos
     );
 }
+
+#[test]
+fn walk_through_the_inn_up_the_weavers_steps_and_back_via_the_gardens() {
+    use slm_level::aurelia::{HOST, heights::TOP};
+    let mut g = start();
+    g.debug_flags().immortal = true;
+    g.debug_teleport(CheckpointId::Aurelia);
+    let mut route = slm_game::bot::Arrival::new(1);
+    let mut vials = None;
+    let mut saw_workshop = false;
+    let mut saw_garden = false;
+    for _ in 0..30 * 240 {
+        let frame = route.input(&g, 1. / 30.);
+        g.update(&frame, 1. / 30.);
+        let sim = g.sim();
+        let p = sim.journey.progress;
+        if p.kite == Stage::Active {
+            vials.get_or_insert(sim.player.vials);
+            if p.thread && !p.fabric && !saw_workshop {
+                assert!((sim.player.pos.y - TOP).abs() < 0.35);
+                assert_eq!(g.view().hud.quests[0].goals[1].count, 1);
+                saw_workshop = true;
+            }
+            if p.kite_ready() && !saw_garden {
+                assert!((sim.player.pos.y - TOP).abs() < 0.35);
+                assert_eq!(g.view().hud.quests[0].target, HOST);
+                saw_garden = true;
+            }
+        }
+        if p.kite == Stage::Paid {
+            break;
+        }
+    }
+    let saved = g.sim().journey.progress;
+    assert_eq!(saved.kite, Stage::Paid, "{:?}", g.sim().player.pos);
+    assert!(saw_workshop && saw_garden);
+    let reward = vials.unwrap() + 1;
+    assert_eq!(g.sim().player.vials, reward);
+    assert!(g.view().hud.quests.is_empty());
+    g.continue_from(CheckpointId::Aurelia, saved, reward);
+    open(&mut g, HOST);
+    assert_eq!(
+        g.view().hud.conversation.as_ref().unwrap().line,
+        "kite.after"
+    );
+    assert!(
+        g.view()
+            .props
+            .iter()
+            .any(|p| p.kind == slm_core::view::PropKind::Kite)
+    );
+}
+
+#[test]
+fn the_kite_can_be_found_first_and_the_thread_after_reloading() {
+    use slm_level::aurelia::{
+        HOST,
+        heights::{KITE, THREAD},
+    };
+    let mut g = start();
+    g.debug_teleport(CheckpointId::Aurelia);
+    open(&mut g, HOST);
+    press(&mut g, Buttons::UI_ACCEPT);
+    press(&mut g, Buttons::UI_ACCEPT);
+    place(&mut g, KITE);
+    press(&mut g, Buttons::INTERACT);
+    let p = g.sim().journey.progress;
+    assert!(p.fabric && !p.thread);
+    g.continue_from(CheckpointId::Aurelia, p, 0);
+    place(&mut g, THREAD);
+    press(&mut g, Buttons::INTERACT);
+    assert!(g.sim().journey.progress.kite_ready());
+    open(&mut g, HOST);
+    press(&mut g, Buttons::UI_ACCEPT);
+    assert_eq!(g.sim().player.vials, 1);
+    press(&mut g, Buttons::UI_BACK);
+    open(&mut g, HOST);
+    press(&mut g, Buttons::UI_ACCEPT);
+    assert_eq!(g.sim().player.vials, 1);
+}

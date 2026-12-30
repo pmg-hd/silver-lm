@@ -276,6 +276,9 @@ fn lights() -> Vec<PointLight> {
         }
     }
     lights.extend(camp::lights());
+    for room in [slm_level::aurelia::heights::INN, slm_level::aurelia::heights::LOOM] {
+        lights.push(PointLight{position:room+Vec3::Y*2.48,radius:5.6,color:Vec3::new(2.9,1.5,0.73)});
+    }
     lights
 }
 
@@ -423,7 +426,7 @@ mod tests {
                 .filter(|(m, _)| m.name.starts_with("ruins_") || matches!(m.name.as_str(),
                     "south_quarter" | "quay_paving" | "canal_parapet" | "lantern_inn"
                     | "sea_houses" | "clay_houses" | "fruit_stall" | "cloth_stall"
-                    | "sundial" | "south_lantern" | "lemon_trees"))
+                    | "soup_kitchen" | "loom" | "vine_walk" | "terrace_steps" | "sundial" | "south_lantern" | "lemon_trees"))
             {
                 for transform in places {
                     for part in model.parts.iter().filter(|p| {

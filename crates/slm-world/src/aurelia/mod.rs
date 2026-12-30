@@ -2,7 +2,9 @@
 //! Street furniture and houses are local meshes instanced along the streets.
 mod buildings;
 mod countryside;
+mod rooms;
 mod square;
+mod terrace;
 
 use crate::{
     garden::Grove,
@@ -80,8 +82,16 @@ pub fn build() -> Vec<Grove> {
             Tree => trees.push(xf),
             Lamp if p.foot == town::FIRST_LAMP => street.place(&square::lamp(false), xf),
             Lamp => lamps.push(xf),
-            Inn => art.push(("lantern_inn", buildings::inn(), vec![xf])),
-            Mill => art.push(("sawmill", buildings::mill(), vec![xf])),
+            Inn | Weaver => art.push(if p.kind == Inn {
+                ("soup_kitchen", rooms::kitchen(), vec![xf])
+            } else {
+                ("loom", rooms::workshop(), vec![xf])
+            }),
+            Pergola => art.push(("vine_walk", terrace::pergola(), vec![xf])),
+            Mill => {
+                houses[1].push(xf);
+                art.push(("sawmill", buildings::mill(), vec![xf]));
+            }
             Fountain => art.push(("sundial", square::fountain(), vec![xf])),
             Rail => {
                 for y in [0.1, h.y * 2. - 0.09] {
@@ -153,6 +163,9 @@ pub fn build() -> Vec<Grove> {
         }
     }
     square::decorate(&mut street);
+    use town::heights::*;
+    art.push(("lantern_inn", buildings::inn(), vec![at(INN), at(LOOM)]));
+    terrace::build(&mut art);
     let mut tile = Canvas::default();
     for i in 0..4 {
         for k in 0..6 {
@@ -263,5 +276,68 @@ pub(crate) fn wick() -> Canvas {
         8,
         WHITE,
     );
+    c
+}
+
+pub(crate) fn kite() -> Canvas {
+    let mut c = Canvas::default();
+    let xf = Mat4::from_rotation_z(PI / 4.);
+    beam(&mut c, Mat::Marble, xf, Vec3::new(0.315, 0.315, 0.016), RED);
+    for z in [-0.024, 0.024] {
+        beam(
+            &mut c,
+            Mat::Marble,
+            xf * at(Vec3::Z * z),
+            Vec3::new(0.205, 0.205, 0.01),
+            TEAL,
+        );
+        for a in [0., FRAC_PI_2] {
+            beam(
+                &mut c,
+                Mat::Gold,
+                at(Vec3::Z * (z * 1.7)) * Mat4::from_rotation_z(a),
+                Vec3::new(0.45, 0.013, 0.007),
+                WHITE,
+            );
+        }
+    }
+    for i in 0..3 {
+        let xf = at(Vec3::new(0., -0.43 - 0.1 * i as f32, 0.)) * Mat4::from_rotation_z(PI / 4.);
+        beam(
+            &mut c,
+            Mat::Marble,
+            xf,
+            Vec3::new(0.046, 0.046, 0.02),
+            if i == 1 { TEAL } else { RED },
+        );
+    }
+    c
+}
+
+pub(crate) fn spool() -> Canvas {
+    let mut c = Canvas::default();
+    turn(
+        &mut c,
+        Mat::Marble,
+        Mat4::IDENTITY,
+        &[(0.18, -0.18), (0.18, 0.18)],
+        14,
+        TEAL,
+    );
+    for s in [-1., 1.] {
+        turn(
+            &mut c,
+            Mat::Copper,
+            at(Vec3::Y * s * 0.2),
+            &[
+                (0.001, -0.025),
+                (0.23, -0.025),
+                (0.23, 0.025),
+                (0.001, 0.025),
+            ],
+            14,
+            WHITE,
+        );
+    }
     c
 }

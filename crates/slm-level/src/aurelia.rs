@@ -12,7 +12,8 @@ pub const MILL: Vec3 = Vec3::new(0., Y, -600.);
 pub const SUNDIAL: Vec3 = Vec3::new(0., Y, -750.);
 pub const FIRST_LAMP: Vec3 = Vec3::new(-3.82, Y, -679.);
 pub const LIGHTER: Vec3 = Vec3::new(-2.45, Y, -683.);
-pub const HOST: Vec3 = Vec3::new(-20., Y, -721.);
+pub mod heights;
+pub const HOST: Vec3 = Vec3::new(-21.5, Y, -730.5);
 pub const WRIGHT: Vec3 = Vec3::new(21., Y, -712.);
 pub const CLERK: Vec3 = Vec3::new(6., Y, -745.);
 pub const CANAL: WaterBody = WaterBody {
@@ -68,6 +69,8 @@ pub enum Structure {
     Rail,
     House,
     Inn,
+    Weaver,
+    Pergola,
     Stall,
     Lamp,
     Fountain,
@@ -165,11 +168,11 @@ pub fn plots() -> Vec<Plot> {
                 add(Tree, p(side * x, z), Vec3::new(0.33, 2., 0.33), 0.);
             }
         }
-        for x in [11., 22., 33., 44.] {
+        for x in [11., 33., 44.] {
             add(House, p(side * x, -777.), house, 0.);
         }
     }
-    add(Rail, p(0., -783.8), Vec3::new(0.18, 0.46, 52.), turn);
+    heights::plan(&mut add);
     for x in [-32., -21., 15., 26.] {
         add(if x == -21. { Inn } else { House }, p(x, -730.), house, 0.);
     }
@@ -230,9 +233,26 @@ pub(super) fn build(b: &mut Builder) {
             b.drum("south_quarter", Look::Wall, base, 0.27, 2.5);
         }
     }
+    heights::build(b);
     for plot in plots() {
         let p = plot.foot;
         let mut h = plot.half;
+        if matches!(
+            plot.kind,
+            Structure::Inn | Structure::Weaver | Structure::Pergola
+        ) {
+            for (center, half) in heights::fixtures(plot.kind) {
+                let c = p + center;
+                b.push(
+                    "south_quarter",
+                    Look::Wall,
+                    super::Shape::Box(half),
+                    c,
+                    glam::Quat::IDENTITY,
+                );
+            }
+            continue;
+        }
         if plot.kind == Structure::Fountain {
             b.drum("south_quarter", Look::Wall, p, h.x, 2. * h.y);
             continue;
@@ -265,7 +285,10 @@ pub(super) fn checkpoints() -> [Checkpoint; 2] {
         },
         Checkpoint {
             id: CheckpointId::Aurelia,
-            zone: Zone::new(Vec3::new(-52., -16., NORTH), Vec3::new(52., 6., -666.)),
+            zone: Zone::new(
+                Vec3::new(-68., -16., heights::BACK),
+                Vec3::new(68., 6., -666.),
+            ),
             spawn: Vec3::new(0., Y, -669.),
             yaw: 0.,
         },

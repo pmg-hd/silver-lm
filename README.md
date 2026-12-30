@@ -9,7 +9,9 @@ The closing shot continues into [the Aqueduct Road](docs/AURELIA.md#the-aqueduct
 Silver saves on landing. Follow the aqueduct to the bounty board, talk to Iria and
 walk through the sluice to the quarry. Follow the mill road through the orchards
 to Aurelia. Talk to Mara on the south bridge, visit Alba across the canal or
-look for Teo on the quay. All three jobs are optional. Use E or D-pad down
+look for Teo on the quay. In the inn, ask Alba about the string at the window.
+Three flights of steps beyond the sundial lead to the weavers’ workshop and
+hanging gardens. All four jobs are optional. Use E or D-pad down
 to interact, W/S, arrows or the left stick to choose, Enter or A to confirm and
 Esc or B to leave.
 

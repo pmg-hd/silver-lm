@@ -26,9 +26,15 @@ pub struct Progress {
     pub mail: Stage,
     pub satchel: bool,
     pub registered: bool,
+    pub kite: Stage,
+    pub fabric: bool,
+    pub thread: bool,
 }
 
 impl Progress {
+    pub fn kite_ready(self) -> bool {
+        self.kite == Stage::Active && self.fabric && self.thread
+    }
     pub fn bounty_ready(self) -> bool {
         self.bounty == Stage::Active && self.cleared
     }
@@ -138,6 +144,38 @@ impl Progress {
                 }],
                 CLERK,
             );
+        }
+        if self.kite == Stage::Active {
+            use slm_level::aurelia::{
+                HOST,
+                heights::{KITE, THREAD},
+            };
+            let mut goals = vec![
+                Goal {
+                    label: "kite.garden",
+                    count: self.fabric as usize,
+                    total: 1,
+                },
+                Goal {
+                    label: "kite.workshop",
+                    count: self.thread as usize,
+                    total: 1,
+                },
+            ];
+            let target = match (self.fabric, self.thread) {
+                (true, true) => {
+                    goals.push(Goal {
+                        label: "kite.return",
+                        count: 0,
+                        total: 1,
+                    });
+                    HOST
+                }
+                (false, true) => KITE,
+                (false, false) if feet.distance(KITE) < feet.distance(THREAD) => KITE,
+                _ => THREAD,
+            };
+            track("kite.title", goals, target);
         }
         list
     }

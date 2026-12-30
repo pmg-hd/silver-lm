@@ -91,6 +91,8 @@ fn build_props() -> Vec<(PropKind, ModelData)> {
         PropKind::Vial,
         PropKind::Relic,
         PropKind::Mailbag,
+        PropKind::Kite,
+        PropKind::Spool,
         PropKind::Wick,
         PropKind::Charge,
         PropKind::Drill,

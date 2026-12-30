@@ -63,6 +63,8 @@ pub fn build(kind: PropKind) -> ModelData {
         PropKind::BridgeSlab(index) => ("prop_bridge_slab", bridge_slab(index)),
         PropKind::Core => ("prop_regulator_core", core()),
         PropKind::Vial => ("prop_vial", vial()),
+        PropKind::Kite => ("prop_kite",crate::aurelia::kite()),
+        PropKind::Spool => ("prop_spool",crate::aurelia::spool()),
         PropKind::Mailbag => ("prop_mail",crate::aurelia::mailbag()),
         PropKind::Wick => ("prop_wick",crate::aurelia::wick()),
         PropKind::Relic => ("prop_relic", relic()),

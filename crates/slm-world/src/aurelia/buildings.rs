@@ -1,16 +1,29 @@
 use super::*;
 
 pub(super) fn house(color: Vec3) -> Canvas {
+    shell(color, false)
+}
+
+fn shell(color: Vec3, open: bool) -> Canvas {
     let mut c = Canvas::default();
     let stone = Vec3::new(1.16, 1.07, 0.9);
-    block(
-        &mut c,
-        Mat::Marble,
-        Vec3::Y * 3.55,
-        Vec3::new(4., 3.55, 3.5),
-        stone,
-    );
+    if open {
+        for (center, half) in town::heights::walls() {
+            block(&mut c, Mat::Marble, center, half, stone);
+        }
+    } else {
+        block(
+            &mut c,
+            Mat::Marble,
+            Vec3::Y * 3.55,
+            Vec3::new(4., 3.55, 3.5),
+            stone,
+        );
+    }
     for y in [0.4, 3.45, 6.94] {
+        if open && y < 1. {
+            continue;
+        }
         block(
             &mut c,
             Mat::Stone,
@@ -84,6 +97,9 @@ pub(super) fn house(color: Vec3) -> Canvas {
         for x in [-2.15, 0., 2.15] {
             for y in [1.85, 5.18] {
                 if x == 0. && y < 2. && i == 0 {
+                    if open {
+                        continue;
+                    }
                     beam(
                         &mut c,
                         Mat::Bark,
@@ -160,7 +176,8 @@ pub(super) fn house(color: Vec3) -> Canvas {
 }
 
 pub(super) fn inn() -> Canvas {
-    let mut c = house(TEAL);
+    let mut c = shell(TEAL, true);
+    super::rooms::common(&mut c);
     awning(&mut c, 3.85, 3.4, 4.15, BLUE);
     for x in [-2.9, 2.9] {
         block(
@@ -258,7 +275,7 @@ pub(super) fn stall(color: Vec3) -> Canvas {
 }
 
 pub(super) fn mill() -> Canvas {
-    let mut c = house(RED);
+    let mut c = Canvas::default();
     let hub = at(Vec3::new(0., 2.94, 4.56)) * Mat4::from_rotation_x(FRAC_PI_2);
     for i in 0..16 {
         let xf = hub * Mat4::from_rotation_y(i as f32 * PI / 8.);

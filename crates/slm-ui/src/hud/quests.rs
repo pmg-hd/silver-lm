@@ -72,6 +72,18 @@ pub fn draw(cx: &mut HudCx<'_>) {
         }
         y += h + 11.;
     }
+    // Keep projected contacts clear of the entire checklist, including when
+    // a third goal appears on pickup. The centred interaction prompt stays fixed.
+    let clear_tracker = |mut at: Vec2, half: Vec2| {
+        if !cx.model.quests.is_empty()
+            && at.x + half.x > x - 6.
+            && at.y + half.y > 88.
+            && at.y - half.y < y
+        {
+            at.y = y + half.y;
+        }
+        at
+    };
     if let Some(quest) = cx
         .model
         .quests
@@ -83,6 +95,7 @@ pub fn draw(cx: &mut HudCx<'_>) {
             cx.view.project(quest.target + Vec3::Y * 2.3),
             Vec2::splat(64.),
         );
+        let at = clear_tracker(at, Vec2::new(13., 17.));
         c.add(
             Shape::diamond(at, Vec2::new(13., 17.))
                 .fill(INK.fade(0.8))
@@ -107,6 +120,15 @@ pub fn draw(cx: &mut HudCx<'_>) {
             _ => GOLD,
         };
         let w = c.measure(label, VALUE) + 87.;
+        let at = if contact.nearby {
+            at
+        } else {
+            let dx = w * 0.5 + 8.;
+            clear_tracker(
+                Vec2::new(at.x.clamp(dx, size.x - dx), at.y.clamp(32., size.y - 32.)),
+                Vec2::new(w * 0.5, 24.),
+            )
+        };
         c.add(
             Shape::round(Rect::new(at.x - w * 0.5, at.y - 24., w, 48.), 9.)
                 .fill(INK.fade(0.9))

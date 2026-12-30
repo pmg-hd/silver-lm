@@ -38,6 +38,9 @@ pub enum Scene {
     Delivered,
     Inn,
     Rumour,
+    Kite,
+    Repaired,
+    Supper,
     Registry,
     Ledger,
     Signed,
@@ -49,7 +52,7 @@ impl Scene {
         match self {
             Bridge | Explanation | Request | Brief | Flame => Resident::Mara,
             Workshop | Delivered | River => Resident::Teo,
-            Inn | Rumour => Resident::Alba,
+            Inn | Rumour | Kite | Repaired | Supper => Resident::Alba,
             Registry | Signed | Ledger => Resident::Ines,
         }
     }
@@ -72,6 +75,11 @@ impl Scene {
             Workshop => "teo.first",
             River => "teo.river",
             Delivered => "teo.paid",
+            Kite => "kite.story",
+            Repaired => "kite.repaired",
+            Supper => "alba.supper",
+            Inn if p.kite_ready() => "kite.ready",
+            Inn if p.kite == Stage::Paid => "kite.after",
             Inn if p.mail == Stage::Paid => "alba.after",
             Inn if p.lit => "alba.light",
             Inn => "alba.first",
@@ -107,7 +115,17 @@ impl Scene {
                 }
                 choices.push(("teo.ask", go(River)));
             }
-            Inn => choices.push(("alba.ask", go(Rumour))),
+            Inn => {
+                if p.kite_ready() {
+                    choices.push(("kite.give", Action::ReturnKite));
+                }
+                if p.kite == Stage::Available {
+                    choices.push(("kite.ask", go(Kite)));
+                }
+                choices.push(("alba.ask", go(Rumour)));
+                choices.push(("alba.eat", Action::Supper));
+            }
+            Kite => choices.push(("kite.accept", Action::Mend)),
             Registry => {
                 if !p.registered && p.mail == Stage::Paid {
                     choices.push(("ines.sign", Action::Register));

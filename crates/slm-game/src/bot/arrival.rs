@@ -16,6 +16,7 @@ pub struct Arrival {
     fight: Showcase,
     detour: Detour,
     wait: f32,
+    stop: usize,
 }
 
 impl Arrival {
@@ -24,6 +25,7 @@ impl Arrival {
             fight: Showcase::mill(seed),
             detour: Detour::default(),
             wait: 0.,
+            stop: 0,
         }
     }
 
@@ -39,10 +41,13 @@ impl Arrival {
         if let Some(c) = &g.view().hud.conversation {
             self.wait = 1.85;
             let pressed = match c.line {
-                "teo.paid" | "ines.signed" => Buttons::UI_BACK,
+                "teo.paid" | "ines.signed" | "kite.repaired" => Buttons::UI_BACK,
                 _ => Buttons::UI_ACCEPT,
             };
             return InputFrame { pressed, ..idle };
+        }
+        if p.registered {
+            return self.terraces(g, dt);
         }
         if sim.enemies.status(Encounter::Mill) == Status::Fighting {
             return self.fight.input(g, dt);
@@ -78,6 +83,71 @@ impl Arrival {
         }
         let wish = (target - pos).with_y(0.).normalize_or_zero();
         let dir = self.detour.steer(g, wish, dt);
+        let angle = wrap_angle(yaw_of(dir) - sim.camera.direction().yaw);
+        InputFrame {
+            move_axis: Vec2::new(-angle.sin(), angle.cos()),
+            look: Vec2::new((-angle).clamp(-dt * 3., dt * 3.), 0.),
+            ..idle
+        }
+    }
+
+    // A full walk in both directions using the street openings, never teleporting.
+    fn terraces(&mut self, g: &Game, dt: f32) -> InputFrame {
+        let sim = g.sim();
+        let p = sim.journey.progress;
+        let idle = InputFrame::default();
+        if p.kite == Stage::Paid {
+            return idle;
+        }
+        let route: &[(f32, f32)] = match (p.kite, p.thread, p.fabric) {
+            (Stage::Available, _, _) => &[
+                (3., -735.),
+                (-4., -735.),
+                (-4., -723.),
+                (-21., -723.),
+                (-21., -729.),
+            ],
+            (_, false, _) => &[
+                (-21., -723.),
+                (-4., -723.),
+                (-4., -735.),
+                (-18., -735.),
+                (-18., -766.),
+                (-22., -771.),
+                (-22., -811.),
+                (-32., -819.),
+                (-32., -831.),
+            ],
+            (_, true, false) => &[(-32., -820.), (34.5, -820.), (34.5, -824.)],
+            _ => &[
+                (34.5, -819.),
+                (29., -813.),
+                (22., -809.),
+                (22., -766.),
+                (18., -764.),
+                (18., -755.),
+                (-18., -755.),
+                (-18., -735.),
+                (-4., -735.),
+                (-4., -723.),
+                (-21., -723.),
+                (-21., -729.),
+            ],
+        };
+        let (x, z) = route[self.stop];
+        let dir = Vec3::new(x, sim.player.pos.y, z) - sim.player.pos;
+        if dir.length() < 0.4 {
+            self.stop += 1;
+            if self.stop == route.len() {
+                self.stop = 0;
+                self.wait = 1.8;
+                return InputFrame {
+                    pressed: Buttons::INTERACT,
+                    ..idle
+                };
+            }
+            return idle;
+        }
         let angle = wrap_angle(yaw_of(dir) - sim.camera.direction().yaw);
         InputFrame {
             move_axis: Vec2::new(-angle.sin(), angle.cos()),

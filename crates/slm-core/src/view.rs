@@ -391,6 +391,8 @@ pub enum PropKind {
     /// Sunken relic at the bottom of the lake.
     Relic,
     Mailbag,
+    Kite,
+    Spool,
     Wick,
     /// Syndicate demolition charge; `state` blinks.
     Charge,

@@ -1,8 +1,8 @@
 # Aurelia — the road and the river town
 
 The playable route after the [prologue](PROLOGUE.md#beats) runs from the aqueduct through
-the quarry and mill to Aurelia’s south quarter. Further districts and the valley
-beyond town are planned.
+the quarry and mill to Aurelia’s south quarter, the weavers’ steps and the hanging
+gardens. The observatory and valley beyond town are planned.
 
 ## The Aqueduct Road
 
@@ -13,7 +13,7 @@ The player takes over on the aqueduct after her landing roll. Continue starts he
 The current regions share a scene. The 56 m aqueduct opens onto a 116 m long
 quarry with a winding descent, two hoists and a level cutting floor. Both use
 the same coordinates for art and collision. Crossing the sluice in either
-direction updates the checkpoint. The skyline beyond the square is scenery.
+direction updates the checkpoint. The observatory beyond the terraces is scenery.
 The playable routes use one scene, with no streaming or loading screen between them.
 
 ### The two notices
@@ -65,6 +65,30 @@ normal gameplay inputs. Start it at the mill for a shorter recording.
 
 ```sh
 cargo run -p silver -- --headless --lang es --checkpoint Mill --seconds 102 --every 30 --out target/arrival
+```
+
+### The inn and upper streets
+
+Enter the inn through the open door under the striped awning west of the canal.
+Alba stands by the counter. She offers soup to restore health and an optional
+errand, **The inn’s kite**. Ask about the thread tied to the window. A girl wants
+her father to spot their home from a boat on the river.
+
+Follow any of the three staircases north of the sundial up eight metres to
+the terraces. At the west end walk under the hanging cloth into the weavers’
+workshop and pick up a spool by the loom. At the east end find the torn kite
+beneath the flowering pergola. Either order works. Alba gives Silver a vial
+and hangs the mended kite above the counter. Both finds and the payment persist
+when continuing from the bridge.
+
+The room walls, tables, steps and terraces share a layout in
+`slm-level/src/aurelia/heights.rs`. The furnishings and garden use separate
+modules in `slm-world/src/aurelia/`. The interactive interiors share the street
+scene and camera. Other houses are still closed. To record the journey after
+meeting Inés, run the following command.
+
+```sh
+cargo run -p silver -- --headless --lang es --checkpoint Aurelia --skip 74 --seconds 112 --every 60 --out target/terraces-tour
 ```
 
 ### Planned staging and further encounters

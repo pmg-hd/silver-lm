@@ -30,6 +30,9 @@ pub enum Action {
     Volunteer,
     Deliver,
     Register,
+    Mend,
+    ReturnKite,
+    Supper,
 }
 
 impl Page {

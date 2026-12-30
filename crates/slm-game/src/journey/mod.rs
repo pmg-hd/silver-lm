@@ -35,11 +35,23 @@ enum Site {
     Board,
     Local(Resident),
     Satchel,
+    Kite,
+    Thread,
     Lens,
     Prism,
 }
 
 impl Site {
+    fn pickup(self) -> Option<(u64, PropKind)> {
+        Some(match self {
+            Self::Lens => (1, PropKind::Relic),
+            Self::Prism => (2, PropKind::Relic),
+            Self::Satchel => (3, PropKind::Mailbag),
+            Self::Kite => (5, PropKind::Kite),
+            Self::Thread => (6, PropKind::Spool),
+            _ => return None,
+        })
+    }
     fn info(self) -> (Vec3, &'static str, f32) {
         match self {
             Self::Board => (BOARD, "job.board", 2.65),
@@ -47,6 +59,8 @@ impl Site {
                 let (p, name, _) = person(r);
                 (p, name, 2.22)
             }
+            Self::Kite => (aurelia::heights::KITE, "kite.item", 1.6),
+            Self::Thread => (aurelia::heights::THREAD, "kite.spool", 1.5),
             Self::Satchel => (aurelia::BAG, "mail.bag", 1.4),
             Self::Lens => (LENS, "job.lens", 1.4),
             Self::Prism => (PRISM, "job.prism", 1.4),
@@ -64,15 +78,24 @@ impl Journey {
     }
     fn sites(&self) -> impl Iterator<Item = Site> {
         let p = self.progress;
-        [Site::Board, Site::Lens, Site::Prism, Site::Satchel]
-            .into_iter()
-            .chain(PEOPLE.map(Site::Local))
-            .filter(move |site| match site {
-                Site::Satchel => p.mail == Stage::Active && !p.satchel,
-                Site::Lens => p.lamp == Stage::Active && !p.lens,
-                Site::Prism => p.lamp == Stage::Active && !p.prism,
-                _ => true,
-            })
+        [
+            Site::Board,
+            Site::Lens,
+            Site::Prism,
+            Site::Satchel,
+            Site::Kite,
+            Site::Thread,
+        ]
+        .into_iter()
+        .chain(PEOPLE.map(Site::Local))
+        .filter(move |site| match site {
+            Site::Kite => p.kite == Stage::Active && !p.fabric,
+            Site::Thread => p.kite == Stage::Active && !p.thread,
+            Site::Satchel => p.mail == Stage::Active && !p.satchel,
+            Site::Lens => p.lamp == Stage::Active && !p.lens,
+            Site::Prism => p.lamp == Stage::Active && !p.prism,
+            _ => true,
+        })
     }
     fn nearby(&self, sim: &Sim) -> Option<Site> {
         self.sites().find(|site| {
@@ -95,7 +118,7 @@ impl Journey {
             self.close();
             if matches!(
                 action,
-                Action::PayLight | Action::PayPatrol | Action::Deliver
+                Action::PayLight | Action::PayPatrol | Action::Deliver | Action::ReturnKite
             ) {
                 sim.events.push(GameEvent::PickupVial {
                     pos: sim.player.pos,
@@ -121,6 +144,16 @@ impl Journey {
                     self.progress.mail = Stage::Paid;
                     sim.player.vials = sim.player.vials.saturating_add(2);
                     self.page = Some(Page::Town(Scene::Delivered));
+                }
+                Action::Mend => self.progress.kite = Stage::Active,
+                Action::ReturnKite => {
+                    self.progress.kite = Stage::Paid;
+                    sim.player.vials = sim.player.vials.saturating_add(1);
+                    self.page = Some(Page::Town(Scene::Repaired));
+                }
+                Action::Supper => {
+                    sim.player.health = 1.;
+                    self.page = Some(Page::Town(Scene::Supper));
                 }
                 Action::Register => {
                     self.progress.registered = true;
@@ -176,11 +209,13 @@ impl Journey {
             && sim.player.health > 0.
             && let Some(site) = self.nearby(sim)
         {
-            if matches!(site, Site::Lens | Site::Prism | Site::Satchel) {
+            if site.pickup().is_some() {
                 sim.events
                     .push(GameEvent::PickupRelic { pos: site.info().0 });
             }
             match site {
+                Site::Kite => self.progress.fabric = true,
+                Site::Thread => self.progress.thread = true,
                 Site::Satchel => self.progress.satchel = true,
                 Site::Lens => self.progress.lens = true,
                 Site::Prism => self.progress.prism = true,
@@ -284,27 +319,31 @@ impl Journey {
                 },
             ));
         }
+        if p.kite == Stage::Paid {
+            props.push((
+                u64::MAX - 5,
+                PropView {
+                    kind: PropKind::Kite,
+                    transform: Mat4::from_translation(
+                        aurelia::heights::INN + Vec3::new(1.88, 2.25, -2.78),
+                    ),
+                    state: 1.,
+                    fx: Default::default(),
+                },
+            ));
+        }
         hud.conversation = self.page.map(|page| page.view(p, self.selected));
         hud.quests = p.tracks(sim.enemies.quarry_losses(), sim.player.pos);
         let near = self.nearby(sim);
         for site in self.sites() {
             let (pos, label, h) = site.info();
-            if matches!(site, Site::Lens | Site::Prism | Site::Satchel) {
+            if let Some((id, kind)) = site.pickup() {
                 let xf = Mat4::from_translation(pos + Vec3::Y * (0.68 + 0.08 * (2. * time).sin()))
                     * Mat4::from_rotation_y(time);
                 props.push((
-                    u64::MAX
-                        - match site {
-                            Site::Lens => 1,
-                            Site::Prism => 2,
-                            _ => 3,
-                        },
+                    u64::MAX - id,
                     PropView {
-                        kind: if site == Site::Satchel {
-                            PropKind::Mailbag
-                        } else {
-                            PropKind::Relic
-                        },
+                        kind,
                         transform: xf,
                         state: 0.,
                         fx: Default::default(),
@@ -312,7 +351,9 @@ impl Journey {
                 ));
             }
             let icon = match site {
-                Site::Lens | Site::Prism | Site::Satchel => ContactIcon::Item,
+                _ if site.pickup().is_some() => ContactIcon::Item,
+                Site::Local(Resident::Alba) if p.kite_ready() => ContactIcon::Report,
+                Site::Local(Resident::Alba) if p.kite == Stage::Available => ContactIcon::Offer,
                 Site::Local(Resident::Iria)
                     if p.bounty_ready() || p.lamp_ready() || p.lamp == Stage::Referred =>
                 {
