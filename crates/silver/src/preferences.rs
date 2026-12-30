@@ -29,13 +29,24 @@ pub fn save(settings: &Settings) {
 }
 
 /// Checkpoint to continue from, if a prologue was left unfinished.
-pub fn load_progress() -> Option<CheckpointId> {
-    checkpoint(std::fs::read_to_string(directory().join(PROGRESS)).ok()?.trim())
+type Save = (CheckpointId, slm_game::journey::Progress, u8);
+
+fn parse_progress(text: &str) -> Option<Save> {
+    let mut lines = text.lines();
+    let id = checkpoint(lines.next()?.trim())?;
+    // Original saves contain just the checkpoint name.
+    let (quests, vials) = lines.next().and_then(|line| ron::from_str(line).ok()).unwrap_or_default();
+    Some((id, quests, vials))
 }
 
-pub fn save_progress(checkpoint: CheckpointId) {
+pub fn load_progress() -> Option<Save> {
+    parse_progress(&std::fs::read_to_string(directory().join(PROGRESS)).ok()?)
+}
+
+pub fn save_progress((checkpoint, quests, vials): Save) {
+    let state = ron::to_string(&(quests, vials)).expect("quest flags serialize");
     let path = directory().join(PROGRESS);
-    if let Err(e) = replace(&path, &format!("{checkpoint:?}\n")) {
+    if let Err(e) = replace(&path, &format!("{checkpoint:?}\n{state}\n")) {
         log::warn!("cannot save {}: {e}", path.display());
     }
 }
@@ -216,6 +227,15 @@ mod tests {
         let settings = sanitise(settings.unwrap());
         assert_eq!(settings.controls.mouse_sensitivity, 0.1);
         assert_eq!((settings.audio.master, settings.audio.music), (0.8, 1.0));
+    }
+
+    #[test]
+    fn quest_state_is_optional_in_legacy_saves() {
+        use slm_game::journey::{Progress, Stage};
+        assert_eq!(parse_progress("Aqueduct\n"), Some((CheckpointId::Aqueduct, Progress::default(), 0)));
+        let state = Progress { bounty: Stage::Paid, lamp: Stage::Active, cleared: true, lens: true, prism: false };
+        let data = ron::to_string(&(state, 3u8)).unwrap();
+        assert_eq!(parse_progress(&format!("Quarry\n{data}\n")), Some((CheckpointId::Quarry, state, 3)));
     }
 
     #[test]

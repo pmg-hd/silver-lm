@@ -61,12 +61,14 @@ impl Default for Options {
 /// Whoever holds the pad.
 enum Driver {
     Bot(Box<Bot>),
+    Road(Box<slm_game::bot::Road>),
     Showcase(Box<Showcase>),
 }
 
 impl Driver {
     fn input(&mut self, game: &Game, dt: f32) -> InputFrame {
         match self {
+            Self::Road(road) => road.input(game, dt),
             Self::Bot(bot) => bot.input(game, dt),
             Self::Showcase(showcase) => showcase.input(game, dt),
         }
@@ -111,6 +113,9 @@ pub fn run(mut settings: Settings, scenario: Scenario, options: &Options) -> Res
             bail!("unknown checkpoint {name}; known: {}", known.join(", "));
         };
         game.debug_teleport(checkpoint);
+        if checkpoint.on_road() {
+            driver = Driver::Road(Box::new(slm_game::bot::Road::new(options.seed, checkpoint == slm_level::CheckpointId::Quarry)));
+        }
     }
 
     let started_after_prologue = game.finished();

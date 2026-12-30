@@ -1,6 +1,8 @@
 //! Heads-up display: almost nothing, almost never.
 
 mod combat;
+mod dialogue;
+mod quests;
 mod prompts;
 mod story;
 mod vitals;
@@ -102,6 +104,11 @@ impl Hud {
     }
 
     pub fn run(&mut self, cx: &mut HudCx<'_>) {
+        if cx.model.conversation.is_some() {
+            cx.canvas.snap = true;
+            dialogue::draw(cx);
+            return;
+        }
         cx.canvas.snap = false;
         self.combat.low_health(cx);
         self.combat.world_markers(cx);
@@ -109,6 +116,7 @@ impl Hud {
         cx.canvas.snap = true;
         self.vitals.run(cx);
         self.combat.boss(cx);
+        quests::draw(cx);
         letterbox(cx);
         self.story.run(cx);
     }

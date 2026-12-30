@@ -313,6 +313,12 @@ impl Camera {
         self.shot = Some((shot, 0.0));
     }
 
+    pub fn end_shot(&mut self) {
+        if let Some((shot, t)) = &mut self.shot {
+            *t = shot.blend_in + shot.hold + shot.blend_out * (1. - (*t / shot.blend_in.max(0.001)).min(1.));
+        }
+    }
+
     /// Kick from a hit, a landing or a shot; decays in well under a second.
     pub fn shake(&mut self, amount: f32) {
         self.trauma = (self.trauma + amount).min(1.0);

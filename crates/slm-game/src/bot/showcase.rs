@@ -86,6 +86,14 @@ struct Hands {
 }
 
 impl Showcase {
+    pub(super) fn quarry(seed: u64) -> Self {
+        Self {
+            encounter: Encounter::Quarry,
+            center: slm_level::road::YARD,
+            ..Self::new(Drill::Waves, seed)
+        }
+    }
+
     pub(super) fn relief(seed: u64) -> Self {
         Self {
             encounter: Encounter::Relief,

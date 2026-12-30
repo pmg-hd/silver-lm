@@ -479,6 +479,7 @@ pub fn restart(sim: &mut Sim) {
             _ if matches!(encounter, Encounter::Relief) => {
                 sim.enemies.post_relief(&mut sim.physics);
             }
+            _ if encounter == Encounter::Quarry => sim.enemies.remove(encounter, &mut sim.physics),
             _ if encounter == Encounter::Drones => sim.enemies.airfield(&mut sim.physics),
             _ => sim.enemies.spawn(encounter, &mut sim.physics),
         }

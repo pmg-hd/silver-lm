@@ -352,7 +352,7 @@ fn draw_weapons(
     };
     let load = &actor.loadout;
     match actor.kind {
-        ActorKind::Silver | ActorKind::Echo => {
+        ActorKind::Silver | ActorKind::Resident | ActorKind::Echo => {
             if load.sword_out > 0.5 {
                 sword("sword", s.hand_right, 1.0);
             }

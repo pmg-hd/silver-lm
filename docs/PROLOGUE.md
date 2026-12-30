@@ -79,7 +79,7 @@ off the cliff and swings out to show the gorge. The normal jump, grapple and lan
 run throughout. The aqueduct saves on touchdown. After the roll, the camera and controls
 belong to the player and the first chapter card appears. The broken bridge stays down.
 
-The current [Aqueduct Road](AURELIA.md#the-aqueduct-road) ends at the sluice. To preview
+The current [Aqueduct Road](AURELIA.md#the-aqueduct-road) continues through the sluice to the quarry. To preview
 the transition from the last escape checkpoint, use the normal headless bot.
 
 ```sh

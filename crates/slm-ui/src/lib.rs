@@ -555,6 +555,8 @@ mod tests {
         sources(&here.join("src"), &mut code);
         // The application words its own error messages.
         sources(&here.join("../silver/src"), &mut code);
+        // Dialogue branches and objective labels come from the simulation.
+        sources(&here.join("../slm-game/src/journey"), &mut code);
         let mut used: BTreeSet<String> = code
             .split('"')
             .filter(|s| {

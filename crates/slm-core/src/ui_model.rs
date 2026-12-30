@@ -130,6 +130,9 @@ pub struct Card {
 
 #[derive(Clone, Debug, Default)]
 pub struct HudModel {
+    pub conversation: Option<Conversation>,
+    pub quests: Vec<QuestView>,
+    pub contacts: Vec<Contact>,
     /// Available after collecting the weapons in the shrine.
     pub style: Option<crate::view::CombatStyle>,
     pub styles_unlocked: u8,
@@ -162,4 +165,45 @@ pub struct HudModel {
     pub flow: u32,
     /// The chain is long enough for the group finisher.
     pub finisher_ready: bool,
+}
+
+/// Text is localized at draw time, including when switching languages mid-conversation.
+#[derive(Clone,Debug)]
+pub struct Conversation {
+    pub notice: bool,
+    pub title: &'static str,
+    pub line: &'static str,
+    pub choices: Vec<&'static str>,
+    pub selected: usize,
+}
+
+#[derive(Clone,Debug)]
+pub struct QuestView {
+    pub distance: f32,
+    pub title: &'static str,
+    pub goals: Vec<Goal>,
+    pub target: Vec3,
+}
+
+#[derive(Clone,Debug)]
+pub struct Goal {
+    pub label: &'static str,
+    pub count: usize,
+    pub total: usize,
+}
+
+#[derive(Clone,Debug)]
+pub struct Contact {
+    pub at: Vec3,
+    pub label: &'static str,
+    pub nearby: bool,
+    pub icon: ContactIcon,
+}
+
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum ContactIcon {
+    Offer,
+    Report,
+    Item,
+    Idle,
 }

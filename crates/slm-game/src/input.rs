@@ -21,6 +21,9 @@ pub struct Controls {
     pub stick: Vec2,
     /// Stick in world space, relative to the camera.
     pub wish: Vec3,
+    blocked: bool,
+    menu_axis: bool,
+    raw_stick_y: f32,
     held: Buttons,
     pressed: Buttons,
     released: Buttons,
@@ -50,6 +53,9 @@ impl Controls {
             device: InputDevice::default(),
             stick: Vec2::ZERO,
             wish: Vec3::ZERO,
+            blocked: false,
+            menu_axis: false,
+            raw_stick_y: 0.,
             held: Buttons::empty(),
             pressed: Buttons::empty(),
             released: Buttons::empty(),
@@ -92,6 +98,10 @@ impl Controls {
         self.waiting_released |= input.released | (self.held - input.held);
         self.held = input.held;
         self.stick = input.move_axis.clamp_length_max(1.0);
+        self.raw_stick_y = self.stick.y;
+        if self.raw_stick_y.abs() < 0.32 {
+            self.menu_axis = false;
+        }
         for (i, stick) in self.press_stick.iter_mut().enumerate() {
             if pressed.bits() >> i & 1 == 1 {
                 *stick = self.stick;
@@ -102,6 +112,7 @@ impl Controls {
 
     /// Prepares the next simulation step.
     pub fn step(&mut self, camera_yaw: f32, dt: f32) {
+        self.blocked = false;
         self.pressed = std::mem::take(&mut self.waiting_pressed);
         self.released = std::mem::take(&mut self.waiting_released);
         let world = |stick: Vec2| {
@@ -152,7 +163,7 @@ impl Controls {
     }
 
     pub fn held(&self, button: Buttons) -> bool {
-        self.held.intersects(button)
+        !self.blocked && self.held.intersects(button)
     }
 
     pub fn pressed(&self, button: Buttons) -> bool {
@@ -256,6 +267,31 @@ impl Controls {
     }
 
     /// Forgets every buffered press (respawn, scripted moments).
+    /// One menu step per stick deflection, with hysteresis around the dead zone.
+    pub fn menu_direction(&mut self) -> i32 {
+        let y = self.raw_stick_y;
+        let moved = !self.menu_axis && y.abs() > 0.6;
+        self.menu_axis |= moved;
+        if self.pressed(Buttons::UI_UP) || (moved && y > 0.) {
+            -1
+        } else if self.pressed(Buttons::UI_DOWN) || (moved && y < 0.) {
+            1
+        } else {
+            0
+        }
+    }
+
+    /// Keep the physical held state so a held confirm never becomes a fresh jump.
+    pub fn consume_menu(&mut self) {
+        self.flush();
+        self.menu_axis |= self.raw_stick_y.abs() > 0.6;
+        self.blocked = true;
+        self.pressed = Buttons::empty();
+        self.released = Buttons::empty();
+        self.wish = Vec3::ZERO;
+        self.stick = Vec2::ZERO;
+    }
+
     pub fn flush(&mut self) {
         self.age = [f32::INFINITY; TRACKED];
         self.sprint_latch = false;

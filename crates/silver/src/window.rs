@@ -237,7 +237,9 @@ pub fn run(mut settings: Settings, scenario: Scenario) -> Result<()> {
 
         let size = window.size_in_pixels();
         let aspect = size.0 as f32 / size.1.max(1) as f32;
-        if playing && frame_input.pressed(Buttons::PAUSE) {
+        if playing && frame_input.pressed(Buttons::PAUSE)
+            && !(frame_input.pressed(Buttons::UI_BACK) && session.as_ref().is_some_and(|s| s.game.sim().journey.open()))
+        {
             ui.show(Screen::Pause);
         }
         if let Some(s) = &mut session {
@@ -254,7 +256,8 @@ pub fn run(mut settings: Settings, scenario: Scenario) -> Result<()> {
             for event in &view.events {
                 s.audio.event(event);
                 if *event == GameEvent::Checkpoint {
-                    let reached = s.game.sim().level.checkpoint;
+                    let sim = s.game.sim();
+                    let reached = (sim.level.checkpoint, sim.journey.progress, sim.player.vials);
                     progress = Some(reached);
                     preferences::save_progress(reached);
                     ui.offer_continue(true);
@@ -341,8 +344,8 @@ pub fn run(mut settings: Settings, scenario: Scenario) -> Result<()> {
                     ui.show(Screen::Playing);
                 }
                 UiCommand::Continue => {
-                    if let (Some(s), Some(checkpoint)) = (&mut session, progress) {
-                        s.game.debug_teleport(checkpoint);
+                    if let (Some(s), Some((checkpoint, quests, vials))) = (&mut session, progress) {
+                        s.game.continue_from(checkpoint, quests, vials);
                         s.stage.reset();
                     }
                     ui.show(Screen::Playing);

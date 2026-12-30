@@ -25,6 +25,7 @@ pub enum ActorKind {
     Drone,
     /// Soren Halberg.
     Soren,
+    Resident,
 }
 
 /// Stable identity of an actor between frames (animation state is keyed by it).

@@ -25,7 +25,9 @@ fn crates(sim: &mut Sim) -> Vec<Vec3> {
 /// In front of the crate that stands alone, looking at it.
 fn before_a_crate(distance: f32) -> Pad {
     let mut sim = clear_field();
-    let crate_ = crates(&mut sim)[0];
+    let crate_ = crates(&mut sim).into_iter()
+        .find(|p| slm_level::terrain::inside(p.x, p.z))
+        .expect("the isolated crate in the garden");
     let feet = slm_level::terrain::point(crate_.x, crate_.z + distance);
     Pad::new(sim_with(feet, 0.0, &[]))
 }
@@ -58,6 +60,16 @@ fn the_sword_takes_a_crate_apart() {
         assert!(at.y < floor + 1.0, "{piece:?} floats at {at}");
         assert!(velocity.length() < 0.2, "{piece:?} still moves: {velocity}");
     }
+}
+
+#[test]
+fn quarry_cargo_breaks_on_the_cutting_floor() {
+    let mut sim = clear_field();
+    let cargo = crates(&mut sim).into_iter().find(|p| p.z < slm_level::road::SLUICE).unwrap();
+    let feet = slm_level::road::point(cargo.x, cargo.z + 1.5);
+    let mut pad = Pad::new(sim_with(feet, 0., &[]));
+    cut_it_down(&mut pad);
+    assert_eq!(pad.count(|e| matches!(e, GameEvent::CrateBreak { .. })), 1);
 }
 
 #[test]

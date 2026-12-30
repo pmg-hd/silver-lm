@@ -81,7 +81,7 @@ fn unique_art() -> Canvas {
         // Crates break, so the simulation spawns them as props.
         .filter(|s| s.look != Look::Crate && module(s).is_none())
         // These colliders have custom geometry in the garden or at the sluice.
-        .filter(|s| !matches!(s.name, "court_tree" | "altar_crystal" | "sluice_gate"))
+        .filter(|s| !matches!(s.name, "court_tree" | "altar_crystal" | "sluice_gate" | "notice_board" | "quarry_face"))
         .map(dress::dress)
         .collect();
     let builders: [fn() -> Canvas; 6] = [
@@ -197,10 +197,11 @@ fn colonnades() -> Vec<garden::Grove> {
 
 /// Art that is drawn many times, or so far away that culling it in pieces would not pay off.
 fn repeated_art() -> Vec<garden::Grove> {
-    let builders: [fn() -> Vec<garden::Grove>; 6] = [
+    let builders: [fn() -> Vec<garden::Grove>; 7] = [
         colonnades,
         garden::plants,
         crate::valley::build,
+        crate::quarry::build,
         skyline::aqueducts,
         skyline::aurelia,
         || {

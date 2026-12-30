@@ -22,6 +22,7 @@ pub mod soren;
 mod trooper;
 mod warden;
 mod waves;
+mod quarry;
 
 use glam::Vec3;
 use slm_core::events::GameEvent;
@@ -59,10 +60,11 @@ pub enum Encounter {
     Warden,
     /// Whoever comes in `Scenario::Arena`. Never part of the prologue.
     Arena,
+    Quarry,
 }
 
 impl Encounter {
-    pub const ALL: [Encounter; 9] = [
+    pub const ALL: [Encounter; 10] = [
         Encounter::Vanguard,
         Encounter::Patrol,
         Encounter::Shield,
@@ -72,6 +74,7 @@ impl Encounter {
         Encounter::Relief,
         Encounter::Warden,
         Encounter::Arena,
+        Encounter::Quarry,
     ];
 
     /// Actors of an encounter are numbered from here.
@@ -87,6 +90,7 @@ impl Encounter {
             Self::Warden => 40,
             // Soren is 50.
             Self::Arena => 100,
+            Self::Quarry => 130,
         }
     }
 }
@@ -196,6 +200,7 @@ pub struct Enemies {
     tokens: Tokens,
     crowd: Crowd,
     waves: Waves,
+    quarry: quarry::Patrol,
     /// Where the player looks from, as of the last step.
     view: Option<ViewDir>,
     /// The last of a crowd fell in this step.
@@ -211,6 +216,7 @@ impl Enemies {
             tokens: Tokens::default(),
             crowd: Crowd::default(),
             waves: Waves::default(),
+            quarry: Default::default(),
             view: None,
             brawl_won: false,
             defeated: [false; Encounter::ALL.len()],
@@ -296,6 +302,10 @@ impl Enemies {
                     self.sentry(physics, encounter, id + i as u32, pos, std::f32::consts::PI);
                 }
             }
+            Encounter::Quarry => {
+                self.post_quarry(physics);
+                self.start_quarry(slm_level::road::YARD);
+            }
             Encounter::Relief => {
                 self.post_relief(physics);
                 self.open_relief();
@@ -365,10 +375,18 @@ impl Enemies {
     }
 
     pub(crate) fn post_relief(&mut self, physics: &mut Physics) {
-        let group = Encounter::Relief;
+        self.post_guards(physics, Encounter::Relief, waves::relief_posts());
+    }
+
+    fn post_guards(
+        &mut self,
+        physics: &mut Physics,
+        group: Encounter,
+        posts: impl IntoIterator<Item = Home>,
+    ) {
         self.remove(group, physics);
         self.defeated[group as usize] = false;
-        for (i, home) in waves::relief_posts().into_iter().enumerate() {
+        for (i, home) in posts.into_iter().enumerate() {
             let mut guard = Enemy::with_brain(
                 group.first_id() + i as u32,
                 ActorKind::Trooper,
@@ -378,7 +396,7 @@ impl Enemies {
                 physics,
             );
             guard.reserve = true;
-            guard.sentry = i >= slm_level::forecourt::POSTS.len();
+            guard.sentry = group == Encounter::Relief && i >= slm_level::forecourt::POSTS.len();
             guard.alert = false;
             guard.distracted = true;
             self.list.push(guard);
@@ -404,7 +422,7 @@ impl Enemies {
     }
 
     pub(crate) fn relief_waiting(&self) -> bool {
-        self.list.iter().any(|e| e.reserve)
+        self.list.iter().any(|e| e.encounter == Encounter::Relief && e.reserve)
     }
 
     /// The first patrol files in from the tents while she is still near the drill.
@@ -438,8 +456,16 @@ impl Enemies {
         }
     }
 
+    pub(crate) fn reset_quarry(&mut self, physics: &mut Physics) {
+        self.remove(Encounter::Quarry, physics);
+        self.defeated[Encounter::Quarry as usize] = false;
+    }
+
     /// Takes an encounter out of the level without a fight.
     pub fn remove(&mut self, encounter: Encounter, physics: &mut Physics) {
+        if encounter == Encounter::Quarry {
+            self.quarry = Default::default();
+        }
         if Encounter::Arena == encounter {
             self.waves.sent = 0;
         }
@@ -484,6 +510,9 @@ impl Enemies {
     /// After Silver was defeated: survivors go back to their places and heal, the fallen stay
     /// down. The Warden keeps the phase it had reached.
     pub fn retry(&mut self, physics: &mut Physics) {
+        if self.status(Encounter::Quarry) != Status::Defeated {
+            self.remove(Encounter::Quarry, physics);
+        }
         // Let the first group return when she reaches the forecourt again. Otherwise they would
         // charge all the way back to the camp checkpoint while she was getting to her feet.
         if matches!(
@@ -529,7 +558,9 @@ impl Enemies {
             Status::Fighting
         } else if self.alive(encounter) > 0 {
             Status::Unaware
-        } else if encounter == Encounter::Arena && self.awaiting_wave() {
+        } else if (encounter == Encounter::Arena && self.awaiting_wave())
+            || (encounter == Encounter::Quarry && self.quarry.waiting())
+        {
             // The last one is down and the next group is on its way.
             Status::Fighting
         } else if self.defeated[encounter as usize] || self.of(encounter).next().is_some() {
@@ -583,6 +614,9 @@ impl Enemies {
         dt: f32,
     ) {
         self.tokens.rest = (self.tokens.rest - dt).max(0.0);
+        if self.quarry.waiting() && !prey.out {
+            self.reinforce_quarry(prey.center, dt);
+        }
         if self.awaiting_wave() && !prey.out {
             self.send_wave(Some(&prey), physics, dt);
         }
@@ -639,6 +673,9 @@ impl Enemies {
             .collect();
         for (squad, from, clue) in calls {
             for enemy in &mut self.list {
+                if enemy.encounter == Encounter::Quarry && enemy.reserve {
+                    continue;
+                }
                 // Both details guard the same gate. A call can cross the camp perimeter,
                 // but never pull soldiers through the seals of a different courtyard.
                 let gate = |e| matches!(e, Encounter::Camp | Encounter::Relief);

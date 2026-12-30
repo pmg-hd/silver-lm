@@ -1,8 +1,8 @@
 # Aurelia — the road and the river town
 
-The first playable stretch after the [prologue](PROLOGUE.md#beats) reaches the sluice
-on the aqueduct. The rest of the approach, the town and the field quests described below
-are planned. The valley west of town is a separate design area.
+The first playable stretch after the [prologue](PROLOGUE.md#beats) connects the
+aqueduct and the stonecutters’ yard. The rest of the approach, the town and the
+field quests described below are planned.
 
 ## The Aqueduct Road
 
@@ -10,11 +10,39 @@ The title plays over the balcony. The echoes fade, Silver speaks, runs and jumps
 the ledge. She catches the ring under a ruined arch and releases it above the river.
 The player takes over on the aqueduct after her landing roll. Continue starts here too.
 
-The temple, the gorge and the first four spans of the road share one scene. The
-distant town is a scenic model. Decide how to load the walkable town when its
-approach is built. The closed sluice marks the current end of the playable road.
+The current regions share a scene. The 56 m aqueduct opens onto a 116 m long
+quarry with a winding descent, two hoists and a level cutting floor. Both use
+the same coordinates for art and collision. Crossing the sluice in either
+direction updates the checkpoint. The distant town is still scenery. Future
+regions can load during their approaches.
 
-### Beyond the sluice (planned)
+### The two notices
+
+The board on the right holds two notices. Iria, the keeper, stands on the
+opposite side of the road. Both jobs are optional and can run together.
+
+| Notice | First contact | Goals | Payment from Iria |
+| --- | --- | --- | --- |
+| Clear passage | Accept at the board | Defeat the seven soldiers in two groups of three and four | Two vials |
+| The sluice light | Follow the notice to Iria or ask her directly | Collect the lens and prism in either order | One vial |
+
+The guard count follows the fight. Retreating to the sluice resets an unfinished
+fight. A cleared yard stays clear, even when Silver takes the job afterwards.
+Each part, completed fight and payment is saved with the checkpoint. Older saves
+start with both notices available.
+
+The shared geography lives in `slm-level/src/road.rs`. The plants, cranes and board
+live in `slm-world/src/quarry.rs`. Dialogue branches, quest state and the interactions
+are in `slm-game/src/journey/`. The HUD renders those models in `slm-ui/src/hud/`.
+Only localization keys cross that boundary. The headless driver for the round trip
+uses the same controls as a player.
+
+```sh
+cargo test -p slm-game --test road
+cargo run -p silver -- --headless --lang es --checkpoint Aqueduct --seconds 80 --every 30 --out target/road
+```
+
+### Later stretches and planned staging
 
 As the way opens, the lamps go dark **from the temple down to the bridge**. A single
 warm light comes back on at the far end. It starts to move. Follow the water all the
@@ -43,7 +71,7 @@ with boots, a whistle or a shed door opening. Keep all styles available. Avoid a
 arena gates and a boss. Save at each approach and after the sluice. A retry restores that fight's
 starting resources. Never send pursuers across the orchard boundary or replay cleared waves on return.
 
-### The first conversation
+### The conversation at the south bridge (planned)
 
 At the bridge the lamplighter has both hands full. She holds out a box of matches and asks
 Silver to shield the flame from the wind. She has no idea who Silver is. The player can help,

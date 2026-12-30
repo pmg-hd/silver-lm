@@ -114,6 +114,16 @@ impl Physics {
     }
 
     fn add_terrain(&mut self) {
+        let (vertices, indices) = slm_level::road::mesh();
+        self.add(
+            ColliderBuilder::trimesh(vertices, indices).expect("road mesh"),
+            group::STATIC,
+            ColliderInfo {
+                kind: ColliderKind::Terrain,
+                surface: SurfaceKind::Dirt,
+                runnable: false,
+            },
+        );
         let (vertices, indices) = terrain::mesh();
         let (skirt_vertices, skirt_indices) = skirt(&vertices, &indices);
         for (kind, vertices, indices) in [
@@ -220,6 +230,11 @@ impl Physics {
         let info = self.info(handle);
         if info.kind != ColliderKind::Terrain {
             return info.surface;
+        }
+        if point.z <= slm_level::road::SLUICE {
+            let path = (point.x - slm_level::road::trail(point.z)).abs() < 3.;
+            let yard = (point.z - slm_level::road::YARD.z).abs() < 16.;
+            return if path || yard { SurfaceKind::Dirt } else { SurfaceKind::Grass };
         }
         let worn = terrain::FLATS
             .iter()

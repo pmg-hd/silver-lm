@@ -6,9 +6,12 @@
 //! Steps either go somewhere or hand over to a brain: [`fight`] or [`stealth`].
 
 mod fight;
+mod road;
 mod route;
 mod showcase;
 mod stealth;
+
+pub use road::Road;
 
 use glam::{Vec2, Vec3};
 use slm_core::events::GameEvent;
@@ -116,6 +119,7 @@ impl Step {
             Encounter::Guardian => "fight the guardian",
             Encounter::Drones => "fight the drones",
             Encounter::Camp => "fight the camp",
+            Encounter::Quarry => "clear the quarry",
             Encounter::Relief => "fight the relief",
             Encounter::Warden => "fight the Warden",
             Encounter::Arena => "fight in the arena",

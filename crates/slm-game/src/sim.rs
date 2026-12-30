@@ -45,6 +45,7 @@ pub struct Sim {
     pub rescue: Rescue,
     pub director: Director,
     pub story: Story,
+    pub journey: crate::journey::Journey,
     pub events: Vec<GameEvent>,
     pub atmosphere: Atmosphere,
     /// Requests of lock-on and aiming for the camera.
@@ -93,6 +94,7 @@ impl Sim {
             rescue,
             director: Director::new(),
             story: Story::default(),
+            journey: Default::default(),
             events: Vec::new(),
             atmosphere: Atmosphere::default(),
             camera_ask: CameraAsk::default(),
@@ -145,6 +147,11 @@ impl Sim {
             self.walk_to_horizon(dt);
         } else {
             self.controls.step(view.yaw, dt * haste);
+            if self.level.checkpoint.on_road() && !self.scenario.is_arena() {
+                let mut journey = std::mem::take(&mut self.journey);
+                journey.step(self);
+                self.journey = journey;
+            }
         }
         if !self.begun {
             self.controls.flush();
@@ -170,7 +177,8 @@ impl Sim {
         self.combat.begin();
         self.player.timing_assist = self.gameplay.timing_assist;
         let brawl =
-            self.scenario.is_arena() || self.enemies.status(Encounter::Relief) == Status::Fighting;
+            self.scenario.is_arena() || self.enemies.status(Encounter::Quarry) == Status::Fighting
+            || self.enemies.status(Encounter::Relief) == Status::Fighting;
         self.player.select_style(&mut self.controls, brawl);
         self.player.step(&mut Ctx {
             dt: dt * haste,
@@ -277,7 +285,7 @@ impl Sim {
         // The arena is no part of the journey, and must not be saved as if it were.
         let journey = !self.scenario.is_arena();
         if journey && under.is_some() && !duelling && self.level.reach_checkpoint(feet) {
-            if self.level.checkpoint == CheckpointId::Aqueduct {
+            if self.level.checkpoint.on_road() {
                 self.level.end_escape();
             }
             self.events.push(GameEvent::Checkpoint);
@@ -485,6 +493,7 @@ impl Sim {
 
     /// `camera_yaw` turns the camera as well; otherwise it keeps looking where the player left it.
     fn put_back(&mut self, spot: Spot, camera_yaw: Option<f32>) {
+        self.journey.close();
         if self.finale.take().is_some() {
             self.story = Story::default();
             self.story.start_from(self.level.checkpoint);
@@ -504,7 +513,7 @@ impl Sim {
     /// Pause menu: back to the last checkpoint, healthy.
     pub fn restart_checkpoint(&mut self) {
         let spot = self.checkpoint_spot();
-        if self.level.checkpoint == CheckpointId::Aqueduct {
+        if self.level.checkpoint.on_road() {
             self.level.end_escape();
         } else {
             self.level.restore_bridge();
@@ -532,6 +541,8 @@ impl Sim {
             };
             order(id) >= order(other)
         };
+        self.journey = Default::default();
+        self.enemies.reset_quarry(&mut self.physics);
         self.level.checkpoint = id;
         self.level.pod_open = 1.0;
         if past(CheckpointId::Arcade) {
@@ -561,7 +572,7 @@ impl Sim {
         }
         if past(CheckpointId::EscapeStart) {
             self.enemies.skip(Encounter::Warden, &mut self.physics);
-            if id == CheckpointId::Aqueduct {
+            if id.on_road() {
                 self.level.end_escape();
             } else {
                 self.level.start_escape(&mut self.events);

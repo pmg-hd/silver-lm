@@ -493,8 +493,15 @@ impl LevelState {
         }
     }
 
-    /// Checkpoints only ever move forward. Returns true on a new one.
+    /// The temple is linear. Beyond it, crossing back through the sluice also saves.
     pub fn reach_checkpoint(&mut self, feet: Vec3) -> bool {
+        if self.checkpoint == CheckpointId::Quarry
+            && feet.z > slm_level::road::SLUICE + 3.
+            && self.layout.checkpoints.iter().any(|c| c.id == CheckpointId::Aqueduct && c.zone.contains(feet))
+        {
+            self.checkpoint = CheckpointId::Aqueduct;
+            return true;
+        }
         let order = |id| self.layout.checkpoints.iter().position(|c| c.id == id);
         let current = order(self.checkpoint);
         let reached = self

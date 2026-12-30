@@ -93,7 +93,7 @@ fn first_after(id: CheckpointId) -> Moment {
         CheckpointId::Hall => Moment::Hall,
         CheckpointId::EscapeStart | CheckpointId::EscapeMiddle => Moment::BridgeSwing,
         CheckpointId::EscapeSwing => Moment::Tower,
-        CheckpointId::Aqueduct => Moment::Finale,
+        CheckpointId::Aqueduct | CheckpointId::Quarry => Moment::Finale,
     }
 }
 
@@ -140,7 +140,7 @@ impl Story {
     /// `first` is the index of the first event of this step.
     pub fn step(&mut self, sim: &mut Sim, first: usize, dt: f32) {
         self.clock += dt;
-        if sim.has_begun() {
+        if sim.has_begun() && !self.finished {
             self.listen(sim, first);
             self.places(sim);
             self.battles(sim, first, dt);
@@ -192,7 +192,7 @@ impl Story {
     /// The player starts from a checkpoint (debugging, or a restart after the story moved on).
     pub fn start_from(&mut self, id: CheckpointId) {
         self.departure = None;
-        self.finished = id == CheckpointId::Aqueduct;
+        self.finished = id.on_road();
         let next = first_after(id);
         self.told
             .extend(Moment::ALL.into_iter().filter(|m| *m < next));

@@ -15,6 +15,7 @@
 
 pub mod metrics;
 pub mod terrain;
+pub mod road;
 
 /// Z coordinates shared by the causeway, its lights and the two runners (bot and echo).
 pub mod causeway {
@@ -248,6 +249,7 @@ pub enum CheckpointId {
     EscapeMiddle,
     EscapeSwing,
     Aqueduct,
+    Quarry,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -610,11 +612,7 @@ fn build() -> Layout {
     for x in [[-6.0, -1.4], [1.4, 6.0]] {
         b.aabb("tower_rail", Railing, x, [12.0, 12.95], [-348.0, -347.6]);
     }
-    b.aabb("sluice_gate", Wall, [-3.6, 3.6], [AQUEDUCT_Y, AQUEDUCT_Y + 6.8], [-432.0, -431.2]);
-    b.floor("aqueduct", [-3.5, 3.5], [-432.0, -376.0], AQUEDUCT_Y, 1.2);
-    for x in [[-3.5, -3.1], [3.1, 3.5]] {
-        b.aabb("channel_wall", Railing, x, [AQUEDUCT_Y, AQUEDUCT_Y + 0.8], [-432.0, -376.0]);
-    }
+    road::build(&mut b);
     for x in [-5.0, 5.0] {
         for z in [-335.0, -346.0] {
             b.drum("tower_column", Column, Vec3::new(x, 12.0, z), 0.5, 6.5);
@@ -717,6 +715,7 @@ fn build() -> Layout {
         point(CheckpointId::EscapeMiddle, slab(-275.0, -280.0, 4.0), [0.0, 4.0, -276.5]),
         point(CheckpointId::EscapeSwing, slab(-311.0, -317.5, 4.5), [0.0, 4.5, -312.5]),
         point(CheckpointId::Aqueduct, slab(-376.0, -432.0, AQUEDUCT_Y), [0.0, AQUEDUCT_Y, -390.0]),
+        road::checkpoint(),
     ];
 
     Layout {
@@ -781,6 +780,7 @@ pub const AQUEDUCT_RING: Vec3 = Vec3::new(0.4, 6.5, -367.0);
 
 /// Height under which a fall is a failure for a given `z`.
 pub fn kill_height(z: f32) -> f32 {
+    if z <= road::SLUICE { return -19.; }
     if (-184.0..=-104.0).contains(&z) { -9.0 } else { -13.0 }
 }
 
@@ -928,7 +928,10 @@ mod tests {
             });
             let on_ground = terrain::inside(c.spawn.x, c.spawn.z)
                 && (terrain::height(c.spawn.x, c.spawn.z) - c.spawn.y).abs() < 0.06;
-            assert!(on_solid || on_bridge || on_ground, "{:?} floats", c.id);
+            let on_road = (road::END..=road::SLUICE).contains(&c.spawn.z)
+                && c.spawn.x.abs() <= road::HALF
+                && (road::height(c.spawn.x, c.spawn.z) - c.spawn.y).abs() < 0.06;
+            assert!(on_solid || on_bridge || on_ground || on_road, "{:?} floats", c.id);
         }
     }
 }

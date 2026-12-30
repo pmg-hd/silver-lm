@@ -75,6 +75,9 @@ impl Snapshot {
         let beams = player.beam_view().into_iter().chain(sim.director.beams());
         let mut hud = crate::hud::model(sim);
         crate::combat::fill_hud(sim, &mut hud);
+        if sim.level.checkpoint.on_road() && sim.finale.is_none() && !sim.scenario.is_arena() {
+            sim.journey.present(sim, &mut hud, &mut actors, &mut props);
+        }
         let mut rubs: Vec<Rub> = player.rub(&sim.physics).into_iter().collect();
         rubs.extend(sim.combat.rub(&sim.physics));
         sim.debris.rubs(&sim.physics, &mut rubs);

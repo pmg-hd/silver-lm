@@ -256,28 +256,6 @@ fn landing() -> Canvas {
     }
     let gate = at(Vec3::new(0., slm_level::AQUEDUCT_Y, -431.6));
     arched_wall(&mut c, gate, 3.6, 6.8, 0.4, 2.6, 3.8);
-    for i in -6..=6 {
-        let x = i as f32 * 0.4;
-        let end = 3.88 + (2.6f32.powi(2) - x * x).sqrt();
-        slab(
-            &mut c,
-            Mat::Copper,
-            gate,
-            Vec3::new(x - 0.05, 0., -0.06),
-            Vec3::new(x + 0.05, end, 0.06),
-            Vec3::ONE,
-        );
-    }
-    for y in [0.3, 2.5, 3.8] {
-        slab(
-            &mut c,
-            Mat::Gold,
-            gate,
-            Vec3::new(-2.6, y, -0.08),
-            Vec3::new(2.6, y + 0.12, 0.1),
-            Vec3::ONE,
-        );
-    }
     let r = &mut Rng::new(739);
     for side in [-1., 1.] {
         for z in [-377., -391., -405., -419., -430.8] {

@@ -6,7 +6,10 @@ pistols among clifftop ruins, written in Rust with SDL3, wgpu and rapier3d.
 This repository currently holds the first milestone: **the prologue, _The Temple of Dawn_**, a playable
 introduction that teaches every basic move without pausing the game or stopping to explain a button.
 The closing shot continues into [the Aqueduct Road](docs/AURELIA.md#the-aqueduct-road).
-Silver saves on landing and can explore the first four spans up to the closed sluice.
+Silver saves on landing. Follow the aqueduct to the bounty board, talk to Iria and
+walk through the sluice to the quarry. Both jobs are optional. Use E or D-pad down
+to interact, W/S, arrows or the left stick to choose, Enter or A to confirm and
+Esc or B to leave.
 
 *Created by Pablo Medina. Code under the [MIT licence](LICENSE).*
 

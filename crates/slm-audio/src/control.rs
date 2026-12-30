@@ -769,6 +769,7 @@ impl AudioControl {
             }
             ActorKind::Trooper | ActorKind::Soren => self.play(at(Sfx::DeathTrooper, pos)),
             ActorKind::Drone => self.play(at(Sfx::DeathDrone, pos)),
+            ActorKind::Resident => {},
             ActorKind::Echo => self.play(at(Sfx::EchoFulfilled, pos)),
             ActorKind::Silver => self.play(inside(Sfx::Down).exact()),
         }

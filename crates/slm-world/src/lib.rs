@@ -20,6 +20,7 @@ mod sanctum;
 mod scene;
 mod skyline;
 mod valley;
+mod quarry;
 mod temple;
 
 use glam::{Mat4, Vec3};

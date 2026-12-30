@@ -56,10 +56,11 @@ impl Content {
             || rayon::join(slm_world::build_static, build_props),
             || -> Result<_> {
                 let clips = ClipLibrary::load()?;
-                let characters = CHARACTERS
+                let mut characters = CHARACTERS
                     .iter()
                     .map(|(kind, path)| Ok((*kind, CharacterAsset::load(path)?)))
                     .collect::<Result<Vec<_>>>()?;
+                characters.push((ActorKind::Resident, keeper()?));
                 let mut weapons = HashMap::new();
                 weapons.insert("holster".to_owned(), slm_world::pistol_holster());
                 for file in ["models/weapons.glb", "models/enemy_weapons.glb"] {
@@ -440,7 +441,7 @@ impl Stage {
                     attach("warden_shield", sockets.forearm_left, actor.fx);
                 }
             }
-            ActorKind::Drone => {}
+            ActorKind::Drone | ActorKind::Resident => {}
         }
 
         Self::advance_trail(puppet, &sockets, load.blade_trail, dt);
@@ -663,4 +664,28 @@ mod tests {
         assert_eq!(mix_rigid(a, b, 0.0), a);
         assert_eq!(mix_rigid(a, b, 1.0), b);
     }
+}
+
+fn keeper() -> Result<CharacterAsset> {
+    use slm_core::people::{Look, Worn, Paint};
+    let piece = |name, color| Worn::new(name, Paint::hex(color), Paint::hex(0xede2be), Paint::hex(0xeeba69));
+    let mut resident = slm_anim::people::Wardrobe::load()?.dress(&Look {
+        hair: "braid".into(),
+        brows: "soft".into(),
+        worn: vec![
+            piece("top:work", 0x308782),
+            piece("bottom:work", 0x26364c),
+            piece("shoes:ankle", 0x653928),
+            piece("extra:tool_belt", 0x783b21),
+            piece("extra:earrings", 0xefba64),
+        ],
+        ..Look::default()
+    })?;
+    // The resident kit's moving lip and eyelid contours cross the ink hull at portrait range.
+    for part in &mut resident.model.parts {
+        if part.material.shading == slm_core::material::Shading::Face {
+            part.material.outline = 0.;
+        }
+    }
+    Ok(resident)
 }

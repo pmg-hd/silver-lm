@@ -49,7 +49,10 @@ fn elevation(p: Vec2) -> f32 {
     // Leave the collision deck clear and join the hillside at the sluice.
     let deck =
         smoothstep(13., 4., x.abs()) * smoothstep(-450., -431., z) * smoothstep(-354., -376., z);
-    y.max(approach).min(145. - 154. * deck)
+    let gorge = y.max(approach).min(145. - 154. * deck);
+    // Cut a basin under the playable quarry, leaving its independent shoreline exposed.
+    let basin = smoothstep(53.,34.,x.abs()) * smoothstep(-416.,-432.,z) * smoothstep(-566.,-548.,z);
+    gorge.min(170. - basin*202.)
 }
 
 fn canopy() -> Canvas {
@@ -118,6 +121,7 @@ pub fn build() -> Vec<Grove> {
                 smoothstep(87., 140., y + patch * 21.),
             );
         v.color = tint.extend(1.).to_array();
+        if x.abs()<37. && (-552.0..=-428.0).contains(&z) {continue;}
         // Talus at the foot of the crags. Mix shrubs into the sheltered,
         // gentler banks without putting any on the masonry or in the river.
         if z < -350. && z > -535. && x.abs() < 78. && x.abs() > 7. && y > -28. {

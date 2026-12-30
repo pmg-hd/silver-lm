@@ -1,0 +1,99 @@
+//! Persistent facts are separate from the encounter's transient headcount.
+use serde::{Deserialize, Serialize};
+use slm_core::ui_model::{Goal, QuestView};
+use slm_level::road::{KEEPER, LENS, POSTS, PRISM, YARD};
+
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Stage {
+    #[default]
+    Available,
+    Referred,
+    Active,
+    Paid,
+}
+
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Progress {
+    pub bounty: Stage,
+    pub lamp: Stage,
+    pub lens: bool,
+    pub prism: bool,
+    pub cleared: bool,
+}
+
+impl Progress {
+    pub fn bounty_ready(self) -> bool {
+        self.bounty == Stage::Active && self.cleared
+    }
+    pub fn lamp_ready(self) -> bool {
+        self.lamp == Stage::Active && self.lens && self.prism
+    }
+    pub fn tracks(self, losses: usize, feet: glam::Vec3) -> Vec<QuestView> {
+        let mut list = vec![];
+        let mut track = |title, goals, target| {
+            list.push(QuestView {
+                title,
+                goals,
+                target,
+                distance: feet.distance(target),
+            })
+        };
+        let return_to_iria = || Goal {
+            label: "job.return",
+            count: 0,
+            total: 1,
+        };
+        if self.bounty == Stage::Active {
+            let mut goals = vec![Goal {
+                label: "job.guards",
+                count: if self.cleared { POSTS.len() } else { losses },
+                total: POSTS.len(),
+            }];
+            if self.cleared {
+                goals.push(return_to_iria());
+            }
+            track(
+                "job.bounty",
+                goals,
+                if self.cleared { KEEPER } else { YARD },
+            );
+        }
+        if self.lamp == Stage::Referred {
+            track(
+                "job.lamp",
+                vec![Goal {
+                    label: "job.ask",
+                    count: 0,
+                    total: 1,
+                }],
+                KEEPER,
+            );
+        }
+        if self.lamp == Stage::Active {
+            let mut goals = vec![
+                Goal {
+                    label: "job.lens",
+                    count: self.lens as usize,
+                    total: 1,
+                },
+                Goal {
+                    label: "job.prism",
+                    count: self.prism as usize,
+                    total: 1,
+                },
+            ];
+            if self.lamp_ready() {
+                goals.push(return_to_iria());
+            }
+            let target = match (self.lens, self.prism) {
+                (true, true) => KEEPER,
+                (true, false) => PRISM,
+                (false, false) if feet.distance(PRISM) < feet.distance(LENS) => PRISM,
+                _ => LENS,
+            };
+            track("job.lamp", goals, target);
+        }
+        list
+    }
+}

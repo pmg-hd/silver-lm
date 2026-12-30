@@ -36,7 +36,7 @@ pub enum Bearing {
 impl Bearing {
     pub fn of(kind: ActorKind) -> Self {
         match kind {
-            ActorKind::Silver | ActorKind::Echo => Bearing::Heroine,
+            ActorKind::Silver | ActorKind::Echo | ActorKind::Resident => Bearing::Heroine,
             ActorKind::Guardian | ActorKind::Warden => Bearing::Colossus,
             ActorKind::Trooper | ActorKind::Drone => Bearing::Soldier,
             ActorKind::Soren => Bearing::Gentleman,

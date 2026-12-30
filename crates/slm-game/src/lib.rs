@@ -16,6 +16,7 @@ pub mod grapple;
 pub mod hud;
 pub mod input;
 pub mod level;
+pub mod journey;
 pub mod motor;
 pub mod physics;
 pub mod player;
@@ -111,7 +112,7 @@ impl Game {
         } else {
             self.sim.controls.pause();
         }
-        if self.sim.finale.is_none() {
+        if self.sim.finale.is_none() && !self.sim.journey.open() {
             self.sim.camera.look(input.look.x, input.look.y);
             self.sim.director.looked(input.look);
         }
@@ -221,6 +222,19 @@ impl Game {
     /// Read access to the simulation, for the bot, tests and tools.
     pub fn sim(&self) -> &Sim {
         &self.sim
+    }
+
+    /// Restore quest facts before capturing the first frame after Continue.
+    pub fn continue_from(&mut self, id: CheckpointId, progress: journey::Progress, vials: u8) {
+        self.sim.teleport(id);
+        if id.on_road() {
+            self.sim.journey.progress = progress;
+            self.sim.player.vials = vials;
+            if progress.cleared {
+                self.sim.enemies.skip(enemies::Encounter::Quarry, &mut self.sim.physics);
+            }
+        }
+        self.resync();
     }
 
     // --- Debugging ----------------------------------------------------------------------------
