@@ -36,6 +36,9 @@ bones each parented to the previous one:
 The glTF material name selects the shading model by prefix: `skin_`, `face_`, `hair_`, `cloth_`,
 `metal_`, `crystal_`, `emissive_`, `stone_`. Factors, textures and vertex colours are read from the
 file. Vertex colour alpha is the outline width multiplier.
+Keep the material names `face_eye` (Silver's eye caps) and `face_iris` (separate irises)
+for painted eyes. The face shader uses finer texture sampling and local contrast on
+these materials in close shots and returns to ordinary filtering at a distance.
 
 ## Facial shapes
 

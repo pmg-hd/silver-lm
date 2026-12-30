@@ -70,6 +70,10 @@ fn two_punches_a_kick_then_the_blade() {
         if step < 3 {
             assert_eq!(pad.motion(), Motion::Melee { step });
             assert_eq!(blade, 0.0);
+            assert_eq!(
+                pad.count(|e| matches!(e, GameEvent::MeleeSwing { combo } if *combo == step)),
+                1
+            );
         } else {
             assert_eq!(pad.motion(), Motion::Light { step });
             assert_eq!(blade, 1.0);

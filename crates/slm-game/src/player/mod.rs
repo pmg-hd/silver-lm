@@ -725,7 +725,7 @@ impl Player {
         controls.sprint() && !self.exhausted && !self.guns.aiming
     }
 
-    fn stamina_step(&mut self, ctx: &Ctx) {
+    fn stamina_step(&mut self, ctx: &mut Ctx) {
         let exerting = match self.state {
             State::Ground => self.speed() > slm_level::metrics::RUN_SPEED,
             State::Swim | State::Dive { .. } => self.speed() > 0.5,
@@ -737,6 +737,9 @@ impl Player {
             self.exhausted = self.stamina == 0.0;
         } else if self.stamina_delay > 0.0 {
             self.stamina_delay -= ctx.dt;
+            if self.stamina_delay <= 0.0 && self.stamina < 0.4 && !self.submerged {
+                ctx.events.push(GameEvent::CatchBreath);
+            }
         } else {
             self.stamina = (self.stamina + ctx.dt / 3.0).min(1.0);
             self.exhausted &= self.stamina < 0.3;

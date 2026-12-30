@@ -207,6 +207,13 @@ fn sprint_uses_stamina_only_in_motion_and_recovers_after_exhaustion() {
     pad.stick = Vec2::ZERO;
     pad.hold(Buttons::empty(), 3.7);
     assert_eq!(pad.game.sim().player.stamina, 1.0);
+    assert_eq!(
+        pad.events
+            .iter()
+            .filter(|e| **e == GameEvent::CatchBreath)
+            .count(),
+        1
+    );
     pad.stick = FORWARD;
     pad.hold(Buttons::SPRINT, 0.3);
     assert!(
@@ -215,6 +222,16 @@ fn sprint_uses_stamina_only_in_motion_and_recovers_after_exhaustion() {
         pad.motion(),
         pad.pos()
     );
+}
+
+#[test]
+fn a_short_dash_does_not_leave_silver_out_of_breath() {
+    let mut pad = arena();
+    pad.stick = FORWARD;
+    pad.hold(Buttons::SPRINT, 0.5);
+    pad.stick = Vec2::ZERO;
+    pad.hold(Buttons::empty(), 1.5);
+    assert!(!pad.events.contains(&GameEvent::CatchBreath));
 }
 
 #[test]

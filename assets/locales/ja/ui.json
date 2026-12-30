@@ -141,6 +141,8 @@
   "options.music.help": "探索、潜伏、戦闘、水中など、状況に合わせて音楽が変化します。",
   "options.effects": "効果音",
   "options.effects.help": "足音、剣、水、風、機械などの音です。",
+  "options.voice": "シルヴァの声",
+  "options.voice.help": "シルヴァの掛け声や息づかいの音量です。「効果音」の音量にも連動します。",
   "options.interface": "システム音",
   "options.interface.help": "メニューの音です。",
   "options.mouse_sensitivity": "マウス感度",

@@ -57,6 +57,13 @@ pub struct AudioControl {
     since_chime: f32,
     since_sample: f32,
     effects_volume: f32,
+    voice_volume: f32,
+    /// The strongest vocal reaction requested this frame, e.g. a plunge over its landing.
+    pending_effort: Option<Ask>,
+    last_effort: Option<Sfx>,
+    since_effort: f32,
+    cry_rest: f32,
+    submerged: bool,
     /// Seconds until the place makes a small sound of its own.
     next_life: f32,
     /// What was sliding in the last frame.
@@ -135,6 +142,12 @@ impl AudioControl {
     ) -> Self {
         Self {
             effects_volume: settings.effects,
+            voice_volume: settings.voice,
+            pending_effort: None,
+            last_effort: None,
+            since_effort: f32::INFINITY,
+            cry_rest: 0.0,
+            submerged: false,
             since_sample: f32::INFINITY,
             shared,
             outbox,
@@ -159,13 +172,14 @@ impl AudioControl {
         }
     }
 
-    /// Call once per frame.
+    /// Call once per frame after its events, so only one vocal reaction wins.
     pub fn update(&mut self, state: &AudioState, dt: f32) {
         self.shared.publish(state);
         self.state = *state;
         self.since_perfect += dt;
         self.since_chime += dt;
         self.since_sample += dt;
+        self.finish_effort(dt);
         if !state.paused {
             self.next_life -= dt;
             if self.next_life <= 0.0 {
@@ -177,7 +191,15 @@ impl AudioControl {
     /// Returns true when the volume of the effects is among what changed.
     pub fn set_settings(&mut self, settings: &AudioSettings) -> bool {
         self.shared.publish_volumes(settings);
-        std::mem::replace(&mut self.effects_volume, settings.effects) != settings.effects
+        let effects_changed =
+            std::mem::replace(&mut self.effects_volume, settings.effects) != settings.effects;
+        let voice_changed =
+            std::mem::replace(&mut self.voice_volume, settings.voice) != settings.voice;
+        if voice_changed && !effects_changed && settings.voice > 0.0 && self.since_sample > 0.55 {
+            self.since_sample = 0.0;
+            self.play(inside(Sfx::SilverEffort).exact());
+        }
+        effects_changed
     }
 
     /// A cut on metal, so that the volume of the effects can be judged from the menu. Dragging the
@@ -202,15 +224,79 @@ impl AudioControl {
         self.play(inside(sfx).exact());
     }
 
+    fn reset_efforts(&mut self) {
+        self.submerged = false;
+        self.pending_effort = None;
+        self.last_effort = None;
+        self.since_effort = f32::INFINITY;
+        self.cry_rest = 0.0;
+    }
+
+    /// Keep breathing, acrobatics and combat on one timeline. Ordinary swings leave
+    /// enough room for the finisher, even if multiple enemies are struck at once.
+    fn effort(&mut self, sfx: Sfx, gain: f32) {
+        if self
+            .pending_effort
+            .as_ref()
+            .is_none_or(|old| old.sfx.spec().priority < sfx.spec().priority)
+        {
+            self.pending_effort = Some(inside(sfx).gain(gain));
+        }
+    }
+
+    fn finish_effort(&mut self, dt: f32) {
+        let pending = self.pending_effort.take();
+        if self.state.area == MusicArea::Title {
+            self.reset_efforts();
+            return;
+        }
+        if self.state.paused {
+            return;
+        }
+        self.since_effort += dt;
+        self.cry_rest -= dt;
+        let Some(mut ask) = pending else { return };
+        let hurt = ask.sfx == Sfx::SilverHurt;
+        if self.submerged || (!hurt && (self.state.health <= 0.0 || self.state.stealth > 0.2)) {
+            return;
+        }
+        // Alternate loud cries with lighter efforts during a run of throws and finishers.
+        if ask.sfx == Sfx::SilverCry && self.cry_rest > 0.0 {
+            ask.sfx = Sfx::SilverEffort;
+        }
+        let rest = match ask.sfx {
+            Sfx::SilverHurt if self.last_effort != Some(Sfx::SilverHurt) => 0.0,
+            Sfx::SilverHurt => 0.8,
+            _ if self.last_effort == Some(Sfx::SilverGasp) => 1.25,
+            Sfx::SilverCry => 0.50,
+            Sfx::SilverGasp => 0.65,
+            Sfx::SilverBreath => 1.45,
+            _ => 1.1,
+        };
+        if self.since_effort < rest {
+            return;
+        }
+        if ask.sfx == Sfx::SilverCry {
+            self.cry_rest = self.range(2.8, 4.3);
+        }
+        self.last_effort = Some(ask.sfx);
+        self.since_effort = 0.0;
+        // The takes carry most of the variation. Keep pitch within a third of a semitone.
+        ask.loose = 0.35;
+        self.play(ask);
+    }
+
     pub fn event(&mut self, event: &GameEvent) {
         match *event {
             // Heard through `footfall`, in step with the picture.
             GameEvent::Footstep { .. } => {}
             GameEvent::Jump { pos, surface } => {
+                self.effort(Sfx::SilverEffort, 1.0);
                 self.play(at(sole_on(surface), pos).gain(1.5));
                 self.play(at(Sfx::Jump, pos));
                 self.play(at(Sfx::Gear, pos).gain(0.8).after(0.03));
             }
+            GameEvent::CatchBreath => self.effort(Sfx::SilverBreath, 1.15),
             GameEvent::Land {
                 pos,
                 surface,
@@ -229,6 +315,7 @@ impl AudioControl {
                 self.play(at(heel_on(surface), pos).gain(1.0 + impact));
                 self.play(at(sole_on(surface), pos).gain(1.2 + impact).after(second));
                 if impact > 0.6 {
+                    self.effort(Sfx::SilverEffort, 0.85);
                     self.play(at(Sfx::LandHard, pos).gain(0.5 + 0.5 * impact));
                     self.play(at(Sfx::Gear, pos).gain(2.0).after(0.05));
                     self.play(at(Sfx::Cloth, pos).gain(2.0).after(0.18));
@@ -252,6 +339,7 @@ impl AudioControl {
                 self.play(at(Sfx::Gear, pos).gain(1.6).after(0.05));
             }
             GameEvent::Climb { pos } => {
+                self.effort(Sfx::SilverEffort, 0.8);
                 self.play(at(Sfx::Climb, pos));
                 self.play(at(Sfx::Cloth, pos).gain(1.5).after(0.08));
             }
@@ -272,8 +360,18 @@ impl AudioControl {
                 }
             }
             GameEvent::WaterExit { pos } => self.play(at(Sfx::WaterExit, pos)),
-            GameEvent::Submerge => self.play(inside(Sfx::Submerge)),
-            GameEvent::Surface => self.play(inside(Sfx::Emerge)),
+            GameEvent::Submerge => {
+                self.submerged = true;
+                if let Some(sfx) = self.last_effort {
+                    self.send(Command::Release(sfx));
+                }
+                self.play(inside(Sfx::Submerge));
+            }
+            GameEvent::Surface => {
+                self.submerged = false;
+                self.effort(Sfx::SilverGasp, 1.0);
+                self.play(inside(Sfx::Emerge));
+            }
             GameEvent::SwimStroke { pos } => self.play(at(Sfx::SwimStroke, pos)),
             GameEvent::GrassRustle { pos, intensity } => {
                 self.play(at(Sfx::Grass, pos).gain(0.45 + 0.75 * intensity.clamp(0.0, 1.0)));
@@ -283,6 +381,11 @@ impl AudioControl {
             GameEvent::SwordSwing {
                 pos, combo, heavy, ..
             } => {
+                if heavy || combo >= 3 {
+                    self.effort(Sfx::SilverCry, 1.0);
+                } else if combo == 0 {
+                    self.effort(Sfx::SilverEffort, 1.05);
+                }
                 let sfx = match (heavy, combo % 4) {
                     (true, _) => Sfx::SwingHeavy,
                     (_, 0) => Sfx::SwingFirst,
@@ -315,6 +418,11 @@ impl AudioControl {
                     });
                 }
             }
+            GameEvent::MeleeSwing { combo } => match combo {
+                0 => self.effort(Sfx::SilverEffort, 1.05),
+                2 => self.effort(Sfx::SilverCry, 0.9),
+                _ => {}
+            },
             GameEvent::MeleeHit { pos, heavy, .. } => {
                 // Keep the transient of the gauntlet short through rapid combinations.
                 self.play(at(Sfx::HitBody, pos).gain(1.2));
@@ -395,6 +503,7 @@ impl AudioControl {
             GameEvent::Dodge { pos, perfect } => {
                 self.play(at(Sfx::Dodge, pos));
                 if perfect {
+                    self.effort(Sfx::SilverEffort, 0.8);
                     self.play(inside(Sfx::DodgePerfect).exact());
                     self.send(Command::Duck {
                         depth: 0.55,
@@ -403,6 +512,7 @@ impl AudioControl {
                 }
             }
             GameEvent::PlayerHurt { pos, amount } => {
+                self.effort(Sfx::SilverHurt, (0.8 + amount).clamp(0.8, 1.15));
                 self.play(at(Sfx::Hurt, pos).gain((0.7 + amount).clamp(0.7, 1.4)));
                 self.play(at(Sfx::Gear, pos).gain(2.2).after(0.02));
                 self.send(Command::Duck {
@@ -417,7 +527,10 @@ impl AudioControl {
                     secs: 2.6,
                 });
             }
-            GameEvent::PlayerRespawn { .. } => self.play(inside(Sfx::Respawn).exact()),
+            GameEvent::PlayerRespawn { .. } => {
+                self.reset_efforts();
+                self.play(inside(Sfx::Respawn).exact());
+            }
             GameEvent::Heal { .. } => self.play(inside(Sfx::Heal).exact()),
             GameEvent::EnemyAlert { pos } => self.play(at(Sfx::Alert, pos)),
             GameEvent::EnemyStagger { pos } => self.play(at(Sfx::Stagger, pos)),
@@ -437,6 +550,9 @@ impl AudioControl {
                 self.play(at(Sfx::Behind, pos).exact());
             }
             GameEvent::Leap { pos, .. } => {
+                if self.since_effort > 1.9 {
+                    self.effort(Sfx::SilverEffort, 0.95);
+                }
                 self.play(at(Sfx::LeapWind, pos + Vec3::Y));
                 self.play(at(Sfx::Cloth, pos).gain(1.8).after(0.05));
             }
@@ -445,12 +561,16 @@ impl AudioControl {
                 self.play(at(Sfx::Cloth, pos).gain(1.8).after(0.10));
             }
             GameEvent::Throw { pos, velocity } => {
+                self.effort(Sfx::SilverCry, 1.0);
                 let force = (velocity.length() / 11.0).clamp(0.6, 1.3);
                 self.play(at(Sfx::Hurl, pos).gain(force));
                 self.play(at(Sfx::Cloth, pos).gain(2.0).after(0.04));
             }
             GameEvent::CombatStart => self.send(Command::Cue(Cue::FightStart)),
-            GameEvent::CombatEnd => self.send(Command::Cue(Cue::FightEnd)),
+            GameEvent::CombatEnd => {
+                self.effort(Sfx::SilverBreath, 0.95);
+                self.send(Command::Cue(Cue::FightEnd));
+            }
 
             GameEvent::Prop { pos, sound } => self.prop(pos, sound),
             GameEvent::Checkpoint => {
@@ -681,6 +801,9 @@ impl AudioControl {
             }
             Piece::Casing => (Sounding::Casing, 1.4, 1, 1.0),
         };
+        // Hertz contact time scales with length for geometrically similar stones.
+        // A full-size blow would filter out the high resonances of small chips.
+        let contact = contact_time(what, surface, speed) * size;
         let size = size * self.range(0.88, 1.12);
         // Soil and grass hold on to what falls on them.
         let held = matches!(surface, SurfaceKind::Grass | SurfaceKind::Dirt);
@@ -688,7 +811,11 @@ impl AudioControl {
             let gain = (gain * force * 0.7).min(0.8);
             return self.play(at(Sfx::SplashSmall, pos).gain(gain));
         }
-        if held && piece != Piece::Casing {
+        if held {
+            if piece == Piece::Casing {
+                // Soft ground catches the brass with a light tap and stops its ring.
+                return self.play(at(Sfx::ImpactSoft, pos).gain(0.10 * force).pitch(1.8));
+            }
             let gain = (gain * force * 0.8).min(0.9);
             self.play(
                 at(Sfx::ImpactSoft, pos)
@@ -700,7 +827,7 @@ impl AudioControl {
             gain: gain * force * if held { 0.4 } else { 1.0 },
             contacts,
             size,
-            contact: contact_time(what, surface, speed),
+            contact,
             ..Blow::on(what, pos)
         });
     }
@@ -897,18 +1024,142 @@ fn sole_on(surface: SurfaceKind) -> Sfx {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ring::Receiver;
+    use crate::sfx::Bus;
 
-    #[test]
-    fn only_the_effects_slider_asks_for_an_example() {
-        let mut settings = AudioSettings::default();
+    fn listen() -> (AudioControl, Receiver) {
+        let settings = AudioSettings::default();
         let shared = Arc::new(Shared::new(&settings));
-        let (outbox, mut inbox) = crate::ring::channel(16);
+        let (outbox, inbox) = crate::ring::channel(64);
         let loader = Loader {
             thread: None,
             abandon: Arc::default(),
         };
-        let mut control = AudioControl::new(shared, outbox, loader, &settings);
-        settings.music = 0.2;
+        (AudioControl::new(shared, outbox, loader, &settings), inbox)
+    }
+
+    fn takes(inbox: &mut Receiver) -> Vec<Shot> {
+        std::iter::from_fn(|| inbox.receive())
+            .filter_map(|m| match Command::decode(&m) {
+                Some(Command::Play(shot)) if shot.sfx.spec().bus == Bus::Voice => Some(shot),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_plunge_has_one_cry_and_damage_can_interrupt_it() {
+        let (mut control, mut inbox) = listen();
+        let state = AudioState {
+            area: MusicArea::Garden,
+            ..Default::default()
+        };
+        let pos = Vec3::ZERO;
+        let frame = 1.0 / 60.0;
+        let hit = GameEvent::PlayerHurt { pos, amount: 0.24 };
+        control.event(&GameEvent::Land {
+            pos,
+            surface: SurfaceKind::Stone,
+            impact: 0.75,
+        });
+        control.event(&GameEvent::SwordSwing {
+            pos,
+            dir: Vec3::NEG_Y,
+            combo: 3,
+            heavy: true,
+        });
+        control.update(&state, frame);
+        let heard = takes(&mut inbox);
+        assert_eq!(heard.len(), 1);
+        assert_eq!(heard[0].sfx, Sfx::SilverCry);
+
+        control.event(&hit);
+        control.event(&GameEvent::CatchBreath);
+        control.update(&state, frame);
+        let heard = takes(&mut inbox);
+        assert_eq!(heard.len(), 1);
+        assert_eq!(heard[0].sfx, Sfx::SilverHurt);
+        control.event(&hit);
+        control.event(&GameEvent::MeleeSwing { combo: 0 });
+        control.update(&state, frame);
+        assert!(takes(&mut inbox).is_empty());
+    }
+
+    #[test]
+    fn finishers_leave_room_between_cries() {
+        let (mut control, mut inbox) = listen();
+        let state = AudioState {
+            area: MusicArea::Temple,
+            ..Default::default()
+        };
+        let mut finish = |dt| {
+            control.event(&GameEvent::MeleeSwing { combo: 2 });
+            control.update(&state, dt);
+            takes(&mut inbox).first().map(|shot| shot.sfx)
+        };
+        assert_eq!(finish(0.01), Some(Sfx::SilverCry));
+        assert_eq!(finish(0.3), None);
+        assert_eq!(finish(1.0), Some(Sfx::SilverEffort));
+        assert_eq!(finish(3.1), Some(Sfx::SilverCry));
+    }
+
+    #[test]
+    fn jumps_vary_and_breaths_wait_for_air() {
+        let (mut control, mut inbox) = listen();
+        let mut state = AudioState {
+            area: MusicArea::Ruins,
+            ..Default::default()
+        };
+        let jump = GameEvent::Jump {
+            pos: Vec3::ZERO,
+            surface: SurfaceKind::Stone,
+        };
+        let mut previous = None;
+        for _ in 0..8 {
+            control.event(&jump);
+            control.update(&state, 1.6);
+            let heard = takes(&mut inbox);
+            assert_eq!(heard.len(), 1);
+            assert_eq!(heard[0].sfx, Sfx::SilverEffort);
+            assert_ne!(previous, Some(heard[0].variant));
+            previous = Some(heard[0].variant);
+        }
+        state.paused = true;
+        control.update(&state, 5.0);
+        state.paused = false;
+        control.event(&jump);
+        control.update(&state, 0.1);
+        assert!(
+            takes(&mut inbox).is_empty(),
+            "pause must not exhaust the cooldown"
+        );
+        state.stealth = 1.0;
+        control.event(&GameEvent::CatchBreath);
+        control.update(&state, 2.0);
+        assert!(takes(&mut inbox).is_empty());
+        state.stealth = 0.0;
+        control.event(&GameEvent::CatchBreath);
+        control.update(&state, 0.1);
+        assert_eq!(takes(&mut inbox)[0].sfx, Sfx::SilverBreath);
+        control.event(&GameEvent::Submerge);
+        control.event(&GameEvent::PlayerHurt {
+            pos: Vec3::ZERO,
+            amount: 0.15,
+        });
+        control.update(&state, 2.0);
+        assert!(takes(&mut inbox).is_empty());
+        control.event(&GameEvent::Surface);
+        control.update(&state, 0.1);
+        assert_eq!(takes(&mut inbox)[0].sfx, Sfx::SilverGasp);
+    }
+
+    #[test]
+    fn volume_previews_are_separate_and_rate_limited() {
+        let (mut control, mut inbox) = listen();
+        let mut settings = AudioSettings {
+            music: 0.2,
+            ..Default::default()
+        };
         assert!(!control.set_settings(&settings));
         settings.effects = 0.3;
         assert!(control.set_settings(&settings) && !control.set_settings(&settings));
@@ -917,5 +1168,13 @@ mod tests {
         control.sample_effects();
         control.sample_effects();
         assert_eq!(heard(), 2, "one cut, not one for every step of the slider");
+        control.update(&AudioState::default(), 1.0);
+        for voice in [0.65, 0.55, 0.4] {
+            settings.voice = voice;
+            assert!(!control.set_settings(&settings));
+        }
+        let preview = takes(&mut inbox);
+        assert_eq!(preview.len(), 1);
+        assert_eq!(preview[0].sfx, Sfx::SilverEffort);
     }
 }

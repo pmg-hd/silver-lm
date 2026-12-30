@@ -26,7 +26,7 @@ others through plain data defined in `slm-core`.
 | `slm-world` | Procedural level art and props built on the blockout | game, GPU |
 | `slm-render` | wgpu passes and WGSL shaders | game |
 | `slm-ui` | SDF vector UI, text, menus, HUD | game, renderer internals |
-| `slm-audio` | Adaptive score and sound effects through `tono` | game, audio device |
+| `slm-audio` | Adaptive score, synthesised effects through `tono` and Silver's recorded vocal reactions | game, audio device |
 | `silver` | Window, input mapping, glue, headless runner | — |
 
 ## Rules
@@ -67,6 +67,17 @@ shown in a message box, worded in the locale files compiled into the program (`s
 5. `Renderer::render` draws the scene, then calls the UI overlay on the tone mapped image so
    interface pixels never go through temporal filters.
 6. `AudioControl` receives the `AudioState` and events; the audio thread only mixes.
+
+## Silver's voice
+
+The loader prepares the [CC0 takes](../ASSETS_LICENSE.md) alongside the menu sounds.
+The clips share the normal effect bank, room response and Effects volume. A separate voice
+trim applies before the room send. Slow motion leaves Silver's pitch alone.
+
+Send each frame's events before `AudioControl::update`. It picks one vocal reaction for the
+frame, so a plunge takes precedence over its landing and a hit can interrupt a breath.
+`MeleeSwing` marks the start of a punch or kick even when it misses. `CatchBreath` marks
+the start of stamina recovery after a sustained sprint. Dialogue remains subtitled.
 
 ## Impacts
 

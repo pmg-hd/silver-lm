@@ -168,7 +168,7 @@ pub fn build() -> Vec<Grove> {
             let d = if z < -473. && z > -514. { 14. } else { 3.6 };
             let x = road::trail(z) + sign * rng.range(d, 22.);
             let p = road::point(x, z);
-            let xf = at_yaw(p, rng.range(0., 6.28));
+            let xf = at_yaw(p, rng.range(0., std::f32::consts::TAU));
             if i % 9 == 0 && x.abs() > 12. {
                 boulder(
                     &mut c,

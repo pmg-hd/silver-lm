@@ -141,6 +141,8 @@
   "options.music.help": "La música sigue lo que ocurre: exploración, sigilo, combate, agua.",
   "options.effects": "Efectos",
   "options.effects.help": "Pasos, espadas, agua, viento y maquinaria.",
+  "options.voice": "Voz de Silver",
+  "options.voice.help": "Gritos de combate y respiración de Silver. El volumen de Efectos también afecta a su voz.",
   "options.interface": "Interfaz",
   "options.interface.help": "Sonidos de los menús.",
   "options.mouse_sensitivity": "Sensibilidad del ratón",

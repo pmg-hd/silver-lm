@@ -100,7 +100,12 @@ pub fn run(mut settings: Settings, scenario: Scenario, options: &Options) -> Res
         Scenario::Prologue => Driver::Bot(Box::new(Bot::new(options.seed))),
         Scenario::Arena(drill) => Driver::Showcase(Box::new(Showcase::new(drill, options.seed))),
     };
-    let mut sound = options.video.is_some().then(|| slm_audio::create(audio::SAMPLE_RATE, &settings.audio));
+    let mut sound = options.video.is_some().then(|| {
+        let (mut control, playback) = slm_audio::create(audio::SAMPLE_RATE, &settings.audio);
+        // Offline frames can outrun the loader and lose the opening sounds.
+        control.wait_until_ready();
+        (control, playback)
+    });
     let mut samples = Vec::new();
 
     ui.show(if options.title { Screen::Title } else { Screen::Playing });

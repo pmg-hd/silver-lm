@@ -277,6 +277,44 @@ fn every_shading_model_draws_on_both_mesh_kinds() {
 }
 
 #[test]
+fn painted_eye_preserves_a_thin_dark_ring() {
+    let Some(mut renderer) = renderer(&GraphicsSettings::preset(Preset::High)) else {
+        return;
+    };
+    // A vertical slice of a dark iris rim, about two pixels wide on the panel.
+    let mut row = [200, 170, 240, 255].repeat(256);
+    for texel in row.chunks_exact_mut(4).skip(122).take(12) {
+        texel.copy_from_slice(&[48, 20, 80, 255]);
+    }
+    let texture = Arc::new(Texture {
+        width: 256,
+        height: 256,
+        rgba: row.repeat(256),
+        srgb: true,
+    });
+    let mut draw = |name: &str| {
+        renderer.load_static(&floor()).unwrap(); // Clear temporal history between draws.
+        let model = renderer.add_model(&panel(Material {
+            name: name.into(),
+            shading: Shading::Face,
+            base_texture: Some(texture.clone()),
+            ..Default::default()
+        }));
+        let mut frame = frame();
+        frame.rigid.push(RigidInstance {
+            model,
+            transform: Mat4::IDENTITY,
+            fx: Fx::default(),
+        });
+        let image = play(&mut renderer, frame, 16);
+        mean(&image, 79..81, 36..54).y
+    };
+    let ordinary = draw("face_head");
+    let rim = draw("face_eye");
+    assert!(rim + 5.0 < ordinary, "eye {rim}, ordinary {ordinary}");
+}
+
+#[test]
 fn textures_alpha_test_and_dissolve() {
     let Some(mut renderer) = renderer(&GraphicsSettings::preset(Preset::Medium)) else {
         return;

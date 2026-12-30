@@ -120,6 +120,8 @@ pub enum GameEvent {
     /// from the animated feet instead: see [`Footfall`].
     Footstep { pos: Vec3, surface: SurfaceKind, intensity: f32 },
     Jump { pos: Vec3, surface: SurfaceKind },
+    /// Stamina starts to recover after a sustained sprint.
+    CatchBreath,
     /// `impact` 0..1; above ~0.6 the character rolls out of it.
     Land { pos: Vec3, surface: SurfaceKind, impact: f32 },
     SlideStart { pos: Vec3 },
@@ -142,6 +144,8 @@ pub enum GameEvent {
     /// `combo` counts from 0; `heavy` marks launcher and plunge attacks.
     SwordSwing { pos: Vec3, dir: Vec3, combo: u8, heavy: bool },
     SwordHit { pos: Vec3, dir: Vec3, surface: SurfaceKind, heavy: bool },
+    /// Start of a punch or kick. One per swing, regardless of the number of targets.
+    MeleeSwing { combo: u8 },
     /// A gauntlet or boot landing, including the immediate return from a hand parry.
     MeleeHit { pos: Vec3, dir: Vec3, heavy: bool },
     PistolDraw { pos: Vec3 },

@@ -119,6 +119,7 @@ struct Desk {
     master: Glide,
     music: Glide,
     effects: Glide,
+    voice: Glide,
     interface: Glide,
     /// 1 while playing, 0 while a menu is open.
     awake: Glide,
@@ -188,6 +189,7 @@ impl AudioRenderer {
                 master: Glide::new(volumes.master),
                 music: Glide::new(volumes.music),
                 effects: Glide::new(volumes.effects),
+                voice: Glide::new(volumes.voice),
                 interface: Glide::new(volumes.interface),
                 awake: Glide::new(1.0),
                 depth: Glide::new(0.0),
@@ -308,6 +310,7 @@ impl AudioRenderer {
         desk.master.target = volumes.master;
         desk.music.target = volumes.music;
         desk.effects.target = volumes.effects;
+        desk.voice.target = volumes.voice;
         desk.interface.target = volumes.interface;
         desk.awake.target = if state.paused { 0.0 } else { 1.0 };
         desk.depth.target = state.underwater;
@@ -335,6 +338,7 @@ impl AudioRenderer {
         // Slow motion lowers the world by up to an octave, far less than it slows it down.
         let world_speed = slow.max(0.1).powf(0.45);
         let mut outputs = Outputs {
+            voice_gain: desk.voice.step(quick).1,
             world: &mut world,
             world_room: &mut excited,
             mind: &mut mind,

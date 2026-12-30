@@ -22,7 +22,7 @@ struct Uniform {
     params: Vec4,
     /// surface layer (negative = none), triplanar flag, repeats per metre, unused.
     surface: Vec4,
-    /// has base / normal / orm texture, shading model.
+    /// Base texture (0 absent, 1 standard, 2 painted eye), has normal / orm, shading model.
     flags: [u32; 4],
 }
 
@@ -203,6 +203,11 @@ pub fn shading_index(shading: Shading) -> u32 {
 }
 
 fn uniform_of(m: &Material) -> Uniform {
+    let base = match (m.base_texture.is_some(), m.shading, m.name.as_str()) {
+        (false, _, _) => 0,
+        (true, Shading::Face, "face_eye" | "face_iris") => 2,
+        _ => 1,
+    };
     let surface = match m.surface {
         Some((surface, mapping, repeat)) => Vec4::new(
             surface as u32 as f32,
@@ -222,7 +227,7 @@ fn uniform_of(m: &Material) -> Uniform {
         params: Vec4::new(m.metallic, m.roughness, m.alpha_cutoff, m.outline),
         surface,
         flags: [
-            m.base_texture.is_some() as u32,
+            base,
             m.normal_texture.is_some() as u32,
             m.orm_texture.is_some() as u32,
             shading_index(m.shading),

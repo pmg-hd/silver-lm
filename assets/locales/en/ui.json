@@ -141,6 +141,8 @@
   "options.music.help": "The score follows what happens: exploration, stealth, combat, water.",
   "options.effects": "Effects",
   "options.effects.help": "Steps, blades, water, wind and machinery.",
+  "options.voice": "Silver's voice",
+  "options.voice.help": "Silver's battle cries and breathing. The Effects slider also controls her voice.",
   "options.interface": "Interface",
   "options.interface.help": "Menu sounds.",
   "options.mouse_sensitivity": "Mouse sensitivity",

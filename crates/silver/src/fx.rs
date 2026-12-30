@@ -368,6 +368,7 @@ impl EffectQueue {
                 rumble(0.6, 0.3, 0.3)
             }
             SlideEnd { .. } | Climb { .. } | GrappleFire { .. } | SwordSwing { .. } | EnemyAlert { .. }
+            | MeleeSwing { .. } | CatchBreath
             | Line { .. }
             | Footstep { .. }
             | BlowComing { .. } => None,

@@ -55,6 +55,7 @@ pub struct Volumes {
     pub master: f32,
     pub music: f32,
     pub effects: f32,
+    pub voice: f32,
     pub interface: f32,
 }
 
@@ -68,6 +69,7 @@ impl Volumes {
             master: taper(settings.master, default.master),
             music: taper(settings.music, default.music),
             effects: taper(settings.effects, default.effects),
+            voice: taper(settings.voice, default.voice),
             interface: taper(settings.interface, default.interface),
         }
     }
@@ -91,6 +93,7 @@ pub struct Shared {
     master: Float,
     music: Float,
     effects: Float,
+    voice: Float,
     interface: Float,
 }
 
@@ -125,6 +128,7 @@ impl Shared {
         self.master.set(volumes.master);
         self.music.set(volumes.music);
         self.effects.set(volumes.effects);
+        self.voice.set(volumes.voice);
         self.interface.set(volumes.interface);
     }
 
@@ -151,6 +155,7 @@ impl Shared {
             master: self.master.get(),
             music: self.music.get(),
             effects: self.effects.get(),
+            voice: self.voice.get(),
             interface: self.interface.get(),
         }
     }
@@ -200,8 +205,8 @@ mod tests {
     fn default_settings_are_unity_gain() {
         let v = Volumes::from_settings(&AudioSettings::default());
         assert_eq!(
-            (v.master, v.music, v.effects, v.interface),
-            (1.0, 1.0, 1.0, 1.0)
+            (v.master, v.music, v.effects, v.voice, v.interface),
+            (1.0, 1.0, 1.0, 1.0, 1.0)
         );
         let muted = AudioSettings {
             master: 0.0,

@@ -294,6 +294,7 @@ impl Player {
             _ => 0,
         };
         if unarmed {
+            ctx.events.push(GameEvent::MeleeSwing { combo });
             return;
         }
         ctx.events.push(GameEvent::SwordSwing {

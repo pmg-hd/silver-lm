@@ -47,6 +47,10 @@ The full design is in [docs/PROLOGUE.md](docs/PROLOGUE.md).
 Hold Shift to sprint for up to six seconds. Choose Toggle in Controls to start and stop
 with a tap. The gold bar recovers when you ease off. Ctrl dodges and C slides at speed.
 
+*Options → Audio → Silver's voice* adjusts her efforts, combat cries and breathing.
+It starts at 80%. Turning it down to zero leaves footsteps and weapons audible.
+The Effects slider controls the whole group.
+
 An eye fills as a patrol spots Silver. Break sight behind cover or crouch in tall grass.
 A red exclamation mark means the enemy has spotted her and will alert nearby allies.
 

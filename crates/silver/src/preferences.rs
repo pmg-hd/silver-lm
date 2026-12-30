@@ -126,6 +126,7 @@ fn sanitise(mut s: Settings) -> Settings {
         (&mut s.audio.master, 0.0, 1.0, d.audio.master),
         (&mut s.audio.music, 0.0, 1.0, d.audio.music),
         (&mut s.audio.effects, 0.0, 1.0, d.audio.effects),
+        (&mut s.audio.voice, 0.0, 1.0, d.audio.voice),
         (&mut s.audio.interface, 0.0, 1.0, d.audio.interface),
         (&mut s.gameplay.timing_assist, 1.0, 2.0, d.gameplay.timing_assist),
         (&mut s.gameplay.camera_shake, 0.0, 1.0, d.gameplay.camera_shake),
@@ -216,17 +217,28 @@ mod tests {
         assert!(dir.join("settings.ron.bad").exists());
         let mut other = defaults;
         other.audio.master = 0.4;
+        other.audio.voice = 0.0;
         save_to(&path, &other);
         assert_eq!(load_from(&path, defaults), other);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
+    fn legacy_audio_keeps_its_mix_and_adds_silvers_voice() {
+        let (settings, problems) = parse("(audio: (master: 0.5, music: 0.1, effects: 0.6, interface: 0.2))");
+        assert!(problems.is_empty());
+        let audio = settings.unwrap().audio;
+        assert_eq!((audio.master, audio.music, audio.effects, audio.interface), (0.5, 0.1, 0.6, 0.2));
+        assert_eq!(audio.voice, 0.8);
+    }
+
+    #[test]
     fn numbers_stay_in_range() {
-        let (settings, _) = parse("(controls: (mouse_sensitivity: 0), audio: (master: NaN, music: 9))");
+        let (settings, _) = parse("(controls: (mouse_sensitivity: 0), audio: (master: NaN, music: 9, voice: -1))");
         let settings = sanitise(settings.unwrap());
         assert_eq!(settings.controls.mouse_sensitivity, 0.1);
         assert_eq!((settings.audio.master, settings.audio.music), (0.8, 1.0));
+        assert_eq!(settings.audio.voice, 0.0);
     }
 
     #[test]

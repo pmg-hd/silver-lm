@@ -56,6 +56,29 @@ struct Pixel {
     seed: f32,
 }
 
+fn sample_base(uv: vec2f) -> vec3f {
+#ifdef SHADE_FACE
+    if material.flags.x == 2u {
+        // The temporal resolve already averages subpixel samples. Keep the pupil, limbal
+        // ring and small catchlights on a finer mip until the eye is only a few pixels tall.
+        let temporal = has_flag(FLAG_TEMPORAL);
+        let dx = dpdx(uv);
+        let dy = dpdy(uv);
+        let close = 1.0 - smoothstep(0.025, 0.10, max(length(dx), length(dy)));
+        let scale = frame.screen.x * frame.output.z;
+        let width = mix(1.0, select(0.68, 0.36 * scale, temporal), close);
+        let ink = textureSampleGrad(base_map, surface_sampler, uv, dx * width, dy * width).rgb;
+        // Restore local contrast in luminance so the colour of the iris stays intact.
+        let radius = 3.6 * scale;
+        let soft = textureSampleGrad(base_map, surface_sampler, uv, dx * radius, dy * radius).rgb;
+        let y = luminance(ink);
+        let mean = luminance(soft);
+        return saturate(ink * (1.0 + 0.88 * close * (y - mean) / (y + mean + 0.035)));
+    }
+#endif
+    return textureSample(base_map, surface_sampler, uv).rgb;
+}
+
 fn evaluate_surface(in: ForwardOut, front: bool, px: ptr<function, Pixel>) -> Surface {
     let instance = instances[in.instance];
     var n = normalize(in.normal);
@@ -76,7 +99,7 @@ fn evaluate_surface(in: ForwardOut, front: bool, px: ptr<function, Pixel>) -> Su
     s.normal = n;
 
     if material.flags.x != 0u {
-        s.albedo *= textureSample(base_map, surface_sampler, in.uv).rgb;
+        s.albedo *= sample_base(in.uv);
     }
     if material.flags.z != 0u {
         let orm = textureSample(orm_map, surface_sampler, in.uv).rgb;

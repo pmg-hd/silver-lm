@@ -181,16 +181,17 @@ impl Player {
         }
         let passed = |moment: f32| before < moment && clock >= moment;
         let dir = super::hold::toward(counter.yaw);
-        if passed(answer - SWISH)
-            && self.arms.sword
-            && self.style == slm_core::view::CombatStyle::Sword
-        {
-            ctx.events.push(GameEvent::SwordSwing {
-                pos: self.center() + dir * 0.6,
-                dir,
-                combo: 3,
-                heavy: false,
-            });
+        if passed(answer - SWISH) {
+            if self.arms.sword && self.style == slm_core::view::CombatStyle::Sword {
+                ctx.events.push(GameEvent::SwordSwing {
+                    pos: self.center() + dir * 0.6,
+                    dir,
+                    combo: 3,
+                    heavy: false,
+                });
+            } else {
+                ctx.events.push(GameEvent::MeleeSwing { combo: 2 });
+            }
         }
         if passed(answer) {
             self.combo.serial += 1;

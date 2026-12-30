@@ -164,12 +164,14 @@ pub struct AudioSettings {
     pub master: f32,
     pub music: f32,
     pub effects: f32,
+    /// Silver's exertion and breathing, relative to the effects volume.
+    pub voice: f32,
     pub interface: f32,
 }
 
 impl Default for AudioSettings {
     fn default() -> Self {
-        Self { master: 0.8, music: 0.7, effects: 0.9, interface: 0.7 }
+        Self { master: 0.8, music: 0.7, effects: 0.9, voice: 0.8, interface: 0.7 }
     }
 }
 
