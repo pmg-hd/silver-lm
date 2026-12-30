@@ -44,6 +44,8 @@ pub fn model(sim: &Sim) -> HudModel {
             1
         },
         health: player.health,
+        rounds: player.guns.rounds,
+        reload: player.guns.reload(),
         aether: player.yank_ready(),
         stamina: (player.stamina < 1.0).then_some(player.stamina),
         vials: player.vials,

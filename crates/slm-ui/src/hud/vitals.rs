@@ -125,7 +125,7 @@ impl Vitals {
         let bottom = cx.canvas.size.y - 74.0;
 
         // Changing style gives immediate feedback even when the meters are hidden.
-        if model.style != self.style || model.in_combat {
+        if model.style != self.style || model.in_combat || model.reload.is_some() {
             self.style = model.style;
             self.style_linger = LINGER;
         } else {
@@ -285,6 +285,18 @@ fn draw_style(cx: &mut HudCx<'_>, selected: CombatStyle) {
         Sword => "combat.sword",
         Pistols => "combat.pistols",
     });
+    let caption;
+    let label = if selected == Pistols {
+        use slm_core::ui_model::PISTOL_CAPACITY;
+        caption = if let Some(progress) = cx.model.reload {
+            format!("{}  {:.0}%", cx.text.get("combat.reload"), progress * 100.0)
+        } else {
+            format!("{label}  {}/{PISTOL_CAPACITY}", cx.model.rounds)
+        };
+        caption.as_str()
+    } else {
+        label
+    };
     let h = if cx.device == InputDevice::KeyboardMouse {
         36.0
     } else {

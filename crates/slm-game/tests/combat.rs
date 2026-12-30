@@ -425,9 +425,15 @@ fn launcher_air_combo_and_pistols_keep_somebody_up() {
     pad.hold(Buttons::HEAVY, 0.05);
     pad.wait(0.25);
     let fall = 2.0 * t::LAUNCH_SPEED / t::JUGGLE_GRAVITY;
-    pad.hold(Buttons::PISTOLS | Buttons::AIM | Buttons::FIRE, fall + 0.8);
+    pad.hold(Buttons::PISTOLS | Buttons::AIM | Buttons::FIRE, fall + 0.2);
     assert!(pad.acts.contains(PlayerActs::SHOOT_HIT));
     assert!(pad.sim.enemies.get(id).unwrap().is_juggled());
+    pad.hold(Buttons::AIM | Buttons::FIRE, 0.85);
+    assert!(pad.sim.player.guns.reload().is_some(), "the volley ran out");
+    assert!(
+        !pad.sim.enemies.get(id).unwrap().is_juggled(),
+        "the reload ends the juggle"
+    );
     pad.hold(Buttons::AIM | Buttons::FIRE, 6.0);
     assert!(
         !pad.sim.enemies.get(id).unwrap().is_juggled(),
@@ -757,8 +763,10 @@ fn low_walls_are_cover() {
         sim.enemies.keep_only(Encounter::Camp, id, &mut sim.physics);
         sim.enemies.get_mut(id).unwrap().pos = behind(-9.0);
         sim.enemies.get_mut(id).unwrap().yaw = std::f32::consts::PI;
-        sim.enemies.wake(Encounter::Camp, &mut sim.events);
+        // Enter cover before the alarm. A fresh C press in combat is an evasion.
         let mut pad = Pad::new(sim);
+        pad.step(held, Vec2::ZERO);
+        pad.sim.enemies.wake(Encounter::Camp, &mut pad.sim.events);
         pad.hold(held, 5.0);
         let shots = pad.count(|e| matches!(e, GameEvent::EnemyShot { .. }));
         (pad.sim.player.health, shots)
@@ -1321,4 +1329,17 @@ fn random_fights_stay_sane_and_repeatable() {
     for seed in [3, 17] {
         assert_eq!(chaos(seed, 20.0), chaos(seed, 20.0));
     }
+}
+
+#[test]
+fn sword_slide_avoids_a_guardian_blow_even_during_a_swing() {
+    let mut pad = awake_duel(2.5);
+    wait_for_contact(&mut pad, 0.14);
+    let health = pad.sim.player.health;
+    pad.tap(Buttons::LIGHT);
+    pad.tap(Buttons::CROUCH);
+    assert_eq!(pad.motion(), Motion::Slide);
+    pad.wait(0.17);
+    assert_eq!(pad.sim.player.health, health);
+    assert!(pad.acts.contains(PlayerActs::DODGE_PERFECT));
 }

@@ -102,6 +102,13 @@ impl Fighter {
             },
             ..Order::default()
         };
+        if encounter == Encounter::Drones && !foe.alert && gap > 14.0 {
+            // After a retry the first drone can go down before the far pair
+            // notices her. Cross the deck to bring them into the fight.
+            order.go = dir;
+            order.held = self.taps.step(dt);
+            return order;
+        }
         if !foe.hostile() && !foe.unaware() {
             // Rising statues and the Warden between phases: room and respect.
             order.go = if gap < 5.0 { -dir * 0.5 } else { Vec3::ZERO };

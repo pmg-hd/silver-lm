@@ -89,6 +89,18 @@ impl ArmPose {
         }
     }
 
+    /// Turn each pistol inward and seat the fresh magazine at the belt.
+    pub fn reload(side: usize, seat: f32) -> Self {
+        Self {
+            hand: Vec3::new(0.06, -0.49 - 0.23 * seat, -0.47 + 0.18 * seat),
+            elbow: Vec3::new(0.92, -0.28, 0.78),
+            rotation: hand_rotation(
+                mirrored(side, Vec3::new(0.24, 0.65, -0.78)),
+                Vec3::new(0.0, 0.78, 0.65),
+            ),
+        }
+    }
+
     /// A heavy blade carried low, tip ahead of the feet.
     pub fn heavy_low() -> Self {
         Self {

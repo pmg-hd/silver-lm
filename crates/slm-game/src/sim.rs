@@ -177,6 +177,14 @@ impl Sim {
         self.combat.begin();
         self.player.timing_assist = self.gameplay.timing_assist;
         self.player.select_style(&mut self.controls);
+        if self.player.grounded()
+            && (self.combat.fighting
+                || foes
+                    .iter()
+                    .any(|f| f.alert && f.gap(self.player.pos) < 10.0))
+        {
+            self.controls.evade_in_combat();
+        }
         self.player.step(&mut Ctx {
             dt: dt * haste,
             controls: &mut self.controls,

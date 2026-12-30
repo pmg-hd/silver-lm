@@ -149,6 +149,7 @@ pub enum GameEvent {
     /// A gauntlet or boot landing, including the immediate return from a hand parry.
     MeleeHit { pos: Vec3, dir: Vec3, heavy: bool },
     PistolDraw { pos: Vec3 },
+    PistolReload { pos: Vec3 },
     PistolShot { muzzle: Vec3, dir: Vec3, left_hand: bool },
     EnemyShot { muzzle: Vec3, dir: Vec3 },
     BulletImpact { pos: Vec3, normal: Vec3, surface: SurfaceKind },

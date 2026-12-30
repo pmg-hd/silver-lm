@@ -71,7 +71,7 @@ impl Player {
             State::Crouch => Motion::Crouch,
             State::Land { hard } => Motion::Land { hard },
             State::Roll { .. } => Motion::LandRoll,
-            State::Dodge(d) => Motion::Dodge { dir: d.local },
+            State::Dodge(d) => d.motion.unwrap_or(Motion::Dodge { dir: d.local }),
             State::Slide(_) => Motion::Slide,
             State::Air(a) if a.jumped && !a.thrown && self.time < air::TAKE_OFF => {
                 Motion::JumpStart
@@ -227,6 +227,7 @@ impl Player {
             ground_normal: self.ground.map_or(Vec3::Y, |g| g.normal),
             aim: self.guns.aim(),
             recoil: self.guns.recoil(),
+            reload: self.guns.reload(),
             look_at: self.gaze(head, camera_forward),
             reach,
             hand_holds,
@@ -278,7 +279,13 @@ impl Player {
     fn gaze(&self, head: Vec3, camera_forward: Vec3) -> Option<Vec3> {
         if matches!(
             self.state,
-            State::Wake { .. } | State::Roll { .. } | State::Climb(_)
+            State::Wake { .. }
+                | State::Roll { .. }
+                | State::Climb(_)
+                | State::Dodge(super::Dodge {
+                    motion: Some(Motion::LandRoll),
+                    ..
+                })
         ) {
             return None;
         }

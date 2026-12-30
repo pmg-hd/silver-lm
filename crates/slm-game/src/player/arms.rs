@@ -6,6 +6,7 @@ use slm_core::duet::{Mark, duet};
 use slm_core::events::GameEvent;
 use slm_core::input::Buttons;
 use slm_core::math::{approach, damp, yaw_forward};
+use slm_core::ui_model::PISTOL_CAPACITY;
 use slm_core::view::{ActorId, CombatStyle, Loadout, SwitchAttack};
 
 use super::{Ctx, Player, State};
@@ -81,6 +82,8 @@ pub struct Guns {
     recoil: [f32; 2],
     left: bool,
     rest: f32,
+    pub rounds: u8,
+    reload_left: f32,
     hip: f32,
     /// Seconds of this flight spent floating behind the pistols.
     floated: f32,
@@ -100,6 +103,8 @@ impl Default for Guns {
             recoil: [10.0; 2],
             left: false,
             rest: 0.0,
+            rounds: PISTOL_CAPACITY,
+            reload_left: 0.0,
             hip: 0.0,
             floated: 0.0,
             queued: 0.0,
@@ -108,6 +113,23 @@ impl Default for Guns {
 }
 
 impl Guns {
+    pub fn reload(&self) -> Option<f32> {
+        (self.reload_left > 0.0).then_some(1.0 - self.reload_left / t::RELOAD_TIME)
+    }
+
+    fn reload_step(&mut self, dt: f32, manual: bool) {
+        if self.reload_left > 0.0 {
+            self.reload_left = (self.reload_left - dt).max(0.0);
+            if self.reload_left == 0.0 {
+                self.rounds = PISTOL_CAPACITY;
+                self.left = false;
+            }
+        } else if self.rounds == 0 || (manual && self.rounds < PISTOL_CAPACITY) {
+            self.reload_left = t::RELOAD_TIME;
+            self.queued = 0.0;
+        }
+    }
+
     pub(super) fn aim(&self) -> Option<Vec3> {
         self.raised.then_some(self.dir)
     }
@@ -152,6 +174,11 @@ impl Player {
         };
         self.arms.remaining = FOLLOW_UP_WINDOW;
         self.style = next;
+        if !controls.pressed(Buttons::AIM) {
+            controls.forget(Buttons::AIM);
+        }
+        // Putting the pair away never grants a free refill.
+        self.guns.reload_left = 0.0;
         self.holster();
         // Keep attacks pressed together with the toggle, discard old buffered inputs.
         for button in [Buttons::LIGHT, Buttons::HEAVY] {
@@ -212,6 +239,15 @@ impl Player {
         }
         if selected {
             ctx.controls.forget(Buttons::LIGHT);
+            if able && self.arms.draw < -0.90 {
+                let before = self.guns.reload_left;
+                self.guns.reload_step(dt, ctx.controls.take(Buttons::HEAVY));
+                // The two latch clicks coincide with the staggered wrist motions.
+                let seat = t::RELOAD_TIME * 0.62;
+                if before > seat && self.guns.reload_left <= seat {
+                    ctx.events.push(GameEvent::PistolReload { pos: self.center() });
+                }
+            }
             if ctx.controls.pressed(primary) && !defending {
                 // A shot may have to wait for the contact of the previous swing
                 // and the subsequent exchange of weapons.
@@ -285,7 +321,13 @@ impl Player {
 
         // Pistols that are still coming up do not fire.
         let steady = self.arms.draw < -0.90;
-        if !trigger || self.guns.rest > 0.0 || !steady || flip < 0.73 {
+        if !trigger
+            || self.guns.reload_left > 0.0
+            || self.guns.rounds == 0
+            || self.guns.rest > 0.0
+            || !steady
+            || flip < 0.73
+        {
             return;
         }
         let left = self.guns.left;
@@ -306,6 +348,10 @@ impl Player {
         *ctx.acts |= PlayerActs::SHOOT;
         self.guns.recoil[usize::from(!left)] = 0.0;
         self.guns.left = !left;
+        self.guns.rounds -= 1;
+        if self.guns.rounds == 0 {
+            self.guns.reload_left = t::RELOAD_TIME;
+        }
         self.guns.queued = 0.0;
         self.guns.rest = t::SHOT_INTERVAL;
         self.guns.spread = (self.guns.spread + 0.16).min(1.0);

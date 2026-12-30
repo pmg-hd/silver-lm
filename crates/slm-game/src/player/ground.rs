@@ -4,6 +4,7 @@ use glam::{Quat, Vec3};
 use slm_core::events::GameEvent;
 use slm_core::input::Buttons;
 use slm_core::math::{approach, flat, smoothstep, wrap_angle, yaw_of};
+use slm_core::view::{CombatStyle, Motion};
 use slm_level::metrics;
 
 use super::{Air, Ctx, Player, State};
@@ -25,6 +26,8 @@ const MOMENTUM_BLEED: f32 = 8.0;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Dodge {
+    /// Ctrl always sidesteps. C commits to a roll or a shorter blade slide.
+    pub motion: Option<Motion>,
     pub dir: Vec3,
     /// Direction relative to the body, x right, z backwards.
     pub local: Vec3,
@@ -145,7 +148,9 @@ impl Player {
     }
 
     pub(super) fn dodge_step(&mut self, ctx: &mut Ctx, dodge: Dodge) {
-        if self.try_actions(ctx) || (self.time > 0.08 && self.try_vault(ctx)) {
+        if self.try_actions(ctx)
+            || (dodge.motion.is_none() && self.time > 0.08 && self.try_vault(ctx))
+        {
             return;
         }
         let k = (self.time / DODGE_TIME).min(1.0);
@@ -154,7 +159,16 @@ impl Player {
         } else {
             metrics::RUN_SPEED * ctx.controls.wish.length().max(0.15)
         };
-        self.vel = dodge.dir * (DODGE_SPEED + (exit - DODGE_SPEED) * smoothstep(0.35, 1.0, k));
+        let speed = if dodge.motion == Some(Motion::Slide) {
+            9.6
+        } else {
+            DODGE_SPEED
+        };
+        let mut speed = speed + (exit - speed) * smoothstep(0.35, 1.0, k);
+        if dodge.motion.is_some() {
+            speed = speed.min(self.safe_speed(ctx, dodge.dir));
+        }
+        self.vel = dodge.dir * speed;
         if self.time >= DODGE_TIME {
             self.enter(State::Ground);
             return self.ground_step(ctx);
@@ -221,22 +235,41 @@ impl Player {
         } else if steered {
             self.yaw = yaw_of(wish);
         }
+        let contextual = ctx.controls.combat_dodge;
+        let blade = contextual && self.style == CombatStyle::Sword;
         let dir = if steered {
             wish.normalize()
+        } else if contextual {
+            // Sideways clears a frontal slam even when backing away would not.
+            let side = self.facing().cross(Vec3::Y);
+            if self.safe_speed(ctx, side) < 4.0 {
+                -side
+            } else {
+                side
+            }
         } else {
             -self.facing()
         };
+        let motion = contextual.then_some(if blade {
+            Motion::Slide
+        } else {
+            Motion::LandRoll
+        });
+        if contextual {
+            self.face_now(dir);
+        }
         let local = Quat::from_rotation_y(-self.yaw) * dir;
         self.dodge_chain += 1;
-        self.dodge_rest = DODGE_TIME + 0.45;
-        self.invulnerable = DODGE_SAFE;
+        self.dodge_rest = DODGE_TIME + if blade { 0.58 } else { 0.45 };
+        self.invulnerable = if blade { 0.25 } else { DODGE_SAFE };
         self.stance = Stance::STAND;
-        self.enter(State::Dodge(Dodge { dir, local }));
+        let dodge = Dodge { dir, local, motion };
+        self.enter(State::Dodge(dodge));
         ctx.events.push(GameEvent::Dodge {
             pos: self.center(),
             perfect: false,
         });
-        self.dodge_step(ctx, Dodge { dir, local });
+        self.dodge_step(ctx, dodge);
         true
     }
 

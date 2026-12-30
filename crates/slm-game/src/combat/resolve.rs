@@ -2,7 +2,6 @@
 
 use glam::Vec3;
 use slm_core::events::{GameEvent, SurfaceKind};
-use slm_core::input::Buttons;
 use slm_core::math::flat;
 use slm_core::view::{ActorId, ActorKind, CombatStyle, Quarter};
 
@@ -496,7 +495,7 @@ fn fly_at_silver(sim: &mut Sim, bullet: &Bullet, next: Vec3) -> bool {
     if passive
         && sim.player.style == CombatStyle::Sword
         && sim.player.arms.sword
-        && sim.controls.held(Buttons::PARRY)
+        && sim.player.holding_guard(&sim.controls)
         && sim.player.facing().dot(bullet.direction()) < 0.0
     {
         if let State::Guard { met, .. } = &mut sim.player.state {

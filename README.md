@@ -31,13 +31,13 @@ The full design is in [docs/PROLOGUE.md](docs/PROLOGUE.md).
 | Jump, climb | Space | A / ✕ |
 | Sprint (hold or toggle in Controls) | Shift | B / ○ |
 | Dodge | Ctrl | B / ○ |
-| Crouch, slide, dive | C | L3 |
+| Crouch, slide, dive / combat roll or sword slide | C | L3 |
 | Draw or sheathe the sword (Athena) | 1 | D-pad left |
 | Draw or holster the pistols (Artemis) | 2 | D-pad right |
 | Primary attack | Left mouse | X / □ |
-| Heavy attack: launcher, plunge | R | Y / △ |
+| Heavy attack (launcher, plunge) / reload pistols | R | Y / △ |
 | Parry / hold sword guard | Q | LB / L1 |
-| Aim pistols / fire | Right mouse / left mouse while aiming | LT / RT |
+| Aim pistols or hold sword guard / fire pistols | Right mouse / left mouse | LT / RT |
 | Energy grapple | F | RB / R1 |
 | Interact | E | D-pad down |
 | Healing vial | V | D-pad up |
@@ -46,7 +46,10 @@ The full design is in [docs/PROLOGUE.md](docs/PROLOGUE.md).
 | Pause | Esc | Start / Options |
 
 Hold Shift to sprint for up to six seconds. Choose Toggle in Controls to start and stop
-with a tap. The gold bar recovers when you ease off. Ctrl dodges and C slides at speed.
+with a tap. The gold bar recovers when you ease off. Ctrl sidesteps. Outside combat C crouches at rest or while walking and slides at speed.
+In combat C rolls in the chosen direction, or sideways at rest. With the blade it gives a
+shorter slide. Hold right mouse to cover against frontal fire, or time the press to reflect
+a round. The pistols share 12 shots and reload automatically. Press R for an early reload.
 
 *Options → Audio → Silver's voice* adjusts her efforts, combat cries and breathing.
 It starts at 80%. Turning it down to zero leaves footsteps and weapons audible.

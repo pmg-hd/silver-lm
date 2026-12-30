@@ -432,7 +432,9 @@ impl AudioControl {
                     self.send(Command::Duck { depth: 0.45, secs: 0.10 });
                 }
             }
-            GameEvent::PistolDraw { pos } => self.play(at(Sfx::PistolDraw, pos)),
+            GameEvent::PistolDraw { pos } | GameEvent::PistolReload { pos } => {
+                self.play(at(Sfx::PistolDraw, pos))
+            }
             GameEvent::PistolShot {
                 muzzle, left_hand, ..
             } => {

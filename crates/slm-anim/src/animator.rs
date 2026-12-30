@@ -592,6 +592,14 @@ impl Animator {
                 if aiming > 0.0 {
                     layers::aim_pistols(rig, h, self.aim.direction, body.recoil, aiming);
                 }
+                if let Some(p) = body.reload {
+                    for side in [LEFT, RIGHT] {
+                        let t = p - if side == LEFT { 0.12 } else { 0.0 };
+                        let fold = smoothstep(0.02, 0.27, t) * (1.0 - smoothstep(0.62, 0.88, t));
+                        let seat = smoothstep(0.3, 0.46, t) * (1.0 - smoothstep(0.46, 0.58, t));
+                        ArmPose::reload(side, seat).apply(rig, h, side, fold * pistols * self.arms);
+                    }
+                }
                 Grip::PISTOL.apply(rig, h, LEFT, pistols * (1.0 - take.hands[LEFT]));
                 Grip::PISTOL.apply(rig, h, RIGHT, pistols * (1.0 - take.hands[RIGHT]));
                 Grip::HILT.apply(rig, h, RIGHT, sword * (1.0 - take.hands[RIGHT]));

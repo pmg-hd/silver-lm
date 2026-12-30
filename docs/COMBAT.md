@@ -134,7 +134,15 @@ The shrine unlocks Athena (1 or D-pad left). The twin altar unlocks Artemis (2 o
 right). Press the active weapon's button to return to Iris. Press the other button to swap
 directly. Each press preserves the current attack, combo memory and target lock. Sword
 attacks use a four-cut chain. With pistols, the primary button fires from the hip and the
-aim button raises both guns for a precise shot.
+aim button raises both guns for a precise shot. The same button with the sword guards
+against frontal fire, including the usual timed reflection. The two pistols alternate for
+six shots each, then reload together for 1.05 s from an infinite reserve. Heavy reloads
+early. Holstering interrupts the reload and preserves the remaining rounds.
+
+On the ground in combat, crouch triggers an evasive roll or a sword slide. Both accept
+directional input during attack recovery, default to a sidestep away from a frontal blow,
+and share the perfect dodge and two-dodge limit with the existing quickstep. The slide
+starts at 9.6 m/s with 0.25 s of protection versus 12.8 m/s and 0.30 s for the roll.
 
 A single signed draw value runs from pistols in hand through empty hands to sword in hand.
 The reach uses the arms while the legs keep moving. A normal draw takes 0.22 s, or 0.16 s

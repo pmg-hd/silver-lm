@@ -265,3 +265,112 @@ fn the_longest_sword_finisher_preserves_a_single_buffered_follow_up() {
         assert_eq!(punches, usize::from(button == Buttons::SWORD));
     }
 }
+
+#[test]
+fn six_shots_per_hand_then_an_automatic_reload_even_with_the_trigger_down() {
+    let mut pad = Pad::new(clear_field());
+    pad.tap(Buttons::PISTOLS);
+    pad.hold(Buttons::FIRE, 1.65);
+    for left in [false, true] {
+        assert_eq!(
+            pad.count(|e| matches!(e, GameEvent::PistolShot {left_hand, ..} if *left_hand == left)),
+            6
+        );
+    }
+    assert_eq!(pad.sim.player.guns.rounds, 0);
+    assert!(pad.sim.player.guns.reload().is_some());
+    pad.hold(Buttons::FIRE, 0.65);
+    assert_eq!(pad.count(|e| matches!(e, GameEvent::PistolShot { .. })), 12);
+    pad.hold(Buttons::FIRE, 0.55);
+    assert!(pad.count(|e| matches!(e, GameEvent::PistolShot { .. })) > 12);
+}
+
+#[test]
+fn reload_is_manual_too_and_switching_never_refills_the_pistols() {
+    let mut pad = Pad::new(clear_field());
+    pad.tap(Buttons::PISTOLS);
+    pad.wait(0.3);
+    pad.tap(Buttons::HEAVY);
+    assert_eq!(pad.sim.player.guns.reload(), None);
+    pad.tap(Buttons::LIGHT);
+    pad.wait(0.2);
+    pad.tap(Buttons::HEAVY);
+    assert!(pad.sim.player.guns.reload().is_some());
+    pad.tap(Buttons::SWORD);
+    pad.wait(1.2);
+    pad.tap(Buttons::PISTOLS);
+    pad.wait(0.4);
+    assert_eq!(pad.sim.player.guns.rounds, 11);
+    pad.tap(Buttons::HEAVY);
+    pad.wait(1.1);
+    assert_eq!(pad.sim.player.guns.rounds, 12);
+    assert_eq!(pad.sim.player.guns.reload(), None);
+}
+
+#[test]
+fn combat_c_evades_from_standstill_and_cancels_a_cut_without_losing_the_guardian() {
+    let mut distances = vec![];
+    for (weapon, motion) in [
+        (Buttons::empty(), Motion::LandRoll),
+        (Buttons::PISTOLS, Motion::LandRoll),
+        (Buttons::SWORD, Motion::Slide),
+    ] {
+        let mut pad = locked_duel();
+        pad.tap(weapon);
+        if weapon == Buttons::SWORD {
+            pad.tap(Buttons::LIGHT);
+        }
+        let start = pad.sim.player.pos;
+        pad.step(Buttons::CROUCH, Vec2::ZERO);
+        assert_eq!(pad.motion(), motion);
+        assert!(pad.sim.player.is_invulnerable());
+        pad.hold(Buttons::CROUCH, 0.32);
+        distances.push((pad.sim.player.pos.x - start.x).abs());
+        pad.hold(Buttons::CROUCH, 0.09);
+        assert_ne!(pad.motion(), Motion::Crouch);
+        assert_eq!(pad.sim.combat.lock, Some(Encounter::Guardian.first_id()));
+    }
+    assert!(
+        distances[2] > 1.6
+            && distances[2] + 0.4 < distances[0]
+            && distances[2] + 0.4 < distances[1],
+        "{distances:?}"
+    );
+}
+
+#[test]
+fn c_still_crouches_when_idle_or_walking_and_slides_at_speed() {
+    for stick in [Vec2::ZERO, Vec2::X * 0.25, Vec2::X] {
+        let mut pad = Pad::new(clear_field());
+        for _ in 0..60 {
+            pad.step(Buttons::empty(), stick);
+        }
+        pad.step(Buttons::CROUCH, stick);
+        assert_eq!(
+            pad.motion(),
+            if stick == Vec2::X {
+                Motion::Slide
+            } else {
+                Motion::Crouch
+            }
+        );
+    }
+}
+
+#[test]
+fn combat_c_obeys_the_stick_and_never_latches_crouch_when_combat_ends() {
+    for toggle in [true, false] {
+        let mut pad = Pad::new(clear_field());
+        pad.sim.controls.settings.toggle_crouch = toggle;
+        pad.sim.combat.fighting = true;
+        pad.step(Buttons::CROUCH, -Vec2::X);
+        assert_eq!(pad.motion(), Motion::LandRoll);
+        assert!(pad.sim.player.vel.x < -8.0);
+        pad.sim.combat.fighting = false;
+        pad.hold(Buttons::CROUCH, 0.65);
+        assert_ne!(pad.motion(), Motion::Crouch);
+        pad.wait(0.05);
+        pad.hold(Buttons::CROUCH, 0.1);
+        assert_eq!(pad.motion(), Motion::Crouch);
+    }
+}

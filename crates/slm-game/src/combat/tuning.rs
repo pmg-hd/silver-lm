@@ -216,6 +216,7 @@ pub const TAKEDOWN_DAMAGE: f32 = 70.0;
 
 /// Seconds between shots; hands alternate by themselves.
 pub const SHOT_INTERVAL: f32 = 0.125;
+pub const RELOAD_TIME: f32 = 1.05;
 pub const SHOT_SPEED: f32 = 95.0;
 pub const SHOT_DAMAGE: f32 = 2.8;
 pub const SHOT_STAGGER: f32 = 0.035;

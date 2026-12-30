@@ -220,6 +220,8 @@ pub struct BodyState {
     pub aim: Option<Vec3>,
     /// Seconds since the left / right pistol fired, for recoil.
     pub recoil: [f32; 2],
+    /// Normalized progress through the dual pistol reload.
+    pub reload: Option<f32>,
     /// World direction of the last blow taken, as long as it was strong (0..1), and seconds since then.
     pub blow: Vec3,
     pub since_blow: f32,
@@ -251,6 +253,7 @@ impl Default for BodyState {
             ground_normal: Vec3::Y,
             aim: None,
             recoil: [10.0; 2],
+            reload: None,
             blow: Vec3::ZERO,
             since_blow: 10.0,
             look_at: None,

@@ -177,7 +177,17 @@ impl Player {
     // --- Guard --------------------------------------------------------------------------------
 
     pub(super) fn try_guard(&mut self, ctx: &mut Ctx) -> bool {
-        if !(self.arms.sword || self.arms.fists) || !ctx.controls.take(Buttons::PARRY) {
+        let sword = self.style == CombatStyle::Sword && self.arms.sword;
+        let press = ctx.controls.take(Buttons::PARRY) | (sword && ctx.controls.take(Buttons::AIM));
+        // Return to cover after a roll, draw or riposte. Only a new press can
+        // reflect a shot or start a counter.
+        let resume = sword
+            && ctx.controls.held(Buttons::AIM)
+            && matches!(
+                self.state,
+                State::Ground | State::Land { .. } | State::Crouch
+            );
+        if !(self.arms.sword || self.arms.fists) || !(press || resume) {
             return false;
         }
         if matches!(self.state, State::Attack(a) if a.is_riposte() && self.time < a.cut.contact) {
@@ -185,7 +195,7 @@ impl Player {
             return false;
         }
         let again = matches!(self.state, State::Guard { .. });
-        let fresh = self.guard_rest == 0.0 && !again;
+        let fresh = press && self.guard_rest == 0.0 && !again;
         self.stance = if self.can_stand(ctx) {
             Stance::STAND
         } else {
@@ -200,12 +210,21 @@ impl Player {
             met: false,
             against,
         });
+        if !press {
+            // Resuming an existing hold must not lock her in for another minimum.
+            self.time = t::GUARD_MIN;
+        }
         *ctx.acts |= PlayerActs::GUARD;
         if fresh && against.is_some_and(|threat| self.try_counter(ctx, &threat)) {
             return true;
         }
         self.guard_step(ctx);
         true
+    }
+
+    pub(crate) fn holding_guard(&self, controls: &crate::input::Controls) -> bool {
+        controls.held(Buttons::PARRY)
+            || (self.style == CombatStyle::Sword && controls.held(Buttons::AIM))
     }
 
     fn guard_recovery(&self) -> f32 {
@@ -221,7 +240,7 @@ impl Player {
             self.guard_rest = self.guard_recovery();
             return;
         }
-        if self.time >= t::GUARD_MIN && !ctx.controls.held(Buttons::PARRY) {
+        if self.time >= t::GUARD_MIN && !self.holding_guard(ctx.controls) {
             self.guard_rest = self.guard_recovery();
             return self.resume();
         }
@@ -236,7 +255,7 @@ impl Player {
         if self.time >= t::DEFLECT_TIME {
             if self.style == CombatStyle::Sword
                 && self.arms.sword
-                && ctx.controls.held(Buttons::PARRY)
+                && self.holding_guard(ctx.controls)
             {
                 // Continue the same press. It can be released immediately and
                 // cannot grant another perfect parry.

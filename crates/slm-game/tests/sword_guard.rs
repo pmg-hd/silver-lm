@@ -125,3 +125,26 @@ fn guard_follows_a_locked_rifleman_beyond_melee_range() {
     assert!(!pad.acts.contains(PlayerActs::PARRY_PERFECT));
     assert_eq!(pad.sim.player.health, 1.0);
 }
+
+#[test]
+fn right_mouse_reflects_then_covers_and_switches_to_pistol_aim() {
+    let mut pad = Pad::new(clear_field());
+    pad.tap(Buttons::SWORD);
+    let front = pad.sim.player.facing();
+    fire(&mut pad, front);
+    pad.hold(Buttons::AIM, 0.6);
+    assert!(pad.acts.contains(PlayerActs::PARRY_PERFECT));
+    fire(&mut pad, front);
+    pad.hold(Buttons::AIM, 0.12);
+    assert_eq!(sparks(&pad), 1);
+    assert_eq!(pad.sim.player.health, 1.0);
+    pad.hold(Buttons::AIM | Buttons::PISTOLS, 0.4);
+    assert!(pad.sim.player.guns.aiming);
+    pad.hold(Buttons::AIM | Buttons::SWORD, 0.3);
+    assert!(matches!(
+        pad.sim.player.state,
+        State::Guard { fresh: false, .. }
+    ));
+    pad.wait(0.1);
+    assert!(matches!(pad.sim.player.state, State::Ground));
+}
