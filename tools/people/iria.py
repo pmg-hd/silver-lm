@@ -153,7 +153,7 @@ class Tailor:
                  if isinstance(v,list) else f'"{k}":{json.dumps(v)}' for k,v in self.g.items()]
         self.path.write_bytes(('{\n'+',\n'.join(lines)+'\n}\n').encode())
 
-    def sheet(self, mat, points, bind, ink=.45, flip=False, wrap=True, shade=.0):
+    def sheet(self, mat, points, bind, ink=.45, flip=False, wrap=True, shade=.0, silver=0.):
         """The grid winds along the row first, then between rows."""
         p = np.array(points, float)
         rows,cols,_ = p.shape
@@ -172,11 +172,20 @@ class Tailor:
         uv[:] = (.363525,.011963) if mat==GOLD else (.685669,.11145)
         if mat == HAIR:
             t = np.linspace(0,1,rows)[:,None]
-            # Long streaks curve with each lock instead of evenly lit tubes.
+            # A lock samples a distinct part of the shared hand-drawn atlas.
+            # Project both sides onto one strip, leaving the seam at the edge.
+            # Narrow wisps need fewer strokes than the entire crown.
             a = np.arange(cols)*TAU/cols
-            streak = .13*np.sin(a*2+.7*t) + .055*np.sin(a*3-1.8*t)
-            col[:,:,0] = np.clip(.075 + shade + .58*t + streak,0,1)
-            uv[:,:,0] = .16 + .085*np.cos(np.arange(cols)*2*pi/cols)
+            radius = np.linalg.norm(p - p.mean(1, keepdims=True), axis=2).max()
+            phase = (len(self.pending[HAIR])*.61803398875) % 1.
+            width = np.clip(radius*1.47, .008, .105)
+            across = np.cos(a + .18*np.sin(t*pi))
+            streak = .068*np.cos(a*2 + phase*pi + t*.86)
+            col[:,:,0] = np.clip(.09 + shade + .58*t + streak,0,1)
+            # Keep the green channel at one on naturally pigmented hair.
+            col[:,:,1] = 1. - silver*np.clip(.90 - .15*across + streak, .56, 1.)
+            col[:,:,3] *= 1.45
+            uv[:,:,0] = .125 + .75*phase + width*across
             uv[:,:,1] = .03 + .87*t
         bones = [{bind:1} if isinstance(bind,str) else bind(point) for point in v]
         self.pending[mat].append((v,tri,col.reshape(-1,4),uv.reshape(-1,2),bones))

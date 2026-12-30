@@ -645,6 +645,30 @@ fn named_residents_ink_preserves_unlined_edges_and_rejects_invalid_widths() {
 }
 
 #[test]
+fn named_residents_lashes_follow_the_lids_without_changing_the_draw_count() {
+    let wardrobe = Wardrobe::load().unwrap();
+    let mut look = Look::default();
+    let bare = wardrobe.dress(&look).unwrap();
+    look.lash_length = 1.0;
+    let inked = wardrobe.dress(&look).unwrap();
+    healthy(&inked);
+    assert_eq!(inked.model.parts.len(), bare.model.parts.len());
+    let count = |asset: &CharacterAsset| {
+        asset
+            .model
+            .parts
+            .iter()
+            .map(|p| p.indices.len())
+            .sum::<usize>()
+    };
+    assert_eq!(count(&inked), count(&bare) + 4 * 3);
+    for length in [-0.1, 1.1, f32::NAN] {
+        look.lash_length = length;
+        assert!(wardrobe.dress(&look).is_err());
+    }
+}
+
+#[test]
 fn named_residents_gaze_and_expression_stay_in_range() {
     let wardrobe = Wardrobe::load().unwrap();
     for (rest_smile, gaze) in [(0.85, [0., 0.]), (0., [-1.2, 0.]), (0., [0., f32::NAN])] {

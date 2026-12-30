@@ -149,3 +149,20 @@ in the shared manifest. Reserve --draft for private previews. Use separate outpu
 folders to compare revisions. Add new names to signatures.DESIGNS, the resident recipes
 and poses, the wardrobe test and the review cast. Keep each signed piece tagged
 signature so passers-by cannot draw it at random.
+
+### Hair and eye paint
+
+Build tapered signature curls with `locks.lock`. The frames follow the path around
+a turn. On `hair_main`, red in `COLOR_0` is the root-to-tip gradient and green is
+the remaining pigment. Use one for natural colour. A lower value mixes in silver,
+so a white lock still gets the same outlines and shading as the rest of the hair.
+Keep each curl's U across the lock and V along it. Check the profile for visible
+roots, and the underside for hard cuts where two curls meet.
+
+The eye disc uses `face_iris` and a circular UV chart. The heroine's `face_eye`
+already has its own painting. The cheek and mouth details on `face_head` use the
+frontal projection defined by `face_uv` in `pieces/head.py`. Update `face_accents`
+in the renderer if that chart changes. In a resident recipe, `lash_length` controls
+the two tapered upper lashes from 0 to 1 independently of `ink_gain`. Verify them
+on both sides of a blink. To rebuild the face and iris textures use the full head
+build above. The signature builder alone only replaces the named pieces.

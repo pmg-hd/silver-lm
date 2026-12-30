@@ -1,8 +1,8 @@
 (
     height:0.98, heavy:0.48, elder:0.48,
-    face:(face_round:1.17, cheeks:1.08, jaw:0.14, face_long:0.38, eyes_big:0.48, eyes_narrow:0.31, eyes_up:0.22, eyes_down:0.19,
-          lips_full:0.55, mouth_wide:0.51, brow_low:-0.38, nose_long:0.04), ink_gain:1.25, lip_tint:Some("#ffd2b7"), rest_smile:0.6, smile_bias:0.14,
-    skin:"#ffd4b6", hair_root:"#441326", hair_tip:"#953656", iris:"#994029", iris_lower:Some("#ffbf49"),
+    face:(face_round:0.91, cheeks:0.83, jaw:0.08, face_long:0.42, eyes_big:0.56, eyes_narrow:0.08, eyes_up:0.22, eyes_down:0.27, eyes_apart:-0.47,
+          lips_full:0.55, mouth_wide:0.22, brow_low:-0.38, nose_long:0.04), ink_gain:1.25, lash_length:0.84, lip_tint:Some("#ffb9b3"), rest_smile:0.37, smile_bias:0.14,
+    skin:"#ffdbc4", hair_root:"#441326", hair_tip:"#af4861", iris:"#b04521", iris_lower:Some("#ffbf39"),
     leather:"#582138", metal:"#ffc754", brows:"soft", hair:"alba",
     worn:[
         (piece:"dress:alba", main:"#858044", second:"#f4cb7c", accent:"#f9eee5"),
@@ -13,7 +13,7 @@
         (piece:"extra:alba_shawl", main:"#763149", second:"#49162d", accent:"#e5ad69"),
         (piece:"extra:alba_spelt", main:"#e9b048", second:"#b03931", accent:"#ffcd70"),
         (piece:"extra:alba_ladle", main:"#cc662e", second:"#a54828", accent:"#ffcb87"),
-        (piece:"extra:alba_smile", main:"#f4b096"),
+        (piece:"extra:alba_smile", main:"#ffd0bd"),
         (piece:"shoes:low", main:"#542f2a", second:"#612d2b", accent:"#ba7324"),
     ],
 )

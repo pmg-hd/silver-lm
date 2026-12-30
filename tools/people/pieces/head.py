@@ -689,8 +689,8 @@ def _paint_face(n):
         for i in range(4):
             x0 = .0405 + .0044 * i
             c.stroke(to([(s * x0 - .0012, 1.5255), (s * x0 + .0014, 1.5312)]), .0006, "blush", 0, (.4, .4))
-        crease = catmull([(.0240, 1.5640), (.0278, 1.5698), (.0342, 1.5748), (.0415, 1.5777), (.0495, 1.5790)], 24)
-        c.stroke(to(crease * [s, 1]), .0011, "crease", 0, (.35, .6))
+        crease = catmull([(.0240, 1.5640), (.0278, 1.5698), (.0342, 1.5748), (.0415, 1.5777), (.0495, 1.5794), (.0570, 1.5791), (.0615, 1.5777)], 30)
+        c.stroke(to(crease * [s, 1]), .00115, "crease", 0, (.35, .6))
         c.stroke(to(crease * [s, 1] - [0, .0022]), .0050, "lid", 0, (.3, .3))
         c.stroke(to(catmull([(.0310, 1.5405), (.0390, 1.5375), (.0480, 1.5370)], 16) * [s, 1]), .0008, "bag", 0, (.5, .5))
         c.stroke(to(catmull([(.0098, 1.5650), (.0076, 1.5560), (.0066, 1.5450)], 16) * [s, 1]), .0040, "bridge", 0, (.5, .7))
@@ -698,25 +698,25 @@ def _paint_face(n):
     img = _over(img, "#E3A59B", .60 * blur(c.layers["lid"], 5 * q))
     img = _over(img, "#E3AFA6", .45 * blur(c.layers["bag"], 1.5 * q))
     img = _over(img, "#EBBFB4", .22 * blur(c.layers["bridge"], 4 * q))
-    img = _over(img, "#964B42", .92 * c.layers["crease"])
+    img = _over(img, "#A45F52", .74 * c.layers["crease"])
     # A tapered mark below the tip. Leave a break before the highlight so
     # both survive a few levels of mip filtering in the conversation camera.
     c.stroke(to([(-.0016, 1.5144), (.0005, 1.5175), (.0013, 1.5196)]),
              [.0004, .0024, .0006], "nose", 0, (.15, .2))
     img = _over(img, "#602A2B", .98 * c.layers["nose"])
     c.stroke(to([(-.0023, 1.5221), (-.0016, 1.5256), (-.0007, 1.5295)]),
-             [.0008, .0029, .0006], "gleam", 0, (.25, .25))
+             [.0014, .0038, .0010], "gleam", 0, (.25, .25))
     img += (1.0 - img) * c.layers["gleam"][..., None]
     xs = np.linspace(-MOUTH_HALF, MOUTH_HALF, 40)
     c.stroke(to(np.column_stack([xs * .66, mouth_line(xs * .30) - .0033])), .0033, "lip", 0, (.5, .5))
     c.stroke(to(np.column_stack([xs * .72, mouth_line(xs * .72) + .0012])), .0022, "lip", 0, (.5, .5))
-    img = _over(img, "#EA8176", .26 * blur(c.layers["lip"], 3.5 * q))
+    img = _over(img, "#F7787D", .42 * blur(c.layers["lip"], 3.2 * q))
     c.stroke(to([(-.0040, 1.4908), (.0010, 1.4906)]), .0010, "wet", 0, (.5, .5))
     img = img + (1.0 - img) * (.55 * blur(c.layers["wet"], 1.5 * q))[..., None]
-    c.stroke(to(np.column_stack([xs, mouth_line(xs)])), [.0008, .0018, .0015, .0007, .0015, .0018, .0008], "mouth", 0, (.12, .12))
+    c.stroke(to(np.column_stack([xs, mouth_line(xs)])), [.0007, .0015, .0011, .0005, .0011, .0015, .0007], "mouth", 0, (.12, .12))
     img = _over(img, "#492329", .99 * c.layers["mouth"])
     c.stroke(to([(-.0050, 1.4850), (.0050, 1.4850)]), .0012, "chin", 0, (.5, .5))
-    return _over(img, "#DE9C8C", .22 * blur(c.layers["chin"], 2 * q))
+    return _over(img, "#DE9C8C", .12 * blur(c.layers["chin"], 2 * q))
 
 
 def _paint_white(w, h):
@@ -725,30 +725,38 @@ def _paint_white(w, h):
     x, y = np.broadcast_arrays(x, y)
     img = np.zeros((h, w, 3), np.float32) + np.array([.985, .98, .985], np.float32)
     up = lid(x, True)
-    k = .80 * smoothstep(.0085, .0012, up - y)
-    img += (np.array([.70, .64, .74]) - img) * k[..., None]
-    e = .5 * smoothstep(.014, .022, np.abs(x - IRIS[0]))
+    k = .92 * smoothstep(.0105, .0040, up - y)
+    img += (np.array([.73, .70, .83]) - img) * k[..., None]
+    e = .75 * smoothstep(.014, .022, np.abs(x - IRIS[0]))
     return img + (np.array([.90, .85, .87]) - img) * e[..., None]
 
 
 def _paint_iris(n):
-    """Grey drawing of the iris: dark rim and pupil, bright pool of light below."""
-    g = (np.arange(n) + .5) / n * 2 - 1
-    x, y = np.meshgrid(g / .984, -g / .984)
-    e = np.hypot(x, y)
-    px = 3.0 / n
+    """Value painting, tinted per resident. Coordinates match the eye disc UVs."""
+    g = ((np.arange(n) + .5) / n * 2 - 1) / .984
+    x, y = np.meshgrid(g, -g)
+    r = np.hypot(x, y)
     a = np.arctan2(y, x)
-    v = lerp(.46, .66, smoothstep(.55, -.15, y))
-    v = lerp(v, .88, smoothstep(.10, -.60, y))
-    v = lerp(v, 1.0, smoothstep(-.35, -.92, y) * .9)
-    rays = .5 + .5 * np.cos(a * 25 + 2.0 * np.sin(a * 5))
-    ring = smoothstep(.42, .58, e) * smoothstep(.92, .72, e)
-    v = v + .10 * rays * ring * smoothstep(.4, -.5, y) - .10 * (1 - rays) * ring
-    v = lerp(v, .20, smoothstep(.80, .97, e) * lerp(.95, .60, smoothstep(.2, -.8, y)))
-    pupil = np.hypot(x * 1.22, (y - .02) * .92)
-    v = lerp(v, .10, np.clip((.41 - pupil) / px + .5, 0, 1))
-    v = lerp(v, .42, .55 * np.clip((.41 - pupil) / px, 0, 1) * smoothstep(-.02, -.38, y))
-    # Shadow of the upper lid.
-    v = v * lerp(1.0, .42, smoothstep(.35, .85, y + .10 * np.cos(x * 2)))
-    img = np.repeat(np.clip(v, .06, 1)[..., None], 3, 2).astype(np.float32)
-    return img
+    # One dark upper mass, then a stepped transition into a luminous lower pool.
+    edge = y - .19*x*x
+    v = lerp(.35, .60, smoothstep(.61, .02, edge))
+    v = lerp(v, .85, smoothstep(-.06, -.15, edge))
+    v = lerp(v, .99, smoothstep(-.19, -.60, edge))
+    crescent = smoothstep(.55, .67, r) * smoothstep(.86, .76, r)
+    v += .105 * crescent * smoothstep(.03, -.5, y)
+    # Broken facets rather than a regular sunburst. Keep them away from the pupil.
+    rays = np.cos(17*a + 2.8*np.sin(5*a) + .6*r)
+    shoulder = smoothstep(.4, .56, r) * smoothstep(.88, .73, r)
+    v -= .15 * smoothstep(.3, .8, rays) * shoulder
+    v += .13 * smoothstep(-.4, -.8, rays) * shoulder
+    # The rim is widest at the top. It stays continuous against the white.
+    edge = .85 - .053*y + .014*np.sin(6*a)
+    v = lerp(v, .13, smoothstep(edge, edge+.06, r))
+    pupil = np.hypot(x*1.17, (y-.055)*.93)
+    v = lerp(v, .095, smoothstep(.46, .435, pupil))
+    v += .23 * smoothstep(-.1, -.41, y) * smoothstep(.45, .39, pupil)
+    # Two small flecks above the rim. The main white reflections are geometry.
+    for u,w,rx,ry in [(-.34,-.62,.12,.057),(.63,-.2,.069,.036)]:
+        gleam = np.hypot((x-u)/rx,(y-w-.38*(x-u))/ry)
+        v = lerp(v, 1., smoothstep(1.15,.8,gleam))
+    return np.repeat(np.clip(v,.06,1.)[...,None],3,2).astype(np.float32)

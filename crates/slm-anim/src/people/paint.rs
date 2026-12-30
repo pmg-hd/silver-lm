@@ -92,7 +92,7 @@ pub(super) fn apply(mut part: SkinnedPart, tint: Tint, ink_gain: f32) -> Skinned
             Tint::None => [r, g, b],
             Tint::Flat(c) => [r * c[0], g * c[1], b * c[2]],
             Tint::Iris(top, lower) => {
-                let t = smoothstep(0.35, 0.85, vertex.uv[1]);
+                let t = smoothstep(0.46, 0.86, vertex.uv[1]);
                 [0, 1, 2].map(|i| top[i] + (lower[i] - top[i]) * t)
             }
             Tint::Gradient(root, tip) => {
@@ -100,7 +100,10 @@ pub(super) fn apply(mut part: SkinnedPart, tint: Tint, ink_gain: f32) -> Skinned
                 [0, 1, 2].map(|i| {
                     // Mixed as the eye would, not as light would: dark roots stay dark longer.
                     let v = root[i].sqrt() + (tip[i].sqrt() - root[i].sqrt()) * t;
-                    v * v
+                    // Green is the remaining pigment in a silver lock. All
+                    // unmarked hair, beards and brows keep the full gradient.
+                    let silver = [0.94, 0.90, 0.99][i];
+                    v * v * g + silver * (1.0 - g)
                 })
             }
         };
@@ -119,7 +122,10 @@ pub(super) fn apply(mut part: SkinnedPart, tint: Tint, ink_gain: f32) -> Skinned
 /// The small displacement follows the local tangent so neither slips behind
 /// the whites on the far side of the face.
 pub(super) fn gaze(part: &mut SkinnedPart, [u, v]: [f32; 2], height: f32) {
-    if !matches!(part.mesh.material.name.as_str(), "face_iris" | "face_eye_shine") {
+    if !matches!(
+        part.mesh.material.name.as_str(),
+        "face_iris" | "face_eye_shine"
+    ) {
         return;
     }
     let dx = u * 0.003 * height;
@@ -137,12 +143,56 @@ pub(super) fn gaze(part: &mut SkinnedPart, [u, v]: [f32; 2], height: f32) {
 /// Taper the wing past the outer canthus. Only the tips of the strips move,
 /// so the rim of the eye still follows the original blink and smile targets.
 pub(super) fn lashes(part: &mut SkinnedPart, source: &Part, look: &Look) {
-    let lift = look.ink_gain * (1.0 - look.male.clamp(0.0, 1.0)) * look.height;
+    let lift = look.ink_gain * (1.0 - 0.72 * look.male.clamp(0.0, 1.0)) * look.height;
     for (v, rest) in part.mesh.vertices.iter_mut().zip(&source.mesh.vertices) {
         let x = rest.position[0];
-        let wing = smoothstep(0.0688, 0.079, x.abs()) * lift;
-        v.position[0] += x.signum() * wing * 0.0018;
-        v.position[1] += wing * 0.0035;
+        let wing = smoothstep(0.066, 0.078, x.abs()) * lift;
+        v.position[0] += x.signum() * wing * 0.001;
+        v.position[1] += wing * 0.005;
+        // Lift the graphic tips clear of the curved temple.
+        v.position[2] -= wing * 0.002;
+    }
+    // Ink two short points into the lid itself. Reuse the top edge and
+    // its morphs so the strokes never drift away when the actor blinks.
+    if look.lash_length == 0.0 {
+        return;
+    }
+    for side in [-1.0, 1.0] {
+        for (centre, reach, rise) in [(0.058, 0.0044, 0.0048), (0.064, 0.0051, 0.0044)] {
+            let edge = |x: f32| {
+                source
+                    .mesh
+                    .vertices
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, v)| (v.position[0] * side - x).abs() < 0.0018)
+                    .max_by(|(_, a), (_, b)| a.position[1].total_cmp(&b.position[1]))
+                    .map(|(i, _)| i)
+            };
+            let (Some(a), Some(b)) = (edge(centre - 0.0018), edge(centre + 0.0018)) else {
+                continue;
+            };
+            let mesh = &mut part.mesh;
+            let mut tip = mesh.vertices[b];
+            let scale = 1.25 * look.height * look.lash_length;
+            tip.position[0] += side * reach * scale;
+            tip.position[1] += rise * scale;
+            tip.position[2] += reach * scale;
+            let end = mesh.vertices.len() as u32;
+            mesh.vertices.push(tip);
+            if side > 0.0 {
+                mesh.indices.extend([b as u32, a as u32, end]);
+            } else {
+                mesh.indices.extend([a as u32, b as u32, end]);
+            }
+            for (name, offsets) in &mut part.morphs {
+                let mut delta = offsets[b];
+                if name == "blink" {
+                    delta.y -= 0.74 * rise * scale;
+                }
+                offsets.push(delta);
+            }
+        }
     }
 }
 

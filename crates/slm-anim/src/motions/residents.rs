@@ -90,17 +90,19 @@ pub(super) fn pose(shot: &Shot, rig: &mut Rig, gesture: f32) {
             (RIGHT, 0.22, -0.46)
         }
         Resident::Alba => {
+            // Open the thumbs along the handles and spread the fingers over
+            // the convex glaze. A closed grip puts the tips inside the soup.
             for side in [LEFT, RIGHT] {
                 hold(
                     rig,
                     side,
-                    mirrored(side, Vec3::new(0.174, 1.122, -0.309)),
+                    mirrored(side, Vec3::new(0.186, 1.115, -0.321)),
                     mirrored(side, Vec3::new(-0.75, 0.22, -0.81)),
                     mirrored(side, Vec3::new(-0.66, 0.58, 0.47)),
                     Grip {
-                        index: 0.28,
-                        others: 0.42,
-                        thumb: 0.19,
+                        index: 0.18,
+                        others: 0.27,
+                        thumb: -0.14,
                     },
                 );
             }

@@ -18,3 +18,5 @@ Usá la silueta válida de cada vista para modelar. Evitá copiar esas sombras a
 Las versiones anteriores quedan para rastrear las decisiones.
 Guardamos los [pedidos exactos](prompts.md), el [registro de archivos](references.json)
 y el [método de contraste](../../../.agents/skills/turnaround-review/SKILL.md).
+
+La [revisión de ojos y pelo en el motor](revision-05.md) registra las diferencias con el retoque y cómo volver a sacar las tomas.

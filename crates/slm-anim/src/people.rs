@@ -88,6 +88,10 @@ impl Wardrobe {
         };
 
         ensure!(look.smile_bias.is_finite() && look.smile_bias.abs() <= 1.0, "invalid smile bias");
+        ensure!(
+            (0.0..=1.0).contains(&look.lash_length),
+            "invalid lash length"
+        );
         ensure!(look.brow_lift.is_finite() && look.brow_lift.abs() <= 1.0, "invalid brow lift");
         ensure!((0.0..=0.65).contains(&look.rest_smile), "invalid resting smile");
         if let Some(gaze) = look.gaze {
@@ -113,7 +117,7 @@ impl Wardrobe {
                     if let Some(gaze) = look.gaze {
                         paint::gaze(&mut part, gaze, look.height);
                     }
-                    if source.mesh.material.name == "face_lash" && look.ink_gain > 0.0 {
+                    if source.mesh.material.name == "face_lash" {
                         paint::lashes(&mut part, source, look);
                     }
                     if piece.kind() == "brows" && look.brow_lift != 0.0 {

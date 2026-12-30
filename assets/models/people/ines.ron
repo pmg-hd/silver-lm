@@ -1,6 +1,6 @@
 (
-    height:1.04, face:(face_long:0.06, face_sharp:0.36, cheeks:0.14, eyes_big:0.44, eyes_narrow:0.81, eyes_up:0.91, brow_low:0.32, lips_full:0.18, mouth_wide:0.30), ink_gain:1.25, lip_tint:Some("#ffdad4"), rest_smile:0.2, smile_bias:0.46, gaze:Some((0.82,0.79)),
-    skin:"#ffe1d5", hair_root:"#1b193a", hair_tip:"#827dbf", iris:"#993934", iris_lower:Some("#ffba3f"),
+    height:1.04, face:(face_long:0.06, face_sharp:0.36, cheeks:0.14, eyes_big:0.48, eyes_narrow:0.57, eyes_up:0.69, eyes_apart:-0.31, brow_low:0.32, lips_full:0.18, mouth_wide:0.30), ink_gain:1.25, lash_length:0.94, lip_tint:Some("#ffdad4"), rest_smile:0.2, smile_bias:0.46, gaze:Some((0.61,0.64)),
+    skin:"#ffe1d5", hair_root:"#191939", hair_tip:"#7776b9", iris:"#993934", iris_lower:Some("#ffba3f"),
     metal:"#ffcc71", leather:"#613136", brows:"soft", hair:"ines",
     worn:[
         (piece:"top:ines",main:"#fff1da",second:"#fef0df",accent:"#dcbda5"),

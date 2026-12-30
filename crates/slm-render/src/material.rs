@@ -205,7 +205,9 @@ pub fn shading_index(shading: Shading) -> u32 {
 fn uniform_of(m: &Material) -> Uniform {
     let base = match (m.base_texture.is_some(), m.shading, m.name.as_str()) {
         (false, _, _) => 0,
-        (true, Shading::Face, "face_eye" | "face_iris") => 2,
+        (true, Shading::Face, "face_head") => 4, // residents’ frontal face chart
+        (true, Shading::Face, "face_eye") => 2,  // complete eye painting
+        (true, Shading::Face, "face_iris") => 3, // tinted disc with a radial UV chart
         _ => 1,
     };
     let surface = match m.surface {

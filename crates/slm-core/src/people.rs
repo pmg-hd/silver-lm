@@ -191,6 +191,9 @@ pub struct Look {
     /// Raise one brow at rest. Positive lifts the character's right brow.
     #[serde(skip_serializing_if = "none")]
     pub brow_lift: f32,
+    /// Length of the two additional tapered lashes on each upper lid (0 to 1).
+    #[serde(skip_serializing_if = "none")]
+    pub lash_length: f32,
     /// Extra outline width relative to the authored strokes. Zero keeps the original.
     #[serde(skip_serializing_if = "none")]
     pub ink_gain: f32,
@@ -229,6 +232,7 @@ impl Default for Look {
             lip_tint: None,
             smile_bias: 0.0,
             brow_lift: 0.0,
+            lash_length: 0.0,
             ink_gain: 0.0,
             rest_smile: 0.0,
             gaze: None,

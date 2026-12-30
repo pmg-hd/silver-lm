@@ -58,7 +58,7 @@ struct Pixel {
 
 fn sample_base(uv: vec2f) -> vec3f {
 #ifdef SHADE_FACE
-    if material.flags.x == 2u {
+    if material.flags.x == 2u || material.flags.x == 3u {
         // The temporal resolve already averages subpixel samples. Keep the pupil, limbal
         // ring and small catchlights on a finer mip until the eye is only a few pixels tall.
         let temporal = has_flag(FLAG_TEMPORAL);
@@ -75,8 +75,16 @@ fn sample_base(uv: vec2f) -> vec3f {
         let mean = luminance(soft);
         return saturate(ink * (1.0 + 0.88 * close * (y - mean) / (y + mean + 0.035)));
     }
-#endif
+    // The narrow lip seam and painted lid crease otherwise pick up a blurred
+    // mip at portrait distance. Use the native filter for distant characters.
+    let dx = dpdx(uv);
+    let dy = dpdy(uv);
+    let footprint = max(length(dx),length(dy));
+    let bias = mix(select(0.8, 0.52, has_flag(FLAG_TEMPORAL)), 1.0, smoothstep(0.012,0.055,footprint));
+    return textureSampleGrad(base_map, surface_sampler, uv, dx * bias, dy * bias).rgb;
+#else
     return textureSample(base_map, surface_sampler, uv).rgb;
+#endif
 }
 
 fn evaluate_surface(in: ForwardOut, front: bool, px: ptr<function, Pixel>) -> Surface {
@@ -294,6 +302,13 @@ fn wet_gloss(n: vec3f, px: Pixel, shadow: f32, roughness: f32) -> vec3f {
     return min(sun, vec3f(3.0)) * shadow + sky;
 }
 
+#ifdef SHADE_FACE
+#include "iris.wgsl"
+#endif
+#ifdef SHADE_HAIR
+#include "hair.wgsl"
+#endif
+
 fn shade_cel(in: ForwardOut, s: Surface, px: Pixel) -> vec3f {
     let l = frame.sun_dir.xyz;
     let wet = px.wet.amount;
@@ -332,7 +347,7 @@ fn shade_cel(in: ForwardOut, s: Surface, px: Pixel) -> vec3f {
 #ifdef SHADE_HAIR
     style = CelStyle(vec3f(1.24, 1.20, 1.38), vec3f(1.00, 0.96, 1.05), 0.085, 0.46, 0.30);
     albedo *= mix(1.0, 0.72, wet);
-    rim_strength = 0.75;
+    rim_strength = 0.42;
 #endif
 
     var c = cel_light(albedo, n, facing, shadow, occlusion, style);
@@ -340,25 +355,7 @@ fn shade_cel(in: ForwardOut, s: Surface, px: Pixel) -> vec3f {
     let lit = smoothstep(style.edge - style.softness, style.edge + style.softness, facing) * shadow;
 
 #ifdef SHADE_HAIR
-    // Two anisotropic lobes along the strands: a crisp "angel ring" and a wide tinted glow.
-#ifdef SKINNED
-    let strand = normalize(in.tangent.xyz - n * dot(n, in.tangent.xyz));
-#else
-    // Rigid vertices carry no tangent; the tiny bias survives meshes without UVs.
-    let strand = normalize(uv_frame(in.world, in.uv, n)[1] + vec3f(1e-4, 2e-4, 0.0));
-#endif
-    let across = textureSampleLevel(noise_map, repeat_sampler, vec2f(in.uv.x * 2.7 + px.seed, 0.31), 0.0).x;
-    // The light of the ring follows the camera a little, as illustrators do.
-    let h = normalize(px.view * 1.05 + mix(l, vec3f(0.0, 1.0, 0.0), 0.62));
-    let crisp = dot(normalize(strand + n * (0.05 + (across - 0.5) * 0.24)), h);
-    let wide = dot(normalize(strand + n * -0.10), h);
-    let ring = pow(sqrt(max(1.0 - crisp * crisp, 0.0)), mix(150.0, 420.0, wet));
-    let glow = pow(sqrt(max(1.0 - wide * wide, 0.0)), 26.0);
-    let shine = smoothstep(0.32, 0.62, ring) * smoothstep(0.02, 0.35, px.ndv);
-    // White only on fair hair; darker hair shines in a lighter version of its own colour.
-    let fair = smoothstep(0.22, 0.50, luminance(s.albedo));
-    let ring_color = mix(sqrt(max(s.albedo, vec3f(0.0))) * 0.30 + s.albedo * 0.35, vec3f(0.46, 0.47, 0.52), fair);
-    c += (shine * ring_color + glow * albedo * 0.13) * mix(0.35, 1.0, lit) * mix(1.0, 1.7, wet);
+    c = shade_locks(in, px, n, albedo, c, lit);
 #endif
 #ifdef SHADE_SKIN
     // A hint of sheen even when dry.
@@ -383,6 +380,13 @@ fn shade_cel(in: ForwardOut, s: Surface, px: Pixel) -> vec3f {
     let rim_color = mix(frame.sky_mid.rgb * 0.75, frame.sun_color.rgb * 0.62, toward * shadow);
     c += rim_color * (albedo * 0.7 + 0.25) * edge_light * rim_strength;
     c += hero_light(in, albedo, n, px.ndv, lit, occlusion);
+#ifdef SHADE_FACE
+    if material.flags.x == 3u {
+        c = iris_light(c, in.uv, in.color.rgb, lit);
+    } else if material.flags.x == 4u {
+        c = face_accents(c, in.uv, lit);
+    }
+#endif
     return c + s.emissive * px.fx.w;
 }
 
