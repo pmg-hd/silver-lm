@@ -417,6 +417,39 @@ fn menus(stage: &mut Stage, tag: &str, full: bool) -> Result<()> {
     stage.wait(1.2);
     assert_eq!(stage.ui.screen(), Screen::Pause);
     stage.shot(&format!("{tag}_pause"))?;
+    {
+        use slm_core::talents::{Palette, Talent::*};
+        let saved = stage.hud.talents;
+        let mut p = Palette {
+            safe: true,
+            rest: true,
+            market: true,
+            vials: 2,
+            ..Default::default()
+        };
+        p.book.dawn = true;
+        p.book.monsoon = true;
+        p.book.coins = 142;
+        p.book.flasks = 3;
+        p.book.mana = 55;
+        for t in [Echo, Bond, Frost] {
+            p.book.learn(t);
+        }
+        stage.hud.talents = p;
+        stage.press(down);
+        stage.press(ok);
+        stage.wait(0.65);
+        assert_eq!(stage.ui.screen(), Screen::Talents);
+        stage.shot(&format!("{tag}_talents_tree"))?;
+        for tab in ["gear", "shop"] {
+            stage.press(Buttons::INTERACT | Buttons::GRAPPLE);
+            stage.wait(0.45);
+            stage.shot(&format!("{tag}_talents_{tab}"))?;
+        }
+        stage.press(Buttons::UI_BACK);
+        stage.wait(0.5);
+        stage.hud.talents = saved;
+    }
     stage.times(down, 3);
     stage.press(ok);
     stage.wait(0.8);
@@ -585,6 +618,21 @@ fn hud(stage: &mut Stage, tag: &str) -> Result<()> {
     stage.hud.style = Some(CombatStyle::Unarmed);
     stage.wait(0.15);
     stage.shot(&format!("{tag}_hud_combat_style_unarmed"))?;
+    {
+        use slm_core::talents::Talent::{Echo, Frost};
+        let p = &mut stage.hud.talents;
+        p.book.dawn = true;
+        p.book.learn(Echo);
+        p.book.learn(Frost);
+        p.book.coins = 56;
+        p.book.mana = 53;
+        p.book.flasks = 2;
+        p.book.mana_key = true;
+        p.companion = 8.5;
+        p.channel = Some((Frost, 0.65));
+        stage.wait(0.3);
+        stage.shot(&format!("{tag}_talents_cast"))?;
+    }
 
     // Boss, low health, aiming.
     stage.hud = HudModel {

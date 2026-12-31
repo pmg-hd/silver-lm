@@ -89,6 +89,7 @@ enum Bound {
     Move,
     Look,
     Button(Buttons),
+    Special(usize),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -162,6 +163,8 @@ const CONTROLS: &[Row] = &[
     Row::Binding(Bound::Button(Buttons::GRAPPLE), "bind.grapple"),
     Row::Binding(Bound::Button(Buttons::INTERACT), "bind.interact"),
     Row::Binding(Bound::Button(Buttons::HEAL), "bind.heal"),
+    Row::Binding(Bound::Special(0), "bind.technique_a"),
+    Row::Binding(Bound::Special(1), "bind.technique_b"),
     Row::Binding(Bound::Button(Buttons::LOCK_ON), "bind.lock_on"),
     Row::Binding(Bound::Button(Buttons::PAUSE), "bind.pause"),
 ];
@@ -1075,6 +1078,18 @@ fn draw_row(cx: &mut Cx<'_>, settings: &mut Settings, row: Row, area: Rect, on: 
                     Bound::Move if device == InputDevice::KeyboardMouse => (Glyph::Move, 29.0),
                     Bound::Move => (Glyph::Move, 42.0),
                     Bound::Look => (Glyph::Look, 42.0),
+                    Bound::Special(i) => {
+                        let keys = super::talents::binding(device, i);
+                        cx.canvas.text_fit(
+                            keys,
+                            VALUE,
+                            Vec2::new(x, middle),
+                            Align::Center,
+                            ink,
+                            198.0,
+                        );
+                        continue;
+                    }
                     Bound::Button(button) => (glyphs::for_button(button, device), 38.0),
                 };
                 glyphs::draw(cx.canvas, glyph, device, Vec2::new(x, middle), h);

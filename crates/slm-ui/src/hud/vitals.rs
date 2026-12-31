@@ -81,6 +81,8 @@ pub struct Vitals {
     health: Meter,
     aether: Meter,
     stamina: Meter,
+    coins: Option<u16>,
+    coin_flash: f32,
     vials: Option<u8>,
     vial_flash: f32,
     oxygen: Spring,
@@ -98,8 +100,22 @@ impl Vitals {
     pub fn run(&mut self, cx: &mut HudCx<'_>) {
         let model = cx.model;
         let low = model.health < 0.35;
-        let vials_changed = self.vials.is_some_and(|v| v != model.vials);
-        self.vials = Some(model.vials);
+        let book = model.talents.book;
+        let count = if book.mana_key {
+            book.flasks
+        } else {
+            model.vials
+        };
+        let vials_changed = self.vials.replace(count).is_some_and(|v| v != count);
+        if self
+            .coins
+            .replace(book.coins)
+            .is_some_and(|v| v < book.coins)
+        {
+            self.coin_flash = LINGER;
+        } else {
+            self.coin_flash = (self.coin_flash - cx.dt).max(0.);
+        }
         self.vial_flash = if vials_changed {
             1.0
         } else {
@@ -202,10 +218,129 @@ impl Vitals {
             cx.canvas.pop(saved);
         }
         self.draw_oxygen(cx);
+        if !staged && model.card.is_none() {
+            self.draw_magic(cx, left, bottom);
+        }
+    }
+
+    fn draw_magic(&self, cx: &mut HudCx<'_>, left: f32, bottom: f32) {
+        use crate::screens::talents::binding;
+        use slm_core::talents::Talent;
+        let p = cx.model.talents;
+        let b = p.book;
+        let mid = cx.canvas.size.x * 0.5;
+        let lit = |c| Ink::from(c).halo(0.9);
+        if let Some((t, progress)) = p.channel {
+            let y = bottom - if cx.model.subtitle.is_some() { 245. } else { 65. };
+            cx.canvas.add(
+                Shape::round(Rect::centered(Vec2::new(mid, y + 11.), Vec2::new(310., 66.)), 26.)
+                    .soft(29.)
+                    .fill(INK.fade(0.66)),
+            );
+            cx.canvas.text(
+                cx.text.get(t.label()),
+                VALUE,
+                Vec2::new(mid, y),
+                Align::Center,
+                lit(PEARL),
+            );
+            bar(
+                cx,
+                Vec2::new(mid - 130., y + 26.),
+                260.,
+                7.,
+                progress,
+                progress,
+                (LAVENDER, PEARL),
+            );
+        } else if let Some(key) = p.notice {
+            cx.canvas.text(
+                cx.text.get(key),
+                VALUE,
+                Vec2::new(mid, 254.),
+                Align::Center,
+                lit(GOLD),
+            );
+        }
+        if self.coin_flash > 0. {
+            let at = Vec2::new(left, bottom - 120.);
+            cx.canvas
+                .add(Shape::diamond(at, Vec2::new(7., 11.)).gradient(PEARL, GOLD, Vec2::Y));
+            cx.canvas.text(
+                &format!("{}  {}", b.coins, cx.text.get("tal.coins")),
+                VALUE,
+                at + Vec2::X * 20.,
+                Align::Left,
+                lit(GOLD),
+            );
+        }
+        if cx.model.subtitle.is_some()
+            || !(cx.model.in_combat
+                || self.style_linger > 0.
+                || p.channel.is_some()
+                || p.companion > 0.
+                || self.vial_flash > 0.)
+        {
+            return;
+        }
+        if b.slots.iter().any(Option::is_some) || b.mana_key {
+            let at = Vec2::new(left, bottom + 36.);
+            let fill = f32::from(b.mana) / 100.;
+            cx.canvas.add(
+                Shape::round(Rect::new(left - 15., at.y - 20., 382., 40.), 18.)
+                    .soft(20.)
+                    .fill(INK.fade(0.51)),
+            );
+            bar(cx, at, 220., 6., fill, fill, (LAVENDER, AETHER));
+            cx.canvas.text(
+                &format!("{}  {}", b.mana, cx.text.get("tal.mana")),
+                SMALL,
+                at + Vec2::X * 235.,
+                Align::Left,
+                lit(AETHER_PALE),
+            );
+        }
+        for i in 0..3 {
+            let (key, amount, tint) = if i == 2 {
+                if b.mana_key {
+                    ("tal.blue", b.flasks.to_string(), AETHER_PALE)
+                } else if p.vials > 0 {
+                    ("tal.red", p.vials.to_string(), PEARL)
+                } else {
+                    continue;
+                }
+            } else if let Some(t) = b.slots[i] {
+                if t == Talent::Echo && p.companion > 0. {
+                    (t.label(), format!("{:.0} s", p.companion.ceil()), LAVENDER)
+                } else {
+                    (
+                        t.label(),
+                        t.cost().to_string(),
+                        if b.mana >= t.cost() { PEARL } else { MUTED },
+                    )
+                }
+            } else {
+                continue;
+            };
+            let at = Vec2::new(2. * mid - left, bottom - 47. + 39. * i as f32);
+            cx.canvas.add(
+                Shape::rect(Rect::new(at.x - 425., at.y - 20., 445., 40.))
+                    .soft(10.)
+                    .gradient(INK.fade(0.01), INK.fade(0.77), Vec2::X),
+            );
+            let label = format!(
+                "[ {} ]   {}    {}",
+                binding(cx.device, i),
+                cx.text.get(key),
+                amount
+            );
+            cx.canvas
+                .text_fit(&label, VALUE, at, Align::Right, lit(tint), 396.);
+        }
     }
 
     fn draw_vials(&self, cx: &mut HudCx<'_>, at: Vec2) {
-        let count = cx.model.vials;
+        let count = self.vials.unwrap_or(0);
         let drawn = count.min(5);
         for i in 0..drawn {
             let pop = if i + 1 == drawn { self.vial_flash } else { 0.0 };

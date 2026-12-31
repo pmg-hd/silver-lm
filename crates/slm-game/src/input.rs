@@ -8,7 +8,7 @@ use slm_core::view::CombatStyle;
 
 /// How long a press is remembered while the current move cannot be cancelled yet.
 pub const BUFFER: f32 = 0.15;
-const TRACKED: usize = 16;
+const TRACKED: usize = 24;
 /// A stick that was at rest at the press still says where to if it tilts this soon after it: thumb
 /// and finger never move at the very same moment.
 pub const LATE_STICK: f32 = 0.06;
@@ -177,6 +177,7 @@ impl Controls {
     }
 
     const COMBAT: Buttons = Buttons::from_bits_retain(
+        Buttons::SPECIAL_A.bits() | Buttons::SPECIAL_B.bits() |
         Buttons::LIGHT.bits() | Buttons::HEAVY.bits() | Buttons::PARRY.bits() | Buttons::ALT_PARRY.bits()
         | Buttons::AIM.bits() | Buttons::FIRE.bits() | Buttons::LOCK_ON.bits()
         | Buttons::GRAPPLE.bits() | Buttons::SWORD.bits() | Buttons::PISTOLS.bits());

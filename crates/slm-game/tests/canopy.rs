@@ -166,6 +166,8 @@ fn every_court_can_be_won_with_weapon_inputs() {
         );
         if room == 5 {
             assert!(saw_salvo);
+            let book = pad.sim.journey.progress.talents;
+            assert!(book.monsoon && book.points() >= 5 && book.coins >= 35);
         }
         if room == 1 {
             for bell in [BELLS[0], BELLS[2]] {
@@ -440,6 +442,27 @@ fn crossing_locks_relic_and_cable() {
     use_here(&mut s);
     assert!(!s.sanctuary.active && s.player.pos.distance(FERRY) < 2.);
     assert!(s.journey.progress.rain_seed);
+}
+
+#[test]
+fn echo_leaves_the_sentries_alone_until_a_fight_begins() {
+    use slm_core::talents::Talent;
+    let mut s = start();
+    go(&mut s, REST[1]);
+    let id = GROUP.first_id() + 10;
+    s.enemies.keep_only(GROUP, id, &mut s.physics);
+    let g = s.enemies.get(id).unwrap();
+    let (health, p) = (g.health, g.pos - g.facing() * 3.);
+    go(&mut s, p);
+    assert!(s.journey.progress.talents.learn(Talent::Echo));
+    step(&mut s, Buttons::SPECIAL_A, 1);
+    step(&mut s, Buttons::empty(), 240);
+    let g = s.enemies.get(id).unwrap();
+    assert!(g.unaware() && g.health == health);
+    assert!(s.journey.progress.talents.mana < 65);
+    s.enemies.get_mut(id).unwrap().alert = true;
+    step(&mut s, Buttons::empty(), 220);
+    assert!(s.enemies.get(id).unwrap().health < health);
 }
 
 #[test]

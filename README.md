@@ -51,11 +51,24 @@ The full design is in [docs/PROLOGUE.md](docs/PROLOGUE.md).
 | Aim pistols / fire pistols | Right mouse / left mouse | LT / RT |
 | Energy grapple | F | RB / R1 |
 | Interact | E | D-pad down |
-| Healing vial | V | D-pad up |
+| Selected health or mana potion | V | D-pad up |
+| Equipped techniques | Z / X | Hold View or Create and press X / Y or □ / △ |
 | Lock on | Middle mouse or Tab | R3 |
 | Change locked target | Flick mouse left or right | Flick right stick left or right |
 | Pause | Esc | Start / Options |
 | Save a screenshot | F12 | — |
+
+Open **Pause → Talents** and switch tabs with Q/E or the shoulder buttons.
+Each stance has one technique and two passives. Equip any two techniques in
+Loadout, then stand still to cast. Moving or taking damage interrupts the cast
+without spending mana. The echo waits for enemies to engage and hides when
+Silver crouches. Mana recovers slowly, or fully when resting at a checkpoint or the inn.
+Rest sites also allow a free refund of all spent points.
+
+Major bosses award five points between them. Two hidden shards and a single
+shard sold by Alba bring the total to eight. Enemies and quests pay crowns.
+Visit Alba or open Shop while in Aurelia to buy potions and choose which to
+drink in Loadout.
 
 Press F12 once to save the next frame the game presents, including its HUD or menus.
 The game creates a `screenshots/` folder in the working directory and gives each PNG

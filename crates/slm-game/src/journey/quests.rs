@@ -15,6 +15,7 @@ pub enum Stage {
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Progress {
+    pub talents: slm_core::talents::Talents,
     pub bounty: Stage,
     pub lamp: Stage,
     pub lens: bool,

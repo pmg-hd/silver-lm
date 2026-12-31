@@ -133,6 +133,7 @@ pub const PISTOL_CAPACITY: u8 = 12;
 
 #[derive(Clone, Debug, Default)]
 pub struct HudModel {
+    pub talents: crate::talents::Palette,
     pub conversation: Option<Conversation>,
     pub quests: Vec<QuestView>,
     pub contacts: Vec<Contact>,

@@ -14,14 +14,16 @@ pub struct Pause {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Choice {
     Resume,
+    Talents,
     Restart,
     Options,
     Title,
     Quit,
 }
 
-const ENTRIES: [(&str, Choice); 5] = [
+const ENTRIES: [(&str, Choice); 6] = [
     ("pause.resume", Choice::Resume),
+    ("tal.title", Choice::Talents),
     ("pause.restart", Choice::Restart),
     ("title.options", Choice::Options),
     ("pause.title_screen", Choice::Title),

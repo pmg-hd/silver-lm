@@ -13,6 +13,8 @@ bitflags! {
         const DODGE     = 1 << 1;
         /// Independent of dodge on keyboard. The gamepad shares the east button.
         const SPRINT    = 1 << 24;
+        const SPECIAL_A = 1 << 22;
+        const SPECIAL_B = 1 << 23;
         /// Hold to crouch, press while sprinting to slide, dive while swimming.
         const CROUCH    = 1 << 2;
         const LIGHT     = 1 << 3;

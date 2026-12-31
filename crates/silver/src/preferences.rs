@@ -245,7 +245,15 @@ mod tests {
     fn quest_state_is_optional_in_legacy_saves() {
         use slm_game::journey::{Progress, Stage};
         assert_eq!(parse_progress("Aqueduct\n"), Some((CheckpointId::Aqueduct, Progress::default(), 0)));
-        let state = Progress { bounty: Stage::Paid, lamp: Stage::Active, cleared: true, lens: true, prism: false, ..Default::default() };
+        let mut state = Progress { bounty: Stage::Paid, lamp: Stage::Active, cleared: true, lens: true, prism: false, ..Default::default() };
+        let old = parse_progress("Quarry\n((bounty:Paid,lamp:Active,cleared:true,lens:true,prism:false),3)\n");
+        assert_eq!(old, Some((CheckpointId::Quarry, state, 3)));
+        state.talents.dawn = true;
+        state.talents.coins = 43;
+        state.talents.mana_key = true;
+        state.talents.flasks = 2;
+        state.talents.bought = true;
+        assert!(state.talents.learn(slm_core::talents::Talent::Echo));
         let data = ron::to_string(&(state, 3u8)).unwrap();
         assert_eq!(parse_progress(&format!("Quarry\n{data}\n")), Some((CheckpointId::Quarry, state, 3)));
     }

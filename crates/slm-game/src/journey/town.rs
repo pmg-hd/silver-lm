@@ -124,6 +124,7 @@ impl Scene {
                 }
                 choices.push(("alba.ask", go(Rumour)));
                 choices.push(("alba.eat", Action::Supper));
+                choices.push(("tal.shop", Action::Shop));
             }
             Kite => choices.push(("kite.accept", Action::Mend)),
             Registry => {

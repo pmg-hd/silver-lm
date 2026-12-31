@@ -240,6 +240,8 @@ pub fn step(sim: &mut Sim, first_event: usize, dt: f32) {
     }
     sim.combat.blows = blows;
     resolve::bullets(sim, dt);
+    // Spells and the echo can finish an enemy, break a shield or end a crowd.
+    sim.step_magic(first_event, dt);
     recover_from_crowd(sim);
 
     // A pull, a cut or a bullet can all bring down the same shield.
@@ -385,8 +387,9 @@ fn mood(sim: &mut Sim, dt: f32) {
         *life -= dt / 1.4;
         *life > 0.0
     });
-    if combat.fighting && combat.acts.contains(PlayerActs::HEAL) {
-        combat.drunk += 1;
+    if combat.fighting && combat.acts.contains(PlayerActs::HEAL) && sim.player.mana_drink.is_none()
+    {
+        combat.drunk = combat.drunk.saturating_add(1);
     }
     let links = sim.player.flow.links() as f32;
     let glow = (links / FLOW_FULL).min(1.0);
@@ -514,7 +517,10 @@ pub fn retry(sim: &mut Sim) {
     sim.combat.clear();
     // The view stays on whoever she was fighting.
     sim.combat.lock = lock;
-    let vials = sim.player.vials + std::mem::take(&mut sim.combat.drunk);
+    let vials = sim
+        .player
+        .vials
+        .saturating_add(std::mem::take(&mut sim.combat.drunk));
     sim.player.vials = vials.max(u8::from(boss));
     sim.enemies.retry(&mut sim.physics);
 }
@@ -522,7 +528,10 @@ pub fn retry(sim: &mut Sim) {
 /// From the pause menu: everything not yet won starts from the beginning.
 pub fn restart(sim: &mut Sim) {
     sim.combat.clear();
-    sim.player.vials += std::mem::take(&mut sim.combat.drunk);
+    sim.player.vials = sim
+        .player
+        .vials
+        .saturating_add(std::mem::take(&mut sim.combat.drunk));
     sim.combat.forget_shield();
     for encounter in Encounter::ALL {
         match sim.enemies.status(encounter) {

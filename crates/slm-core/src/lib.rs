@@ -22,6 +22,7 @@ pub mod mesh;
 pub mod people;
 pub mod scene;
 pub mod settings;
+pub mod talents;
 pub mod ui_model;
 pub mod view;
 

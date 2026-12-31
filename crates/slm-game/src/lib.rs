@@ -17,6 +17,7 @@ pub mod grapple;
 pub mod hud;
 pub mod input;
 pub mod level;
+pub mod magic;
 pub mod journey;
 pub mod motor;
 pub mod physics;
@@ -228,6 +229,7 @@ impl Game {
     /// Restore quest facts before capturing the first frame after Continue.
     pub fn continue_from(&mut self, id: CheckpointId, progress: journey::Progress, vials: u8) {
         self.sim.teleport(id);
+        let past_warden = self.sim.journey.progress.talents.dawn;
         if id.on_road() {
             self.sim.journey.progress = progress;
             self.sim.player.vials = vials;
@@ -238,6 +240,24 @@ impl Game {
                 self.sim.enemies.skip(enemies::Encounter::Quarry, &mut self.sim.physics);
             }
         }
+        let mut book = progress.talents;
+        book.dawn |= past_warden;
+        book.monsoon |= progress.rain_seed;
+        book.normalize();
+        self.sim.journey.progress.talents = book;
+        self.resync();
+    }
+
+    pub fn talent_action(&mut self, action: slm_core::talents::Action) -> bool {
+        if !self.sim.talent_action(action) {
+            return false;
+        }
+        self.resync();
+        true
+    }
+
+    pub fn acknowledge_shop(&mut self) {
+        self.sim.magic.open_shop = false;
         self.resync();
     }
 

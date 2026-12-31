@@ -17,6 +17,7 @@ pub enum Page {
 }
 
 pub enum Action {
+    Shop,
     Open(Page),
     Accept,
     Refer,

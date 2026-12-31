@@ -75,12 +75,20 @@ impl Snapshot {
         let charge = &mut silver.loadout.blade_charge;
         *charge = charge.max(CHAIN_GLOW * sim.combat.glow);
         let mut actors = vec![silver];
-        actors.extend(sim.enemies.iter().map(Enemy::view));
+        actors.extend(sim.enemies.iter().map(|e| {
+            let mut actor = e.view();
+            if e.chill > 0. {
+                actor.fx.flash = [0.01, 0.22, 0.45];
+            }
+            actor
+        }));
         actors.extend(sim.soren.iter().map(Soren::view));
         actors.extend(sim.director.actors(player.pos));
         actors.extend(sim.story.actors(player.pos));
         let beams = player.beam_view().into_iter().chain(sim.director.beams());
         let mut hud = crate::hud::model(sim);
+        hud.talents = sim.palette();
+        sim.magic.present(sim, &mut actors, &mut props);
         crate::combat::fill_hud(sim, &mut hud);
         if sim.sanctuary.active {
             sim.sanctuary.present(sim, &mut hud, &mut props);

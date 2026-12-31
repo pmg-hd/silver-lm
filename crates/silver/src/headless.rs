@@ -60,6 +60,7 @@ impl Default for Options {
 
 /// Whoever holds the pad.
 enum Driver {
+    Echo(f32),
     Gallery(f32),
     Cable(f32),
     Bot(Box<Bot>),
@@ -71,6 +72,30 @@ enum Driver {
 impl Driver {
     fn input(&mut self, game: &Game, dt: f32) -> InputFrame {
         match self {
+            Self::Echo(elapsed) => {
+                use slm_core::input::Buttons;
+                let now = *elapsed;
+                *elapsed += dt;
+                // Summon, channel frost, then roll clear and fire.
+                let mut input = InputFrame::default();
+                for (at, button) in [
+                    (0.3, Buttons::SPECIAL_A),
+                    (1.52, Buttons::SPECIAL_B),
+                    (3.19, Buttons::DODGE),
+                    (4.1, Buttons::PISTOLS),
+                ] {
+                    if now <= at && *elapsed > at {
+                        input.held |= button;
+                    }
+                }
+                if (3.1..3.75).contains(&now) {
+                    input.move_axis = glam::Vec2::X;
+                }
+                if (4.8..6.4).contains(&now) {
+                    input.held |= Buttons::FIRE | Buttons::AIM;
+                }
+                input
+            }
             Self::Gallery(elapsed) => {
                 use slm_core::input::Buttons;
                 let t = *elapsed;
@@ -160,7 +185,20 @@ pub fn run(mut settings: Settings, scenario: Scenario, options: &Options) -> Res
     if !options.title {
         game.begin();
     }
-    if options.checkpoint.as_deref() == Some("RainWall") {
+    if options.checkpoint.as_deref() == Some("RainEcho") {
+        use slm_core::{input::Buttons, talents::Talent};
+        use slm_level::canopy::{FERRY, REST};
+        let mut progress = slm_game::journey::Progress::default();
+        progress.talents.dawn = true;
+        progress.talents.learn(Talent::Echo);
+        progress.talents.learn(Talent::Frost);
+        game.continue_from(slm_level::CheckpointId::Aurelia, progress, 2);
+        game.debug_place(FERRY + glam::Vec3::Z, 0.);
+        game.update(&InputFrame::default(), 0.08);
+        game.update(&InputFrame { pressed: Buttons::INTERACT, ..Default::default() }, 0.05);
+        game.debug_place(REST[1] + glam::Vec3::Z * 1.6, 0.);
+        driver = Driver::Echo(0.);
+    } else if options.checkpoint.as_deref() == Some("RainWall") {
         game.debug_gallery();
         driver = Driver::Gallery(-0.5);
     } else if options.checkpoint.as_deref() == Some("RainCable") {

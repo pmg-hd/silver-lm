@@ -3,6 +3,7 @@
 use glam::Vec3;
 use slm_core::events::{GameEvent, SurfaceKind};
 use slm_core::math::flat;
+use slm_core::talents::Talent;
 use slm_core::view::{ActorId, ActorKind, CombatStyle, Quarter};
 
 use super::shots::{Bullet, End};
@@ -172,9 +173,11 @@ fn cut(sim: &mut Sim, strike: &Strike, id: ActorId) {
         && !enemy.is_floored()
         && !enemy.is_juggled()
         && !enemy.in_her_hands();
+    let edge = !fist && sim.player.style == CombatStyle::Sword
+        && sim.journey.progress.talents.has(Talent::Edge);
     let wound = Wound {
         source,
-        damage: strike.cut.damage * strike.bonus * force,
+        damage: strike.cut.damage * strike.bonus * force * if edge { 1.15 } else { 1.0 },
         stagger: strike.cut.stagger * strike.bonus * force,
         dir: away,
         push: strike.cut.push * force,
@@ -581,9 +584,10 @@ fn fly_at_enemies(sim: &mut Sim, bullet: &Bullet, next: Vec3) -> bool {
         let dir = bullet.direction();
         bullet.position + dir * (w - bullet.position).dot(dir)
     });
+    let focus = !bullet.reflected && sim.journey.progress.talents.has(Talent::Focus);
     let wound = Wound {
         source,
-        damage: bullet.damage,
+        damage: bullet.damage * if focus { 1.2 } else { 1.0 },
         stagger,
         dir: flat(bullet.direction()).normalize_or(Vec3::NEG_Z),
         push: if bullet.reflected { 3.0 } else { 0.35 },

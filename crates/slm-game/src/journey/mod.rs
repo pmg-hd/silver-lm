@@ -123,6 +123,8 @@ impl Journey {
                 action,
                 Action::PayLight | Action::PayPatrol | Action::Deliver | Action::ReturnKite
             ) {
+                self.progress.talents.coins = self.progress.talents.coins.saturating_add(35);
+                sim.magic.notify("tal.pay");
                 sim.events.push(GameEvent::PickupVial {
                     pos: sim.player.pos,
                 });
@@ -154,7 +156,9 @@ impl Journey {
                     sim.player.vials = sim.player.vials.saturating_add(1);
                     self.page = Some(Page::Town(Scene::Repaired));
                 }
+                Action::Shop => sim.magic.open_shop = true,
                 Action::Supper => {
+                    self.progress.talents.mana = slm_core::talents::CAP;
                     sim.player.health = 1.;
                     self.page = Some(Page::Town(Scene::Supper));
                 }

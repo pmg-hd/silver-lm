@@ -708,8 +708,16 @@ impl Enemies {
             if !enemy.is_attacking() {
                 self.tokens.give_back(enemy.id);
             }
+            enemy.chill = (enemy.chill - dt).max(0.);
+            let rate = if enemy.chill <= 0. || !enemy.alive() {
+                1.
+            } else if matches!(enemy.kind, ActorKind::Guardian | ActorKind::Warden) {
+                0.78
+            } else {
+                0.5
+            };
             enemy.step(&mut Scene {
-                dt,
+                dt: dt * rate,
                 physics,
                 prey,
                 noises,

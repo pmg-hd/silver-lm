@@ -43,6 +43,7 @@ pub enum Screen {
     Title,
     /// Gameplay: HUD only.
     Playing,
+    Talents,
     Pause,
     Options,
     Credits,
@@ -50,6 +51,8 @@ pub enum Screen {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum UiCommand {
+    Talent(slm_core::talents::Action),
+    ShopOpened,
     /// Start the prologue.
     NewGame,
     /// Go on from the saved checkpoint.
@@ -112,6 +115,8 @@ pub struct Ui {
     loading: loading::Loading,
     title: title::Title,
     pause: pause::Pause,
+    talents: screens::talents::Panel,
+    palette: slm_core::talents::Palette,
     options: options::Options,
     credits: credits::Credits,
     confirm: Option<Confirm>,
@@ -153,6 +158,8 @@ impl Ui {
             loading: Default::default(),
             title: Default::default(),
             pause: Default::default(),
+            talents: Default::default(),
+            palette: Default::default(),
             options: Default::default(),
             credits: credits::Credits::new(credits::load()?),
             confirm: None,
@@ -180,10 +187,15 @@ impl Ui {
         self.age = 0.0;
         self.confirm = None;
         self.nav.enter_screen();
-        let returning = matches!(old, Screen::Options | Screen::Credits) && screen == self.origin;
+        let returning = matches!(old, Screen::Options | Screen::Credits | Screen::Talents)
+            && screen == self.origin;
         match screen {
             Screen::Title => self.title.enter(),
             Screen::Pause if !returning => self.pause.enter(),
+            Screen::Talents => {
+                self.origin = old;
+                self.talents = screens::talents::Panel::new(old == Screen::Playing);
+            }
             Screen::Options => {
                 self.origin = old;
                 self.options.enter();
@@ -235,6 +247,11 @@ impl Ui {
             self.pad = ctx.device;
         }
         self.canvas.begin(ctx.size);
+        self.palette = ctx.hud.talents;
+        if self.screen == Screen::Playing && self.palette.open_shop {
+            self.show(Screen::Talents);
+            out.push(UiCommand::ShopOpened);
+        }
         let scale = self.canvas.scale;
         let mut intent = self.nav.read(ctx.input, ctx.pointer, ctx.device, scale, dt);
         intent.any |= ctx.any_key;
@@ -404,6 +421,10 @@ impl Ui {
                 None
             }
             Screen::Playing => None,
+            Screen::Talents => self.talents.run(&mut cx, self.palette).then(|| {
+                cx.sound(UiSound::Back);
+                self.origin
+            }),
             Screen::Title => match self.title.run(&mut cx) {
                 Some(title::Choice::Begin) => {
                     cx.sound(UiSound::StartGame);
@@ -440,6 +461,7 @@ impl Ui {
                         cx.out.push(UiCommand::Resume);
                         Some(Screen::Playing)
                     }
+                    Some(pause::Choice::Talents) => forward(&mut cx, Screen::Talents),
                     Some(pause::Choice::Restart) => {
                         cx.sound(UiSound::Accept);
                         self.confirm = Some(Confirm::new(
@@ -557,7 +579,8 @@ mod tests {
         sources(&here.join("../silver/src"), &mut code);
         // Dialogue branches and objective labels come from the simulation.
         sources(&here.join("../slm-game/src/journey"), &mut code);
-        for module in ["canopy", "combat/hud"] {
+        code.push_str(&std::fs::read_to_string(here.join("../slm-core/src/talents.rs")).unwrap());
+        for module in ["canopy", "combat/hud", "magic"] {
             let path = here.join(format!("../slm-game/src/{module}.rs"));
             code.push_str(&std::fs::read_to_string(path).unwrap());
         }

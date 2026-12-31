@@ -27,6 +27,8 @@ const KEYS: &[(Scancode, Buttons)] = &[
     (Scancode::Q, Buttons::ALT_PARRY),
     (Scancode::_1, Buttons::SWORD),
     (Scancode::_2, Buttons::PISTOLS),
+    (Scancode::Z, Buttons::SPECIAL_A),
+    (Scancode::X, Buttons::SPECIAL_B),
     (Scancode::F, Buttons::GRAPPLE),
     (Scancode::E, Buttons::INTERACT),
     (Scancode::V, Buttons::HEAL),
@@ -235,7 +237,9 @@ impl InputMapper {
             move_axis = move_axis.clamp_length_max(1.0) * 0.4;
         }
         let mut look = self.mouse_motion * Vec2::new(1.0, -1.0) * MOUSE_RADIANS_PER_PIXEL * controls.mouse_sensitivity;
+        let mut special = false;
         for pad in &self.pads {
+            special |= pad.button(Button::Back);
             let stick = |x: Axis, y: Axis| dead_zone(Vec2::new(pad_axis(pad, x), -pad_axis(pad, y)));
             move_axis += stick(Axis::LeftX, Axis::LeftY);
             let turn = stick(Axis::RightX, Axis::RightY);
@@ -261,6 +265,17 @@ impl InputMapper {
         // A press and release between two frames still counts: held now, released next frame.
         self.swallowed &= held - self.tapped;
         held |= self.tapped;
+        // Releasing View before the face button must not start a regular attack.
+        for (normal, spell) in [
+            (Buttons::LIGHT, Buttons::SPECIAL_A),
+            (Buttons::HEAVY, Buttons::SPECIAL_B),
+        ] {
+            if held.contains(normal) && (special || self.held.contains(spell)) {
+                held.remove(normal);
+                self.tapped.remove(normal);
+                held.insert(spell);
+            }
+        }
         let pressed = ((held - self.held) | self.tapped) - self.swallowed;
         let released = self.held - held;
         self.menu_presses |= pressed;

@@ -257,13 +257,16 @@ pub fn run(mut settings: Settings, scenario: Scenario) -> Result<()> {
             let view = s.game.view();
             for event in &view.events {
                 s.audio.event(event);
-                if *event == GameEvent::Checkpoint {
-                    let sim = s.game.sim();
-                    let reached = (sim.level.checkpoint, sim.journey.progress, sim.player.vials);
-                    progress = Some(reached);
-                    preferences::save_progress(reached);
-                    ui.offer_continue(true);
-                }
+            }
+            let sim = s.game.sim();
+            let bank = view.events.contains(&GameEvent::CombatEnd)
+                && sim.level.checkpoint.on_road()
+                && sim.player.health > 0.;
+            if !scenario.is_arena() && (bank || view.events.contains(&GameEvent::Checkpoint)) {
+                let reached = (sim.level.checkpoint, sim.journey.progress, sim.player.vials);
+                progress = Some(reached);
+                preferences::save_progress(reached);
+                ui.offer_continue(true);
             }
             let mut state = view.audio;
             state.paused = !running && !ui.adjusting_audio();
@@ -321,6 +324,25 @@ pub fn run(mut settings: Settings, scenario: Scenario) -> Result<()> {
 
         for command in commands {
             match command {
+                UiCommand::ShopOpened => {
+                    if let Some(s) = &mut session {
+                        s.game.acknowledge_shop();
+                    }
+                }
+                UiCommand::Talent(action) => {
+                    if let Some(s) = &mut session
+                        && !scenario.is_arena()
+                        && s.game.talent_action(action)
+                    {
+                        let sim = s.game.sim();
+                        let reached =
+                            (sim.level.checkpoint, sim.journey.progress, sim.player.vials);
+                        preferences::save_progress(reached);
+                        progress = Some(reached);
+                        ui.offer_continue(true);
+                        s.audio.ui(slm_core::audio::UiSound::Accept);
+                    }
+                }
                 UiCommand::Quit => {
                     unsaved.save_after(Duration::ZERO, &settings);
                     return Ok(());

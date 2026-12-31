@@ -220,6 +220,7 @@ pub struct Enemy {
     /// 0..1 while it only suspects something.
     pub awareness: f32,
     pub alert_flash: f32,
+    pub chill: f32,
     /// It knows where Silver is and fights.
     pub alert: bool,
     /// Phase of a boss, from 1; 0 for everybody else.
@@ -328,6 +329,7 @@ impl Enemy {
             stagger: 0.0,
             awareness: 0.0,
             alert_flash: 0.0,
+            chill: 0.,
             alert: false,
             phase: u8::from(kind == ActorKind::Warden),
             shield: kind == ActorKind::Warden,
@@ -370,6 +372,7 @@ impl Enemy {
 
     /// Back to the start of its route, healthy and unsuspecting. A phase, once reached, is kept.
     pub(super) fn go_home(&mut self, physics: &mut Physics) {
+        self.chill = 0.0;
         self.pos = self.home.route[0];
         self.yaw = self.home.yaw;
         self.vel = Vec3::ZERO;

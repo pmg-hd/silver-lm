@@ -130,6 +130,8 @@ fn play(seed: u64, style: Style) -> Run {
             view.hud.health
         );
     }
+    let book = game.sim().journey.progress.talents;
+    assert!(book.dawn && book.points() == 3 && book.coins >= 50);
     println!(
         "{style:?} {seed}: {:.0} s, {} defeats, {} returns, noticed {}, relic {}, whip {:.2}\n{trail}",
         run.seconds, run.deaths, run.falls, run.noticed, run.relic, run.whip

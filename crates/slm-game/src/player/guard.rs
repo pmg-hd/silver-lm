@@ -367,8 +367,9 @@ impl Player {
         );
         if self.drinking.is_none()
             && calm
-            && self.vials > 0
-            && self.health < 1.0
+            && self
+                .mana_drink
+                .unwrap_or(self.vials > 0 && self.health < 1.0)
             && ctx.controls.take_within(Buttons::HEAL, t::HEAL_BUFFER)
         {
             self.drinking = Some(0.0);
@@ -388,8 +389,12 @@ impl Player {
         }
         let now = before + ctx.dt;
         if before < t::DRINK_WORKS && now >= t::DRINK_WORKS {
-            self.vials -= 1;
-            self.health = (self.health + t::VIAL_HEALTH).min(1.0);
+            if self.mana_drink.is_some() {
+                self.used_mana_drink = true;
+            } else {
+                self.vials -= 1;
+                self.health = (self.health + t::VIAL_HEALTH).min(1.0);
+            }
             ctx.events.push(GameEvent::Heal { pos: self.center() });
             *ctx.acts |= PlayerActs::HEAL;
         }

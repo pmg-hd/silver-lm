@@ -47,6 +47,7 @@ pub struct Sim {
     pub story: Story,
     pub journey: crate::journey::Journey,
     pub sanctuary: crate::canopy::Sanctuary,
+    pub magic: crate::magic::Magic,
     pub events: Vec<GameEvent>,
     pub atmosphere: Atmosphere,
     /// Requests of lock-on and aiming for the camera.
@@ -97,6 +98,7 @@ impl Sim {
             story: Story::default(),
             journey: Default::default(),
             sanctuary: Default::default(),
+            magic: Default::default(),
             events: Vec::new(),
             atmosphere: Atmosphere::default(),
             camera_ask: CameraAsk::default(),
@@ -165,6 +167,7 @@ impl Sim {
             self.controls.flush();
         }
         let first_event = self.events.len();
+        self.prepare_magic();
 
         self.level.step(&mut self.physics, &mut self.events, dt);
         self.level.pod_open = approach(
@@ -327,7 +330,9 @@ impl Sim {
                 .expect("the entity was just found");
             match pickup {
                 Pickup::Vial => {
-                    self.player.vials += 1;
+                    self.player.vials = self.player.vials.saturating_add(1);
+                    self.journey.progress.talents.mana =
+                        (self.journey.progress.talents.mana + 25).min(100);
                     self.events.push(GameEvent::PickupVial { pos });
                 }
                 Pickup::Relic => self.events.push(GameEvent::PickupRelic { pos }),
@@ -517,7 +522,7 @@ impl Sim {
         }
     }
 
-    fn checkpoint_spot(&self) -> Spot {
+    pub(crate) fn checkpoint_spot(&self) -> Spot {
         if self.scenario.is_arena() {
             return arena_spot();
         }
@@ -535,6 +540,7 @@ impl Sim {
 
     /// `camera_yaw` turns the camera as well; otherwise it keeps looking where the player left it.
     fn put_back(&mut self, spot: Spot, camera_yaw: Option<f32>) {
+        self.magic = Default::default();
         self.journey.close();
         if self.finale.take().is_some() {
             self.story = Story::default();
@@ -622,6 +628,7 @@ impl Sim {
             self.enemies.skip(Encounter::Relief, &mut self.physics);
         }
         if past(CheckpointId::EscapeStart) {
+            self.journey.progress.talents.dawn = true;
             self.enemies.skip(Encounter::Warden, &mut self.physics);
             if id.on_road() {
                 self.level.end_escape();

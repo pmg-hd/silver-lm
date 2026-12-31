@@ -78,11 +78,32 @@ fn board_referral_choices_checklist_and_one_time_payment() {
     open(&mut g, KEEPER);
     press(&mut g, ok);
     assert_eq!(g.sim().player.vials, 1);
+    assert_eq!(g.sim().journey.progress.talents.coins, 35);
     assert!(g.view().hud.quests.is_empty());
     press(&mut g, cancel);
     open(&mut g, KEEPER);
     press(&mut g, ok);
     assert_eq!(g.sim().player.vials, 1);
+    assert_eq!(g.sim().journey.progress.talents.coins, 35);
+}
+
+#[test]
+fn alba_opens_the_shop_once() {
+    let mut g = start();
+    g.debug_teleport(CheckpointId::Aurelia);
+    open(&mut g, slm_level::aurelia::HOST);
+    press(&mut g, Buttons::UI_UP);
+    press(&mut g, Buttons::UI_UP);
+    press(&mut g, Buttons::UI_ACCEPT);
+    let palette = g.view().hud.talents;
+    assert!(
+        palette.open_shop && palette.safe && palette.market,
+        "{palette:?}"
+    );
+    g.acknowledge_shop();
+    assert!(!g.view().hud.talents.open_shop);
+    press(&mut g, Buttons::empty());
+    assert!(!g.sim().journey.open() && !g.view().hud.talents.open_shop);
 }
 
 #[test]

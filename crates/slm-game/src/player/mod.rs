@@ -214,6 +214,9 @@ pub struct Player {
     pub combo: Combo,
     /// Seconds into a vial.
     pub drinking: Option<f32>,
+    pub(crate) mana_drink: Option<bool>,
+    pub(crate) used_mana_drink: bool,
+    pub(crate) endurance: bool,
     /// Set in the steps in which her blade cuts, for the combat system.
     pub strike: Option<Strike>,
     /// Bullets fired since the combat system last took them.
@@ -296,6 +299,9 @@ impl Player {
             guns: Guns::default(),
             combo: Combo::default(),
             drinking: None,
+            mana_drink: None,
+            used_mana_drink: false,
+            endurance: false,
             strike: None,
             shots: Vec::new(),
             grabbed: None,
@@ -733,7 +739,7 @@ impl Player {
             _ => false,
         };
         if exerting && self.sprinting(ctx.controls) {
-            self.stamina = (self.stamina - ctx.dt / 6.0).max(0.0);
+            self.stamina = (self.stamina - ctx.dt / if self.endurance { 8. } else { 6. }).max(0.0);
             self.stamina_delay = 0.7;
             self.exhausted = self.stamina == 0.0;
         } else if self.stamina_delay > 0.0 {

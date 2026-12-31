@@ -5,4 +5,5 @@ pub mod credits;
 pub mod loading;
 pub mod options;
 pub mod pause;
+pub mod talents;
 pub mod title;
