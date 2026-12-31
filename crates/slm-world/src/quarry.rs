@@ -143,7 +143,7 @@ fn crane() -> Canvas {
 
 pub fn build() -> Vec<Grove> {
     let mut c = Canvas::default();
-    let mesh = c.on(Mat::Highland);
+    let mesh = c.on(Mat::Rock);
     let (points, faces) = road::mesh();
     for p in points {
         let uv = Vec2::new(p.x, p.z);

@@ -126,6 +126,7 @@ impl Step {
             Encounter::Relief => "fight the relief",
             Encounter::Warden => "fight the Warden",
             Encounter::Arena => "fight in the arena",
+            Encounter::Canopy => "rain sanctuary",
         };
         Self {
             task: Task::Fight(encounter),

@@ -182,9 +182,9 @@ impl Mat {
                     "marble_white",
                     Surface::LimestoneFine,
                     Triplanar,
-                    9.0,
-                    [1.22, 1.30, 1.50],
-                    0.0,
+                    3.4,
+                    [1.12, 1.18, 1.33],
+                    0.17,
                 )
             },
             Mat::Lantern => emissive("lantern", Vec3::new(2.6, 1.75, 0.80)),

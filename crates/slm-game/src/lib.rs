@@ -8,6 +8,7 @@
 
 pub mod bot;
 pub mod camera;
+pub mod canopy;
 pub mod combat;
 pub mod debris;
 pub mod director;
@@ -247,6 +248,16 @@ impl Game {
     pub fn debug_teleport(&mut self, id: CheckpointId) {
         self.sim.teleport(id);
         self.resync();
+    }
+
+    /// Headless camera and hair regression shot, just after claiming the Seed.
+    pub fn debug_cable(&mut self) {
+        self.sim.teleport(CheckpointId::Aurelia);
+        self.sim.journey.progress.rain_seed = true;
+        self.sim.visit_sanctuary(true);
+        self.sim.sanctuary.room = 5;
+        self.debug_win(enemies::Encounter::Canopy);
+        self.debug_place(slm_level::canopy::EXIT, std::f32::consts::PI);
     }
 
     /// Puts Silver anywhere. The caller is responsible for the place making sense.

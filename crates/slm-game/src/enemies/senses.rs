@@ -176,7 +176,7 @@ impl Enemy {
     }
 
     /// A comrade fell at `body`.
-    pub(super) fn witness(&mut self, body: Vec3, physics: &Physics) {
+    pub(super) fn witness(&mut self, body: Vec3, physics: &Physics) -> bool {
         let eyes = self.eyes();
         let to = body - eyes;
         let looking = flat(to).angle_between(self.facing()) < t::SIGHT_HALF_ANGLE;
@@ -191,7 +191,9 @@ impl Enemy {
             self.awareness = self.awareness.max(0.8);
             self.clue = body;
             self.clue_age = 0.0;
+            return true;
         }
+        false
     }
 }
 

@@ -61,10 +61,20 @@ pub fn build() -> StaticScene {
 
     let mut waterfalls = vec![l.waterfall];
     waterfalls.extend(skyline::waterfalls());
+    waterfalls.extend(crate::canopy::spouts().map(|(_, fall)| fall));
     StaticScene {
         models,
         grass,
-        water: vec![l.water, slm_level::aurelia::CANAL, slm_level::river::RIVER],
+        water: vec![
+            l.water,
+            slm_level::aurelia::CANAL,
+            slm_level::river::RIVER,
+            slm_core::scene::WaterBody {
+                center: glam::Vec2::new(1915., -545.),
+                half_extent: glam::Vec2::new(77., 90.),
+                level: -13.5,
+            },
+        ],
         waterfalls,
         lights: lights(),
         ambient_motes: motes(),
@@ -79,7 +89,7 @@ fn unique_art() -> Canvas {
         .solids
         .par_iter()
         // Crates break, so the simulation spawns them as props.
-        .filter(|s| s.look != Look::Crate && module(s).is_none())
+        .filter(|s| s.look != Look::Crate && !s.name.starts_with("rain_") && module(s).is_none())
         // These colliders have custom geometry in the garden or at the sluice.
         .filter(|s| !matches!(s.name, "court_tree" | "altar_crystal" | "sluice_gate" | "notice_board" | "quarry_face" | "south_quarter"))
         .map(dress::dress)
@@ -202,12 +212,13 @@ fn colonnades() -> Vec<garden::Grove> {
 
 /// Art that is drawn many times, or so far away that culling it in pieces would not pay off.
 fn repeated_art() -> Vec<garden::Grove> {
-    let builders: [fn() -> Vec<garden::Grove>; 8] = [
+    let builders: [fn() -> Vec<garden::Grove>; 9] = [
         colonnades,
         garden::plants,
         crate::valley::build,
         crate::quarry::build,
         crate::aurelia::build,
+        crate::canopy::build,
         skyline::aqueducts,
         skyline::aurelia,
         || {
@@ -314,6 +325,9 @@ fn motes() -> Vec<(Vec3, Vec3)> {
         ([-9.0, 1.0, -290.0], [9.0, 11.0, -229.0]),
         ([-10.0, 2.0, -336.0], [10.0, 18.0, -290.0]),
         ([-9.0, 11.0, -352.0], [9.0, 19.0, -333.0]),
+        ([1891., 3., -541.], [1909., 12., -522.]),
+        ([1890., 7., -596.], [1910., 16., -576.]),
+        ([1919., 16., -572.], [1939., 28., -552.]),
     ]
     .map(|(a, b)| (Vec3::from(a), Vec3::from(b)))
     .to_vec()
@@ -462,14 +476,28 @@ mod tests {
     impl Relief {
         fn new() -> Self {
             let mut cells: HashMap<(i32, i32), Vec<[Vec3; 3]>> = HashMap::new();
-            for (model, places) in scene()
-                .models
-                .iter()
-                .filter(|(m, _)| m.name.starts_with("ruins_") || matches!(m.name.as_str(),
-                    "south_quarter" | "quay_paving" | "canal_parapet" | "lantern_inn"
-                    | "sea_houses" | "clay_houses" | "fruit_stall" | "cloth_stall"
-                    | "soup_kitchen" | "loom" | "vine_walk" | "terrace_steps" | "sundial" | "south_lantern" | "lemon_trees"))
-            {
+            for (model, places) in scene().models.iter().filter(|(m, _)| {
+                m.name.starts_with("ruins_")
+                    || m.name == "rain_floor"
+                    || matches!(
+                        m.name.as_str(),
+                        "south_quarter"
+                            | "quay_paving"
+                            | "canal_parapet"
+                            | "lantern_inn"
+                            | "sea_houses"
+                            | "clay_houses"
+                            | "fruit_stall"
+                            | "cloth_stall"
+                            | "soup_kitchen"
+                            | "loom"
+                            | "vine_walk"
+                            | "terrace_steps"
+                            | "sundial"
+                            | "south_lantern"
+                            | "lemon_trees"
+                    )
+            }) {
                 for transform in places {
                     for part in model.parts.iter().filter(|p| {
                         !matches!(p.material.shading, Shading::Foliage | Shading::Emissive)

@@ -32,6 +32,7 @@ pub struct Journey {
 
 #[derive(Clone, Copy, PartialEq)]
 enum Site {
+    Ferry,
     Board,
     Local(Resident),
     Satchel,
@@ -54,6 +55,7 @@ impl Site {
     }
     fn info(self) -> (Vec3, &'static str, f32) {
         match self {
+            Self::Ferry => (slm_level::canopy::FERRY, "rain.ferry", 2.55),
             Self::Board => (BOARD, "job.board", 2.65),
             Self::Local(r) => {
                 let (p, name, _) = person(r);
@@ -79,6 +81,7 @@ impl Journey {
     fn sites(&self) -> impl Iterator<Item = Site> {
         let p = self.progress;
         [
+            Site::Ferry,
             Site::Board,
             Site::Lens,
             Site::Prism,
@@ -214,6 +217,7 @@ impl Journey {
                     .push(GameEvent::PickupRelic { pos: site.info().0 });
             }
             match site {
+                Site::Ferry => sim.visit_sanctuary(self.progress.rain_seed),
                 Site::Kite => self.progress.fabric = true,
                 Site::Thread => self.progress.thread = true,
                 Site::Satchel => self.progress.satchel = true,
@@ -374,6 +378,7 @@ impl Journey {
             let icon = match site {
                 _ if site.pickup().is_some() => ContactIcon::Item,
                 Site::Local(Resident::Alba) if p.kite_ready() => ContactIcon::Report,
+                Site::Ferry => ContactIcon::Offer,
                 Site::Local(Resident::Alba) if p.kite == Stage::Available => ContactIcon::Offer,
                 Site::Local(Resident::Iria)
                     if p.bounty_ready() || p.lamp_ready() || p.lamp == Stage::Referred =>

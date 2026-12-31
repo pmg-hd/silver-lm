@@ -18,6 +18,7 @@ pub mod terrain;
 pub mod road;
 pub mod river;
 pub mod aurelia;
+pub mod canopy;
 
 /// Z coordinates shared by the causeway, its lights and the two runners (bot and echo).
 pub mod causeway {
@@ -621,6 +622,7 @@ fn build() -> Layout {
     }
     road::build(&mut b);
     aurelia::build(&mut b);
+    canopy::build(&mut b);
     for x in [-5.0, 5.0] {
         for z in [-335.0, -346.0] {
             b.drum("tower_column", Column, Vec3::new(x, 12.0, z), 0.5, 6.5);
@@ -690,7 +692,7 @@ fn build() -> Layout {
         site(Lesson::Pull, [-9.0, 2.0, -182.0], [9.0, 9.0, -170.0], [2.4, 4.0, -175.0], [2.4, 4.0, -175.0], -182.5),
     ];
 
-    let grapples = vec![
+    let mut grapples = vec![
         GrapplePoint { kind: GrappleKind::Swing, position: Vec3::new(0.0, 14.5, -94.0), landing: None },
         GrapplePoint { kind: GrappleKind::Pull, position: Vec3::new(-6.0, 10.5, -181.4), landing: None },
         GrapplePoint { kind: GrappleKind::Swing, position: Vec3::new(0.0, 15.5, -297.5), landing: None },
@@ -726,6 +728,7 @@ fn build() -> Layout {
         road::checkpoint(),
     ];
     checkpoints.extend(aurelia::checkpoints());
+    grapples.extend(canopy::HOOKS);
 
     Layout {
         solids: b.solids,

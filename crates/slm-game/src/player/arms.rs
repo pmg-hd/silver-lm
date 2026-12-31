@@ -200,7 +200,8 @@ impl Player {
                 State::Attack(a) => !a.unarmed,
                 State::Leap(leap) => leap.sword,
                 State::Counter(c) => c.sword,
-                State::Plunge { .. } | State::Takedown(_) => true,
+                State::Plunge { .. } => true,
+                State::Takedown(t) => !t.knockout,
                 _ => self.style == CombatStyle::Sword,
             }
     }
@@ -449,7 +450,7 @@ impl Player {
             State::Attack(a) if a.charge > 0.0 && a.charge < t::SWORD_CHARGE => false,
             State::Attack(a) => (a.cut.contact - 0.09..a.cut.contact + 0.13).contains(&self.time),
             State::Plunge { landed } => !landed && self.time > t::PLUNGE_HANG,
-            State::Takedown(_) => {
+            State::Takedown(t) if !t.knockout => {
                 let k = self.time / t::TAKEDOWN_TIME;
                 (t::TAKEDOWN_CONTACT - 0.12..t::TAKEDOWN_CONTACT + 0.06).contains(&k)
             }

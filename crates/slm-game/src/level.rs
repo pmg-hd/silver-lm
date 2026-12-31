@@ -90,6 +90,7 @@ pub struct LevelState {
     slabs: Vec<Slab>,
     barriers: Vec<Barrier>,
     /// Highlight of every entry of `Layout::grapples`.
+    pub rain_hooks: [bool; 3],
     highlight: Vec<f32>,
     /// Seconds since the bridge started to give way.
     escape: Option<f32>,
@@ -190,6 +191,7 @@ impl LevelState {
             gate_home,
             slabs,
             barriers,
+            rain_hooks: [false; 3],
             highlight: vec![0.0; layout.grapples.len()],
             escape: None,
             pod_open: 0.0,
@@ -523,6 +525,11 @@ impl LevelState {
         reached.is_some()
     }
 
+    fn hook_enabled(&self, i: usize) -> bool {
+        let start = self.layout.grapples.len() - self.rain_hooks.len();
+        i < start || self.rain_hooks[i - start]
+    }
+
     /// Hooks of the level that can be used this step.
     pub fn hooks(&self) -> impl Iterator<Item = Candidate> + '_ {
         self.layout
@@ -530,6 +537,9 @@ impl LevelState {
             .iter()
             .enumerate()
             .filter_map(|(i, point)| {
+                if !self.hook_enabled(i) {
+                    return None;
+                }
                 let pull = point.kind == GrappleKind::Pull;
                 if pull && self.gate.released {
                     return None;
@@ -588,7 +598,7 @@ impl LevelState {
         );
         push(PropKind::GateRing, at(self.ring_position()), self.gate.pull);
         for (i, point) in l.grapples.iter().enumerate() {
-            if point.kind != GrappleKind::Pull {
+            if self.hook_enabled(i) && point.kind != GrappleKind::Pull {
                 let turn = Quat::from_rotation_y(self.time * 0.35 + i as f32);
                 let bob = Vec3::Y * 0.06 * (self.time * 1.1 + i as f32 * 2.0).sin();
                 let transform = Mat4::from_rotation_translation(turn, point.position + bob);

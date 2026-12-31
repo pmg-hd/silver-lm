@@ -7,6 +7,7 @@
 //! The public surface below is the contract used by the application crate. Keep the signatures.
 
 mod camp;
+mod canopy;
 mod causeway;
 mod dress;
 mod garden;

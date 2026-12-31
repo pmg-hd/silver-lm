@@ -46,6 +46,7 @@ pub struct Sim {
     pub director: Director,
     pub story: Story,
     pub journey: crate::journey::Journey,
+    pub sanctuary: crate::canopy::Sanctuary,
     pub events: Vec<GameEvent>,
     pub atmosphere: Atmosphere,
     /// Requests of lock-on and aiming for the camera.
@@ -95,6 +96,7 @@ impl Sim {
             director: Director::new(),
             story: Story::default(),
             journey: Default::default(),
+            sanctuary: Default::default(),
             events: Vec::new(),
             atmosphere: Atmosphere::default(),
             camera_ask: CameraAsk::default(),
@@ -151,7 +153,9 @@ impl Sim {
                 self.controls.peaceful();
                 self.player.stow_weapons();
             }
-            if self.level.checkpoint.on_road() && !self.scenario.is_arena() {
+            if self.sanctuary.active {
+                self.sanctuary_input();
+            } else if self.level.checkpoint.on_road() && !self.scenario.is_arena() {
                 let mut journey = std::mem::take(&mut self.journey);
                 journey.step(self);
                 self.journey = journey;
@@ -190,17 +194,22 @@ impl Sim {
         {
             self.controls.evade_in_combat();
         }
-        self.player.step(&mut Ctx {
-            dt: dt * haste,
-            controls: &mut self.controls,
-            physics: &self.physics,
-            level: &mut self.level,
-            events: &mut self.events,
-            hooks: &hooks,
-            foes: &foes,
-            acts: &mut self.combat.acts,
-            view,
-        });
+        if self.sanctuary.riding.is_some() {
+            self.controls.consume_menu();
+            self.cable_step(dt);
+        } else {
+            self.player.step(&mut Ctx {
+                dt: dt * haste,
+                controls: &mut self.controls,
+                physics: &self.physics,
+                level: &mut self.level,
+                events: &mut self.events,
+                hooks: &hooks,
+                foes: &foes,
+                acts: &mut self.combat.acts,
+                view,
+            });
+        }
         let chosen = self
             .player
             .grapple
@@ -219,9 +228,13 @@ impl Sim {
             self.player.health = 1.0;
             self.player.oxygen = 1.0;
         }
-        self.step_world(dt);
+        if self.sanctuary.active {
+            self.sanctuary_step(dt);
+        } else {
+            self.step_world(dt);
+        }
         self.step_failure(dt);
-        if !self.scenario.is_arena() {
+        if !self.scenario.is_arena() && !self.sanctuary.active {
             self.step_direction(first_event, dt);
         }
         self.step_air(dt);
@@ -444,12 +457,26 @@ impl Sim {
         // Keep the escape and the final leap over the chasm intact. Only
         // after landing on the aqueduct can Silver descend into the river.
         let feet = self.player.pos;
-        if feet.y < kill_height(feet.z)
+        if (feet.y < kill_height(feet.z)
+            || (self.sanctuary.active && self.sanctuary.riding.is_none()
+                && feet.y < slm_level::canopy::REST[self.sanctuary.room].y - 12.))
             && !(self.level.checkpoint.on_road() && slm_level::river::surface(feet).is_some())
         {
             self.rescue.trigger();
         }
         if self.rescue.step(dt) {
+            if self.sanctuary.active {
+                if std::mem::take(&mut self.defeated) {
+                    self.retry_sanctuary();
+                } else {
+                    let room = self.sanctuary.room;
+                    self.place(
+                        slm_level::canopy::REST[room],
+                        if room == 4 { std::f32::consts::PI } else { 0. },
+                    );
+                }
+                return;
+            }
             let spot = if std::mem::take(&mut self.defeated) {
                 combat::retry(self);
                 self.reset_arena();
@@ -527,6 +554,12 @@ impl Sim {
 
     /// Pause menu: back to the last checkpoint, healthy.
     pub fn restart_checkpoint(&mut self) {
+        if self.sanctuary.active {
+            self.defeated = false;
+            self.retry_sanctuary();
+            self.controls.pause();
+            return;
+        }
         let spot = self.checkpoint_spot();
         if self.level.checkpoint.on_road() {
             self.level.end_escape();
@@ -556,6 +589,9 @@ impl Sim {
             };
             order(id) >= order(other)
         };
+        self.sanctuary = Default::default();
+        self.level.rain_hooks = [false; 3];
+        self.enemies.remove(Encounter::Canopy, &mut self.physics);
         self.journey = Default::default();
         self.enemies.reset_road(&mut self.physics);
         self.level.checkpoint = id;

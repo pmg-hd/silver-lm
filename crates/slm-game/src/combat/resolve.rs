@@ -133,6 +133,18 @@ fn cut(sim: &mut Sim, strike: &Strike, id: ActorId) {
     let Some(enemy) = sim.enemies.get_mut(id) else {
         return;
     };
+    if matches!(strike.kind, StrikeKind::Takedown(_))
+        && matches!(sim.player.state,State::Takedown(t) if t.knockout)
+        && enemy.alive()
+    {
+        enemy.knock_out();
+        sim.combat.acts |= PlayerActs::HIT | PlayerActs::TAKEDOWN;
+        sim.events.push(GameEvent::Takedown {
+            pos: enemy.center(),
+        });
+        sim.camera.shake(0.13);
+        return;
+    }
     let (source, lift) = match strike.kind {
         StrikeKind::Launcher => (Source::Launcher, Lift::Up(t::LAUNCH_SPEED)),
         StrikeKind::Air(2) => (Source::Blade, Lift::Slam),
@@ -456,6 +468,13 @@ pub fn bullets(sim: &mut Sim, dt: f32) {
         } else {
             fly_at_enemies(sim, bullet, next)
         };
+        if flies_on
+            && !bullet.hostile
+            && !bullet.reflected
+            && sim.sanctuary.shot(bullet.position, next, &mut sim.events)
+        {
+            return false;
+        }
         if flies_on && let End::Wall(impact, collider) = end {
             sim.events.push(impact);
             let struck = sim

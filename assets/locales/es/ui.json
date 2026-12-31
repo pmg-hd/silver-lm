@@ -1,4 +1,9 @@
 {
+  "action.knockout": "Noquear",
+  "rain.ferry": "Templo de la Lluvia",
+  "rain.home": "Volver a Aurelia",
+  "rain.seed": "Semilla de la Lluvia",
+  "rain.ride": "Tirolesa",
   "town.leave": "Hasta luego.",
   "mail.title": "Cartas del molino",
   "mail.unsafe": "¡La bolsa! Pero con el Sindicato en el molino nadie se atreve a repartir las cartas. ¿Puedes despejar el camino?",

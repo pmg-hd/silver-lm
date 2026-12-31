@@ -393,6 +393,22 @@ fn level_shots(cast: &Cast) -> Vec<(String, SceneFrame)> {
         list.push((name.to_owned(), frame));
     };
     let meadow = ground(-8.0, -133.0);
+    let dock = slm_level::canopy::DOCK;
+    place(
+        "rainseed",
+        dock - Vec3::Z * 3.,
+        dock + Vec3::new(1.2, 2.05, 1.3),
+        dock + Vec3::new(-0.9, 5., -34.),
+        59.,
+    );
+    let nest = slm_level::canopy::NEST;
+    place(
+        "watch",
+        nest + Vec3::X * 3.,
+        nest + Vec3::new(-2., 2.2, 0.),
+        nest + Vec3::new(32., 12., -10.),
+        56.,
+    );
     place(
         "meadow",
         meadow,
@@ -457,6 +473,25 @@ fn level_shots(cast: &Cast) -> Vec<(String, SceneFrame)> {
     // Fixed cameras make it possible to compare geometry, parallax and wind
     // independently of the player pose. Keep the same time across TAA runs.
     for (name, eye, aim, fov) in [
+        ("sanctuary", [1901., 2.6, -502.], [1900., 6., -540.], 55.),
+        ("court_rain", [1900., 5., -524.], [1900., 8., -546.], 58.),
+        ("well", [1900., 9.4, -579.], [1900., 10., -593.], 57.),
+        ("crown", [1929., 18., -570.], [1929., 21., -556.], 61.),
+        ("canopy", [1947., 32., -515.], [1908., 10., -553.], 56.),
+        ("cable", [1929., 19.5, -556.], [1929., 4., -518.], 64.),
+        ("plaza", [-3.0, -12.2, -741.0], [3.0, -11.8, -753.0], 52.0),
+        (
+            "waterfront",
+            [-10.0, -13.5, -698.0],
+            [-11.0, -11.7, -719.0],
+            52.0,
+        ),
+        ("garden", [2.0, -11.9, -779.0], [-7.5, -11.0, -787.0], 48.0),
+        ("market", [1.0, -12.4, -701.0], [9.0, -12.1, -708.0], 52.0),
+        ("gorge", [19.0, -24.2, -400.0], [41.0, -22.0, -424.0], 55.0),
+        ("bend", [-25.0, -23.2, -579.0], [-36.0, -22.0, -603.0], 54.0),
+        ("reach", [4.0, -4.0, -496.0], [18.0, -19.0, -520.0], 53.0),
+        ("landing", [0.0, -12.0, -690.0], [0.0, -10.0, -709.0], 55.0),
         ("floor", [-1.86, 0.26, 68.45], [-0.72, 0.0, 68.17], 36.0),
         ("edge", [-1.93, 0.46, 67.78], [-0.95, -0.07, 67.18], 39.0),
         ("wall", [-2.13, 1.52, 81.10], [-2.68, 1.46, 82.23], 38.0),

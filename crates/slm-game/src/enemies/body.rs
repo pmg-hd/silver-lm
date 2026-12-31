@@ -272,6 +272,8 @@ pub struct Enemy {
     struck_by: Option<u32>,
     /// Died in the air or on the floor: he does not fall over a second time.
     lying: bool,
+    pub unconscious: bool,
+    pub(super) discovered: bool,
     /// Seconds of the tumble of [`Motion::Thrown`]. Dying in flight does not start it anew.
     tumble: f32,
     brain: Brain,
@@ -355,6 +357,8 @@ impl Enemy {
             touch: None,
             struck_by: None,
             lying: false,
+            unconscious: false,
+            discovered: false,
             tumble: 0.0,
             brain,
             collider,
@@ -380,6 +384,8 @@ impl Enemy {
         self.disarmed = false;
         self.touch = None;
         self.lying = false;
+        self.unconscious = false;
+        self.discovered = false;
         self.flash = 0.0;
         self.grounded = true;
         self.health = self.max_health();
@@ -645,8 +651,38 @@ impl Enemy {
         !self.alive() && self.time <= crate::STEP
     }
 
+    pub(crate) fn knock_out(&mut self) {
+        self.enter(Act::Dead);
+        self.unconscious = true;
+        self.discovered = false;
+        self.lying = true;
+        self.grounded = true;
+        self.vel = Vec3::ZERO;
+        self.aim = None;
+        self.call = None;
+        self.alert = false;
+    }
+
+    pub(super) fn revive(&mut self, events: &mut Vec<GameEvent>) {
+        self.unconscious = false;
+        self.lying = false;
+        self.health = self.health.min(self.max_health() * 0.45);
+        self.enter(Act::Floored { seconds: 1.25 });
+        self.time = 1.25 * FLAT;
+        self.alarm(events);
+        self.clue = self.pos;
+    }
+
+    fn rest_time(&self) -> f32 {
+        if self.kind == ActorKind::Trooper && self.encounter != Encounter::Arena {
+            75.
+        } else {
+            t::CORPSE_TIME
+        }
+    }
+
     pub(super) fn vanished(&self) -> bool {
-        !self.alive() && self.time > t::CORPSE_TIME + t::DISSOLVE_TIME
+        !self.alive() && self.time > self.rest_time() + t::DISSOLVE_TIME
     }
 
     // --- Simulation ---------------------------------------------------------------------------
@@ -1606,6 +1642,7 @@ impl Enemy {
             Act::Seized => (Motion::Stagger, (t / t::TAKEDOWN_TIME).min(1.0)),
             Act::Dead if self.lying && !self.grounded => (Motion::Thrown, 0.0),
             // Flat on the floor already, or about to be.
+            Act::Dead if self.unconscious => (Motion::Knockdown, t.min(FLAT)),
             Act::Dead if self.lying => (Motion::Knockdown, FLAT),
             Act::Dead => (Motion::Death, 0.0),
         }
@@ -1629,7 +1666,7 @@ impl Enemy {
         let (motion, progress) = self.motion();
         let dead = !self.alive();
         let dissolve = if dead {
-            ((self.time - t::CORPSE_TIME) / t::DISSOLVE_TIME).clamp(0.0, 1.0)
+            ((self.time - self.rest_time()) / t::DISSOLVE_TIME).clamp(0.0, 1.0)
         } else {
             smoothstep(0.0, ARRIVAL, self.arriving)
         };

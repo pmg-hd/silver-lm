@@ -557,6 +557,10 @@ mod tests {
         sources(&here.join("../silver/src"), &mut code);
         // Dialogue branches and objective labels come from the simulation.
         sources(&here.join("../slm-game/src/journey"), &mut code);
+        for module in ["canopy", "combat/hud"] {
+            let path = here.join(format!("../slm-game/src/{module}.rs"));
+            code.push_str(&std::fs::read_to_string(path).unwrap());
+        }
         let mut used: BTreeSet<String> = code
             .split('"')
             .filter(|s| {

@@ -39,7 +39,7 @@ Headless options:
   --size <WxH>               Picture size (default 1280x720)
   --fps <N>                  Simulated frame rate (default 30)
   --speed <0.05..1>          Slow motion: game seconds per second of film (default 1)
-  --checkpoint <NAME>        Start at a checkpoint (for example GardenEdge)
+  --checkpoint <NAME>        Start at a checkpoint or the RainCable camera test
   --skip <SECONDS>           Simulate without drawing first
   --seconds <SECONDS>        Length of the capture (default 10)
   --every <N>                Save one PNG every N frames, 0 = none (default 30)

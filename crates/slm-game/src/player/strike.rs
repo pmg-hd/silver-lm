@@ -112,6 +112,7 @@ impl Attack {
 
 #[derive(Clone, Copy, Debug)]
 pub struct Takedown {
+    pub(crate) knockout: bool,
     pub foe: ActorId,
     from: Vec3,
     to: Vec3,
@@ -181,8 +182,7 @@ impl Player {
         }
         let light = ctx.controls.peek(Buttons::LIGHT, t::ATTACK_BUFFER);
         let use_it = ctx.controls.peek(Buttons::INTERACT, t::ATTACK_BUFFER);
-        if sword
-            && (light || use_it)
+        if (sword && (light || use_it) || fists && use_it)
             && let Some(foe) = self.takedown_target(ctx)
         {
             ctx.controls.take_within(Buttons::LIGHT, t::ATTACK_BUFFER);
@@ -601,6 +601,7 @@ impl Player {
         ctx.foes
             .iter()
             .filter(|f| (f.unaware || f.open) && !f.juggled)
+            .filter(|f| self.style == CombatStyle::Sword || f.can_knock_out(self.pos))
             .filter(|f| {
                 let gap = f.gap(self.pos);
                 let to = flat(f.center - self.pos);
@@ -630,12 +631,17 @@ impl Player {
             id: foe.id,
             facing: if foe.unaware { foe.facing } else { -dir },
         });
+        let knockout = self.style == CombatStyle::Unarmed;
         self.enter(State::Takedown(Takedown {
+            knockout,
             foe: foe.id,
             from: self.pos,
             to,
             dir,
         }));
+        if knockout {
+            return;
+        }
         ctx.events.push(GameEvent::SwordSwing {
             pos: self.center(),
             dir,

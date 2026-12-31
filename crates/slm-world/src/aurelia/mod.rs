@@ -3,6 +3,7 @@
 mod buildings;
 mod canal;
 mod countryside;
+mod detail;
 mod rooms;
 mod square;
 mod terrace;
@@ -51,7 +52,14 @@ fn beam(c: &mut Canvas, m: Mat, xf: Mat4, h: Vec3, color: Vec3) {
 fn block(c: &mut Canvas, m: Mat, p: Vec3, h: Vec3, color: Vec3) {
     beam(c, m, at(p), h, color);
 }
-fn turn(c: &mut Canvas, m: Mat, xf: Mat4, profile: &[(f32, f32)], n: usize, color: Vec3) {
+pub(crate) fn turn(
+    c: &mut Canvas,
+    m: Mat,
+    xf: Mat4,
+    profile: &[(f32, f32)],
+    n: usize,
+    color: Vec3,
+) {
     let curve: Vec<_> = profile.iter().map(|&(x, y)| Vec2::new(x, y)).collect();
     lathe(
         c.on(m),
@@ -66,6 +74,7 @@ fn turn(c: &mut Canvas, m: Mat, xf: Mat4, profile: &[(f32, f32)], n: usize, colo
 
 pub fn build() -> Vec<Grove> {
     let mut art = countryside::build();
+    detail::district(&mut art);
     let mut street = Canvas::default();
     let mut houses = [vec![], vec![]];
     let mut stalls = [vec![], vec![]];
@@ -147,7 +156,9 @@ pub fn build() -> Vec<Grove> {
                                 0.,
                                 (2 * k + 1) as f32 * span.z - h.z,
                             );
-                            paving.push(at(deck + offset) * Mat4::from_scale(span));
+                            paving.push(
+                                at(deck + offset) * Mat4::from_scale(span / Vec3::new(3., 1., 3.)),
+                            );
                         }
                     }
                 }
@@ -158,25 +169,7 @@ pub fn build() -> Vec<Grove> {
     use town::heights::*;
     art.push(("lantern_inn", buildings::inn(), vec![at(INN), at(LOOM)]));
     terrace::build(&mut art);
-    let mut tile = Canvas::default();
-    for i in 0..4 {
-        for k in 0..6 {
-            let center = Vec3::new(i as f32 * 0.5 - 0.75, 0.009, (k as f32 - 2.5) / 3.);
-            let (x, z) = (Vec3::X * 0.247, Vec3::Z * 0.164);
-            let color = Vec3::new(0.94, 0.91, 0.83) * (0.86 + 0.04 * ((i + 2 * k) % 5) as f32);
-            panel(
-                &mut tile,
-                Mat::Marble,
-                [
-                    center - x - z,
-                    center - x + z,
-                    center + x + z,
-                    center + x - z,
-                ],
-                color,
-            );
-        }
-    }
+    let tile = detail::paving();
     let mut rail = Canvas::default();
     turn(
         &mut rail,

@@ -138,12 +138,12 @@ fn river_bed(shrubs: &mut Vec<Mat4>, stones: &mut Vec<Mat4>) -> Vec<Grove> {
         let p = a.lerp(b, r.range(0.15, 0.85)).lerp(c, r.range(0.14, 0.63));
         let height = p.y - RIVER.level;
         let patch = noise2(Vec2::new(p.z * 0.066, p.x * 0.16 + p.y * 0.19), 238);
-        if height < 2.6 || r.unit() > 0.30 + 0.45 * patch {
+        if height < 0.65 || r.unit() > 0.72 + 0.45 * patch {
             continue;
         }
         let out = Vec3::new(-p.x.signum(), 0., normal.z + r.range(-0.18, 0.18));
         let frame = basis(p, out, Vec3::Y);
-        if height < 3.6 || r.unit() < 0.28 {
+        if height < 1.3 || r.unit() < 0.17 {
             stones.push(
                 frame
                     * Mat4::from_scale(Vec3::new(
@@ -156,11 +156,11 @@ fn river_bed(shrubs: &mut Vec<Mat4>, stones: &mut Vec<Mat4>) -> Vec<Grove> {
         }
         let xf = frame
             * Mat4::from_scale(Vec3::new(
-                r.range(0.75, 1.62),
-                r.range(0.7, 1.32),
-                r.range(0.84, 1.36),
+                r.range(1.04, 2.1),
+                r.range(0.85, 1.85),
+                r.range(1.23, 2.15),
             ));
-        if height > 5.1 && r.unit() < 0.58 {
+        if height > 2.8 && r.unit() < 0.72 {
             drapes.push(xf);
         } else {
             shelves.push(xf);

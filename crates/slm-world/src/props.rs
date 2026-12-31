@@ -59,6 +59,7 @@ pub fn build(kind: PropKind) -> ModelData {
         PropKind::TempleGate => ("prop_temple_gate", temple_gate()),
         PropKind::GateRing => ("prop_gate_ring", gate_ring()),
         PropKind::GrappleAnchor => ("prop_grapple_anchor", grapple_anchor()),
+        PropKind::CableRunner => ("prop_cable_runner", crate::canopy::runner()),
         PropKind::Barrier => ("prop_barrier", barrier()),
         PropKind::BridgeSlab(index) => ("prop_bridge_slab", bridge_slab(index)),
         PropKind::Core => ("prop_regulator_core", core()),

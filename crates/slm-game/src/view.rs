@@ -62,6 +62,12 @@ impl Snapshot {
         sim.debris.props(&sim.physics, &mut props);
         let layout = slm_level::layout();
         let mut silver = player.view(camera.forward);
+        if sim.sanctuary.riding.is_some() {
+            silver.body.motion = Motion::Swing;
+            silver.body.grounded = false;
+            use slm_level::canopy::{CABLE_HEIGHT, HANDLE_DROP};
+            silver.body.reach = Some(player.pos + Vec3::Y * (CABLE_HEIGHT - HANDLE_DROP));
+        }
         if sim.finale.is_some() && sim.story.departure.is_none() {
             silver.body.look_at = Some(layout.aurelia);
         }
@@ -76,7 +82,10 @@ impl Snapshot {
         let beams = player.beam_view().into_iter().chain(sim.director.beams());
         let mut hud = crate::hud::model(sim);
         crate::combat::fill_hud(sim, &mut hud);
-        if sim.level.checkpoint.on_road() && sim.finale.is_none() && !sim.scenario.is_arena() {
+        if sim.sanctuary.active {
+            sim.sanctuary.present(sim, &mut hud, &mut props);
+        } else if sim.level.checkpoint.on_road() && sim.finale.is_none() && !sim.scenario.is_arena()
+        {
             sim.journey.present(sim, &mut hud, &mut actors, &mut props);
         }
         let mut rubs: Vec<Rub> = player.rub(&sim.physics).into_iter().collect();

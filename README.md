@@ -15,6 +15,12 @@ hanging gardens. All four jobs are optional. Use E or D-pad down
 to interact, W/S, arrows or the left stick to choose, Enter or A to confirm and
 Esc or B to leave.
 
+The carved sign by the east bank of Aurelia’s canal leads to the
+[Rain Sanctuary](docs/AURELIA.md#rain-sanctuary). Use E or D-pad down to
+cross. Take your pistols and look for places to grapple above the ravine.
+For a quiet approach, put your weapon away, close in behind an unsuspecting
+guard and press E. Other guards can spot and revive a fallen companion.
+
 *Created by Pablo Medina. Code under the [MIT licence](LICENSE).*
 
 ## How the prologue teaches

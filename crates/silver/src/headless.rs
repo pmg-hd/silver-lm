@@ -60,6 +60,7 @@ impl Default for Options {
 
 /// Whoever holds the pad.
 enum Driver {
+    Cable(f32),
     Bot(Box<Bot>),
     Road(Box<slm_game::bot::Road>),
     Arrival(Box<slm_game::bot::Arrival>),
@@ -69,6 +70,23 @@ enum Driver {
 impl Driver {
     fn input(&mut self, game: &Game, dt: f32) -> InputFrame {
         match self {
+            Self::Cable(delay) => {
+                let mut input = InputFrame::default();
+                if *delay > 0. && *delay <= dt {
+                    input.pressed = slm_core::input::Buttons::INTERACT;
+                }
+                // Pan across the valley and the hair silhouette like a right
+                // stick. The live camera remains entirely player controlled.
+                if let Some(t) = game.sim().sanctuary.riding {
+                    let sweep = |s: f32| {
+                        let u = ((s - 0.62) / 3.25).clamp(0., 1.);
+                        (u * std::f32::consts::PI).sin().powi(2)
+                    };
+                    input.look.x = 1.68 * (sweep(t + dt) - sweep(t));
+                }
+                *delay -= dt;
+                input
+            }
             Self::Arrival(arrival) => arrival.input(game,dt),
             Self::Road(road) => road.input(game, dt),
             Self::Bot(bot) => bot.input(game, dt),
@@ -114,7 +132,10 @@ pub fn run(mut settings: Settings, scenario: Scenario, options: &Options) -> Res
     if !options.title {
         game.begin();
     }
-    if let Some(name) = &options.checkpoint {
+    if options.checkpoint.as_deref() == Some("RainCable") {
+        game.debug_cable();
+        driver = Driver::Cable(0.8);
+    } else if let Some(name) = &options.checkpoint {
         let Some(checkpoint) = preferences::checkpoint(name) else {
             let known: Vec<_> = slm_level::layout().checkpoints.iter().map(|c| format!("{:?}", c.id)).collect();
             bail!("unknown checkpoint {name}; known: {}", known.join(", "));

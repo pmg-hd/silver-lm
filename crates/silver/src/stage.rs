@@ -86,6 +86,7 @@ fn build_props() -> Vec<(PropKind, ModelData)> {
         PropKind::TempleGate,
         PropKind::GateRing,
         PropKind::GrappleAnchor,
+        PropKind::CableRunner,
         PropKind::Barrier,
         PropKind::Core,
         PropKind::Vial,

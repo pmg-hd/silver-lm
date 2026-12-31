@@ -62,10 +62,11 @@ pub enum Encounter {
     Arena,
     Quarry,
     Mill,
+    Canopy,
 }
 
 impl Encounter {
-    pub const ALL: [Encounter; 11] = [
+    pub const ALL: [Encounter; 12] = [
         Encounter::Vanguard,
         Encounter::Patrol,
         Encounter::Shield,
@@ -77,6 +78,7 @@ impl Encounter {
         Encounter::Arena,
         Encounter::Quarry,
         Encounter::Mill,
+        Encounter::Canopy,
     ];
 
     /// Actors of an encounter are numbered from here.
@@ -94,6 +96,7 @@ impl Encounter {
             Self::Arena => 100,
             Self::Quarry => 130,
             Self::Mill => 140,
+            Self::Canopy => 160,
         }
     }
 }
@@ -319,11 +322,72 @@ impl Enemies {
                 self.post_relief(physics);
                 self.open_relief();
             }
+            Encounter::Canopy => self.rain_guard(1, physics),
             Encounter::Arena => {
                 self.waves = Waves::new(self.waves.drill);
                 self.crowd = Crowd::for_drill(self.waves.drill);
                 self.send_wave(None, physics, 0.0);
             }
+        }
+    }
+
+    /// One court is active at a time. Keep different ids across rooms
+    /// so a lock or an interpolated pose can't jump to the next squad.
+    pub(crate) fn rain_guard(&mut self, room: usize, physics: &mut Physics) {
+        use slm_level::canopy::*;
+        let group = Encounter::Canopy;
+        self.remove(group, physics);
+        self.defeated[group as usize] = false;
+        let base = group.first_id() + room as u32 * 10;
+        let origin = match room {
+            1 => COURT,
+            2 => NEST,
+            3 => WELL,
+            5 => CROWN,
+            _ => return,
+        };
+        let count = match room {
+            1 => 5,
+            2 => 3,
+            3 => 7,
+            _ => 1,
+        };
+        for i in 0..count {
+            let a = i as f32 * 2.4;
+            let delta = Vec3::new(a.sin() * 5., 0., a.cos() * 4.);
+            let id = base + i;
+            let mut e = match room {
+                5 => Enemy::new(
+                    id,
+                    ActorKind::Guardian,
+                    group,
+                    Home::still(origin, 0.),
+                    physics,
+                ),
+                2 => {
+                    let p = origin + delta + Vec3::new(0., 3.6, -2.);
+                    Enemy::new(
+                        id,
+                        ActorKind::Drone,
+                        group,
+                        Home::still(p + Vec3::Y * 3., 0.).then(p),
+                        physics,
+                    )
+                }
+                _ => Enemy::with_brain(
+                    id,
+                    ActorKind::Trooper,
+                    Brain::Brawler(Default::default()),
+                    group,
+                    Home::still(origin + delta, if i < 2 { 0. } else { a }),
+                    physics,
+                ),
+            };
+            if room == 1 {
+                e.sentry = true;
+                e.alert = false;
+            }
+            self.list.push(e);
         }
     }
 
@@ -698,17 +762,56 @@ impl Enemies {
                 }
             }
         }
-        let fallen: Vec<_> = self
-            .list
-            .iter()
-            .filter(|e| e.just_fell())
-            .map(|e| (e.encounter, e.pos + Vec3::Y * 0.8))
-            .collect();
-        for (squad, body) in fallen {
+        // Recheck a patrol's sightline at 4 Hz. The body, never the
+        // player's current position, is the clue passed on to the squad.
+        for i in 0..self.list.len() {
+            let e = &self.list[i];
+            if e.alive()
+                || (!e.just_fell()
+                    && (e.kind != ActorKind::Trooper || e.time % 0.25 >= crate::STEP))
+            {
+                continue;
+            }
+            let (squad, body, known, can_help) = (
+                e.encounter,
+                e.pos + Vec3::Y * 0.35,
+                e.discovered,
+                e.unconscious && e.time > 3.,
+            );
+            let hidden = slm_level::layout()
+                .tall_grass
+                .iter()
+                .any(|p| p.cover(body.x, body.z) > 0.15);
+            let mut found = known;
+            let mut rescued = false;
             for enemy in &mut self.list {
-                if enemy.encounter == squad {
-                    enemy.witness(body, physics);
+                if enemy.encounter != squad || !enemy.alive() || enemy.reserve {
+                    continue;
                 }
+                let d = enemy.pos.distance(body);
+                if hidden && d > 2. {
+                    continue;
+                }
+                if !known && enemy.witness(body, physics) {
+                    found = true;
+                    if squad != Encounter::Arena {
+                        enemy.alarm(events);
+                    }
+                }
+                if can_help
+                    && found
+                    && enemy.kind == ActorKind::Trooper
+                    && d < 2.05
+                    && matches!(enemy.act, Act::Free)
+                    && physics.clear(enemy.eyes(), body, crate::physics::group::OPAQUE)
+                {
+                    rescued = true;
+                    break;
+                }
+            }
+            self.list[i].discovered = found;
+            if rescued {
+                self.list[i].revive(events);
             }
         }
     }

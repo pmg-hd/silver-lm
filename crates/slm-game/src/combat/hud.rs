@@ -14,6 +14,29 @@ const BAR_RANGE: f32 = 32.0;
 
 pub fn fill(sim: &Sim, hud: &mut HudModel) {
     let player = &sim.player;
+    let boss = |e: &Enemy| {
+        e.kind == ActorKind::Warden
+            || (e.kind == ActorKind::Guardian && e.encounter == crate::enemies::Encounter::Canopy)
+    };
+    if player.style == slm_core::view::CombatStyle::Unarmed
+        && player.arms.fists
+        && player.grounded()
+        && player.cancels().contains(Cancel::ATTACK)
+        && let Some(foe) = super::aim::foes(&sim.enemies, None).into_iter().find(|f| {
+            f.can_knock_out(player.pos)
+                && (f.gap(player.pos) < 0.8 || f.toward(player.pos).dot(player.facing()) > 0.37)
+                && sim
+                    .physics
+                    .clear(player.center(), f.center, crate::physics::group::OPAQUE)
+        })
+    {
+        hud.contacts.push(slm_core::ui_model::Contact {
+            at: foe.center + Vec3::Y * 1.14,
+            label: "action.knockout",
+            icon: slm_core::ui_model::ContactIcon::Idle,
+            nearby: true,
+        });
+    }
     hud.in_combat = sim.combat.fighting;
     let view = ViewDir {
         eye: sim.camera.eye(),
@@ -28,9 +51,7 @@ pub fn fill(sim: &Sim, hud: &mut HudModel) {
                 attack = Some(hit);
             }
         }
-        if (enemy.kind != ActorKind::Warden
-            || matches!(enemy.act, Act::Rising)
-            || enemy.alert_flash > 0.0)
+        if (!boss(enemy) || matches!(enemy.act, Act::Rising) || enemy.alert_flash > 0.0)
             && enemy.pos.distance(player.pos) < BAR_RANGE
             && let Some(bar) = bar(sim, enemy, attack)
         {
@@ -40,9 +61,13 @@ pub fn fill(sim: &Sim, hud: &mut HudModel) {
     hud.boss = sim
         .enemies
         .iter()
-        .find(|e| e.kind == ActorKind::Warden && e.hostile() && !matches!(e.act, Act::Rising))
+        .find(|e| boss(e) && e.hostile() && !matches!(e.act, Act::Rising))
         .map(|e| BossBar {
-            name_key: "enemy.warden",
+            name_key: if e.kind == ActorKind::Guardian {
+                "enemy.monsoon"
+            } else {
+                "enemy.warden"
+            },
             health: e.health / e.max_health(),
             stagger: e.stagger,
         });

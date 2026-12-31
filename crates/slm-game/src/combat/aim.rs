@@ -86,6 +86,17 @@ impl Foe {
         flat(self.center - from).length() - self.radius
     }
 
+    /// Close, level and solidly behind an unsuspecting human guard.
+    pub(crate) fn can_knock_out(&self, feet: Vec3) -> bool {
+        self.kind == ActorKind::Trooper
+            && self.unaware
+            && !self.alert
+            && !self.juggled
+            && (self.feet.y - feet.y).abs() < 0.72
+            && self.gap(feet) < 1.08
+            && self.toward(feet).dot(self.facing) > 0.64
+    }
+
     /// Horizontal direction to him from `from`.
     pub fn toward(&self, from: Vec3) -> Vec3 {
         flat(self.center - from).normalize_or(-self.facing)

@@ -137,6 +137,29 @@ with boots, a whistle or a shed door opening. Keep all styles available. Avoid a
 arena gates and a boss. Save at each approach and after the sluice. A retry restores that fight's
 starting resources. Never send pursuers across the orchard boundary or replay cleared waves on return.
 
+## Rain Sanctuary
+
+Follow the east side of the canal from the south gate. The leaf seal by the
+first crossing offers a round trip. The crossing is instantaneous for now.
+The landing at either end of the zipline offers the return to Aurelia.
+
+The two open courts and the drone nest lead to the Monsoon Keeper in the
+crown. Watch the reliefs and the changes in the suspended lights. Interact
+with objects using E or D-pad down. The bracer uses F or the right bumper.
+Once the Keeper falls, collect the Rain Seed and take the cable down.
+Falls and defeats return Silver to the last terrace reached during this
+visit. The save file records the Seed and resumes in Aurelia.
+
+The temple plan in `slm-level/src/canopy.rs` drives the collision drums,
+grapple points, checkpoints, carved terraces, cable and puzzle locations.
+Use `cargo test -p slm-game --test canopy` to check the jumps, bracer,
+combat, puzzles, stealth and return. The weapons test uses invulnerability
+to isolate encounter completion from difficulty.
+
+For a reproducible shot of the descent, use
+`cargo run -p silver -- --headless --checkpoint RainCable --skip 0.3 --seconds 5.6 --every 6`.
+This stages Silver at the top and pans with normal camera input.
+
 ## Terrain and production
 
 * Replace the prologue's distant islands and cloud floor with a continuous valley, cliff bases

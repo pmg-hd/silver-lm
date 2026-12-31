@@ -323,6 +323,7 @@ pub(super) fn meeting(encounter: Encounter) -> Vec3 {
         Encounter::Drones => slm_level::AIRFIELD,
         Encounter::Camp => layout.drill,
         Encounter::Mill => slm_level::aurelia::MILL,
+        Encounter::Canopy => slm_level::canopy::CROWN,
         Encounter::Quarry => slm_level::road::YARD,
         Encounter::Relief => slm_level::forecourt::center(),
         Encounter::Warden | Encounter::Arena => layout.arena_center,

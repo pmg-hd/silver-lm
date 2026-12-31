@@ -381,6 +381,8 @@ pub enum PropKind {
     GateRing,
     /// Floating crystal ring used as swing anchor; `state` = highlight 0..1.
     GrappleAnchor,
+    /// Grooved wheel and hand grip suspended from the canopy cable.
+    CableRunner,
     /// Aether curtain that seals the arena; `state` = opacity.
     Barrier,
     /// One slab of the collapsing bridge (index into `slm_level` dynamic solids).

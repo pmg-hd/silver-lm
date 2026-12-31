@@ -29,6 +29,7 @@ pub struct Progress {
     pub kite: Stage,
     pub fabric: bool,
     pub thread: bool,
+    pub rain_seed: bool,
 }
 
 impl Progress {
