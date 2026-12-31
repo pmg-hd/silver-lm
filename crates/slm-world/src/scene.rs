@@ -292,6 +292,7 @@ fn lights() -> Vec<PointLight> {
         }
     }
     lights.extend(camp::lights());
+    lights.extend(crate::canopy::lamps());
     for room in [slm_level::aurelia::heights::INN, slm_level::aurelia::heights::LOOM] {
         lights.push(PointLight{position:room+Vec3::Y*2.48,radius:5.6,color:Vec3::new(2.9,1.5,0.73)});
     }

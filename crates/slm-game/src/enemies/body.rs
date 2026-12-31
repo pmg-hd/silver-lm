@@ -561,6 +561,7 @@ impl Enemy {
             return t::BRAWLER_HEALTH;
         }
         match self.kind {
+            ActorKind::Guardian if self.encounter == Encounter::Canopy => t::KEEPER_HEALTH,
             ActorKind::Guardian if self.id == Encounter::Guardian.first_id() + 1 => 320.0,
             ActorKind::Guardian => t::GUARDIAN_HEALTH,
             ActorKind::Warden => t::WARDEN_HEALTH,
@@ -1151,6 +1152,9 @@ impl Enemy {
         let bonus = if weak { t::WEAK_POINT_BONUS } else { 1.0 };
         let guard = if self.exposed() { 1.0 } else { t::GUARDED };
         match self.kind {
+            ActorKind::Guardian if bullet && self.encounter == Encounter::Canopy => {
+                (1., t::GUARDIAN_POISE)
+            }
             ActorKind::Guardian if bullet => (t::GUARDIAN_BULLETS, t::GUARDIAN_POISE),
             ActorKind::Guardian if shield_hit => (0.55, t::GUARDIAN_POISE),
             ActorKind::Guardian => (guard, t::GUARDIAN_POISE),

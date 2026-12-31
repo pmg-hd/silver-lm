@@ -146,6 +146,10 @@ The landing at either end of the zipline offers the return to Aurelia.
 The two open courts and the drone nest lead to the Monsoon Keeper in the
 crown. Watch the reliefs and the changes in the suspended lights. Interact
 with objects using E or D-pad down. The bracer uses F or the right bumper.
+At the Nest, sprint along the left edge, jump, aim up at the ring and
+hold the bracer. Keep moving forward to run along the stone. On the
+upswing, jump or release the bracer to kick away. You can also swing
+across the middle without touching the wall.
 Once the Keeper falls, collect the Rain Seed and take the cable down.
 Falls and defeats return Silver to the last terrace reached during this
 visit. The save file records the Seed and resumes in Aurelia.
@@ -154,7 +158,13 @@ The temple plan in `slm-level/src/canopy.rs` drives the collision drums,
 grapple points, checkpoints, carved terraces, cable and puzzle locations.
 Use `cargo test -p slm-game --test canopy` to check the jumps, bracer,
 combat, puzzles, stealth and return. The weapons test uses invulnerability
-to isolate encounter completion from difficulty.
+to isolate encounter completion from difficulty. The separate
+`monsoon_keeper_on_one_life` test starts a fresh duel without vials or
+invulnerability and stops at the first fall or defeat. Run it with
+`-- --nocapture` to inspect the time and remaining health for each tactic.
+
+Use `cargo run -p silver -- --headless --checkpoint RainWall --fps 30 --skip 0.3 --seconds 3.6 --every 1`
+to capture the crossing from the cleared Nest to the puzzle hall.
 
 For a reproducible shot of the descent, use
 `cargo run -p silver -- --headless --checkpoint RainCable --skip 0.3 --seconds 5.6 --every 6`.

@@ -10,6 +10,9 @@ use slm_core::math::Rng;
 use slm_level::canopy as plan;
 use std::f32::consts::{FRAC_PI_2, TAU};
 
+mod interior;
+pub use interior::lamps;
+
 const JADE: Vec3 = Vec3::new(0.21, 0.56, 0.46);
 const STONE: Vec3 = Vec3::new(0.57, 0.47, 0.34);
 const BRASS: Vec3 = Vec3::new(0.93, 0.72, 0.46);
@@ -460,21 +463,23 @@ pub fn build() -> Vec<Grove> {
         let s = r.range(1., 2.);
         foliage.push(at_yaw(p + Vec3::Y * h, r.range(0., TAU)) * scale(s, s));
     }
+    let mut cornice = Canvas::default();
+    let mut cornices = vec![];
+    let arc: Vec<_> = (-5..=5).map(|i| rad(i as f32 * 0.16) * 10.).collect();
+    cord(&mut cornice, Mat::Stone, &arc, 0.64);
+    cord(
+        &mut cornice,
+        Mat::Gold,
+        &arc.iter().map(|p| *p + Vec3::Y * 0.6).collect::<Vec<_>>(),
+        0.095,
+    );
     // Open oculus. Crown petals converge above the site of the second phase.
     for (o, h) in [(plan::COURT, 7.), (plan::WELL, 10.), (plan::CROWN, 14.)] {
         for side in [-1., 1.] {
-            let arc: Vec<_> = (-5..=5)
-                .map(|i| o + rad(side * FRAC_PI_2 + i as f32 * 0.16) * 10. + Vec3::Y * h)
-                .collect();
-            cord(&mut c, Mat::Stone, &arc, 0.64);
-            cord(
-                &mut c,
-                Mat::Gold,
-                &arc.iter().map(|p| *p + Vec3::Y * 0.6).collect::<Vec<_>>(),
-                0.095,
-            );
+            let xf = at_yaw(o + Vec3::Y * h, side * FRAC_PI_2);
+            cornices.push(xf);
             for p in &arc {
-                drapes.push(at_yaw(*p, side * FRAC_PI_2) * scale(1., r.range(0.5, 1.3)));
+                drapes.push(xf * at(*p) * scale(1., r.range(0.5, 1.3)));
             }
             for i in [-3, 0, 3] {
                 let d = rad(side * FRAC_PI_2 + i as f32 * 0.25);
@@ -667,7 +672,8 @@ pub fn build() -> Vec<Grove> {
     }
     // Reuse the same fluted buttress under the water line.
     piers.extend(ribs);
-    vec![
+    let mut art = vec![
+        ("rain_cornice", cornice, cornices),
         (
             "rain_spout",
             rain_cat(),
@@ -682,5 +688,7 @@ pub fn build() -> Vec<Grove> {
         ("rain_vines", ledge, drapes),
         ("rain_ferns", organic::understory(942, 8, 7, 5), foliage),
         ("rain_sanctuary", c, vec![Mat4::IDENTITY]),
-    ]
+    ];
+    interior::dress(&mut art);
+    art
 }

@@ -365,7 +365,8 @@ impl Enemies {
                     physics,
                 ),
                 2 => {
-                    let p = origin + delta + Vec3::new(0., 3.6, -2.);
+                    // Keep the western sentry on the near side of the grapple gallery.
+                    let p = origin + delta.with_x(delta.x.max(-1.65)) + Vec3::new(0., 3.6, -2.);
                     Enemy::new(
                         id,
                         ActorKind::Drone,

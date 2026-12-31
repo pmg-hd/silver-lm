@@ -90,6 +90,13 @@ impl Drone {
             let slide = out.cross(Vec3::Y) * self.side * 2.6;
             scene.prey.feet + out * t::DRONE_DISTANCE + slide
         };
+        // Keep the patrol orbit in front of the high gallery. Otherwise a
+        // drone can slide around the corner and hold the ring locked forever.
+        let goal = if me.encounter == super::Encounter::Canopy {
+            goal.with_x(goal.x.max(slm_level::canopy::GALLERY.x + 1.4))
+        } else {
+            goal
+        };
         let ground = ground_under(scene.physics, me.pos).unwrap_or(scene.prey.feet.y);
         let bob = 0.25 * (self.clock * 1.9 + me.id as f32).sin();
         let height = ground.max(scene.prey.feet.y) + t::DRONE_HEIGHT + bob;

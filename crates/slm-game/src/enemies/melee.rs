@@ -128,6 +128,9 @@ impl Guardian {
             if me.swing(scene, &swing) {
                 let [min, max] = t::GUARDIAN_PATIENCE;
                 self.patience = me.rng.range(min, max);
+                if me.encounter == super::Encounter::Canopy && me.health < me.max_health() * 0.5 {
+                    self.patience *= 0.78;
+                }
                 self.side = if me.rng.unit() < 0.5 { -1.0 } else { 1.0 };
                 me.enter(Act::Free);
             }

@@ -23,7 +23,7 @@ const RED: Vec3 = Vec3::new(1.16, 0.22, 0.09);
 const OAK: Vec3 = Vec3::new(0.68, 0.4, 0.26);
 const DARK: Vec3 = Vec3::new(0.08, 0.095, 0.15);
 
-fn panel(c: &mut Canvas, m: Mat, points: [Vec3; 4], color: Vec3) {
+pub(crate) fn panel(c: &mut Canvas, m: Mat, points: [Vec3; 4], color: Vec3) {
     let u = Vec2::X * points[0].distance(points[1]);
     let v = Vec2::Y * points[0].distance(points[3]);
     c.on(m).flat_quad(
@@ -34,7 +34,7 @@ fn panel(c: &mut Canvas, m: Mat, points: [Vec3; 4], color: Vec3) {
 }
 
 // Sharp corners on trim and timber. Real UV lengths also work on rotated pieces.
-fn beam(c: &mut Canvas, m: Mat, xf: Mat4, h: Vec3, color: Vec3) {
+pub(crate) fn beam(c: &mut Canvas, m: Mat, xf: Mat4, h: Vec3, color: Vec3) {
     let [x, y, z] = [Vec3::X * h.x, Vec3::Y * h.y, Vec3::Z * h.z];
     for (n, u, v) in [(x, y, z), (y, z, x), (z, x, y)] {
         for s in [-1., 1.] {

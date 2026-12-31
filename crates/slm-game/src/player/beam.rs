@@ -43,6 +43,8 @@ const YANK_LIGHT: f32 = 0.30;
 #[derive(Clone, Copy, Debug)]
 pub struct Swing {
     pub anchor: Vec3,
+    /// Contact only while the supporting wall continues beside the runner.
+    pub wall: Option<Vec3>,
     pub rope: f32,
     reel_to: f32,
     /// Horizontal direction of the crossing.
@@ -223,6 +225,7 @@ impl Player {
         let latched = !ctx.controls.held(Buttons::GRAPPLE);
         self.enter(State::Swing(Swing {
             anchor,
+            wall: None,
             rope,
             reel_to,
             heading,
@@ -299,7 +302,33 @@ impl Player {
             accel += travel * pump;
         }
         let side = swing.heading.cross(Vec3::Y);
-        accel += side * (wish.dot(side) * 8.0 - self.vel.dot(side) * 0.9);
+        let support = self.swing_wall(ctx, swing);
+        if let Some((normal, gap)) = support {
+            if swing.wall.is_none() {
+                ctx.events.push(GameEvent::WallRunStart {
+                    pos: self.pos - normal * gap,
+                });
+            }
+            // The line supplies vertical support. Constrain only lateral
+            // motion at the stone, keeping the pendulum and its momentum.
+            swing.heading = swing.heading.reject_from_normalized(normal).normalize();
+            let tangent = self.vel.reject_from_normalized(normal);
+            let inward = ((gap - metrics::PLAYER_RADIUS - 0.04) * 13.).clamp(-2., 5.);
+            self.vel = tangent - normal * inward;
+            accel += swing.heading * wish.dot(swing.heading) * 4.;
+            self.stride += tangent.length() * dt / 1.55;
+            if self.stride >= 1. {
+                self.stride -= 1.;
+                ctx.events.push(GameEvent::Footstep {
+                    pos: self.pos - normal * gap,
+                    surface: slm_core::events::SurfaceKind::Stone,
+                    intensity: 0.85,
+                });
+            }
+        } else {
+            accel += side * (wish.dot(side) * 8.0 - self.vel.dot(side) * 0.9);
+        }
+        swing.wall = support.map(|(normal, _)| normal);
         self.vel += accel * dt;
 
         // Rope: reel in first, then hold the length. Shortening it speeds her up, as it should.
@@ -343,7 +372,12 @@ impl Player {
         }
         self.face(swing.heading, 9.0, dt);
         self.state = State::Swing(swing);
-        self.pose_swing(swing, dt);
+        if swing.wall.is_some() {
+            self.visual_offset = damp_vec3(self.visual_offset, Vec3::ZERO, 20., dt);
+            self.tilt = self.tilt.slerp(Quat::IDENTITY, 1. - (-18. * dt).exp());
+        } else {
+            self.pose_swing(swing, dt);
+        }
     }
 
     /// Hangs the drawn body from the raised hand, leaning along the rope.
@@ -363,8 +397,12 @@ impl Player {
     fn release_swing(&mut self, ctx: &mut Ctx, swing: Swing, boost: bool) {
         self.grapple.release(ctx.events);
         if boost {
+            self.vel += flat(self.vel).normalize_or(swing.heading) * 1.6;
+            if let Some(normal) = swing.wall {
+                self.vel = self.vel.reject_from_normalized(normal) + normal * 3.5;
+                self.last_wall = Some(normal);
+            }
             let travel = flat(self.vel).normalize_or(swing.heading);
-            self.vel += travel * 1.6;
             self.vel.y = (self.vel.y * 0.6 + 3.0).clamp(5.4, 9.4);
             if swing.angle(self.pos) > 0.15 && travel.dot(swing.heading) > 0.5 {
                 self.vel = reach_landing(ctx.physics, self.pos, self.vel, travel);

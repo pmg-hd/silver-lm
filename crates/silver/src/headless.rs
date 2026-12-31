@@ -60,6 +60,7 @@ impl Default for Options {
 
 /// Whoever holds the pad.
 enum Driver {
+    Gallery(f32),
     Cable(f32),
     Bot(Box<Bot>),
     Road(Box<slm_game::bot::Road>),
@@ -70,6 +71,33 @@ enum Driver {
 impl Driver {
     fn input(&mut self, game: &Game, dt: f32) -> InputFrame {
         match self {
+            Self::Gallery(elapsed) => {
+                use slm_core::input::Buttons;
+                let t = *elapsed;
+                *elapsed += dt;
+                let mut input = InputFrame::default();
+                if t < 0. {
+                    return input;
+                }
+                let view = game.sim().camera.direction();
+                let pan = ((t - 0.76) / 1.82).clamp(0., 1.) * std::f32::consts::PI;
+                let yaw = pan.sin().powi(2) * 1.33;
+                let pitch = if t < 0.39 { 0. }
+                    else if t < 0.72 { ((t - 0.39) * 3.6).min(0.58) }
+                    else { (0.58 - 1.7 * (t - 0.72)).max(-0.14) };
+                input.look = glam::Vec2::new(view.yaw - yaw, pitch - view.pitch);
+                input.move_axis = glam::Vec2::new(yaw.sin(), yaw.cos());
+                input.held = if t < 0.4 {
+                    Buttons::SPRINT
+                } else if t < 0.58 {
+                    Buttons::JUMP
+                } else if t < 1.7 {
+                    Buttons::GRAPPLE
+                } else {
+                    Buttons::empty()
+                };
+                input
+            }
             Self::Cable(delay) => {
                 let mut input = InputFrame::default();
                 if *delay > 0. && *delay <= dt {
@@ -132,7 +160,10 @@ pub fn run(mut settings: Settings, scenario: Scenario, options: &Options) -> Res
     if !options.title {
         game.begin();
     }
-    if options.checkpoint.as_deref() == Some("RainCable") {
+    if options.checkpoint.as_deref() == Some("RainWall") {
+        game.debug_gallery();
+        driver = Driver::Gallery(-0.5);
+    } else if options.checkpoint.as_deref() == Some("RainCable") {
         game.debug_cable();
         driver = Driver::Cable(0.8);
     } else if let Some(name) = &options.checkpoint {

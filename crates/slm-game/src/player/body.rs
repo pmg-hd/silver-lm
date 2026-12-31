@@ -81,7 +81,16 @@ impl Player {
             State::WallRun(w) => Motion::WallRun { side: w.side },
             State::Hang(_) => Motion::LedgeHang,
             State::Climb(_) => Motion::LedgeClimb,
-            State::Swing(_) => Motion::Swing,
+            State::Swing(s) => match s.wall {
+                Some(normal) => Motion::WallRun {
+                    side: if s.heading.cross(Vec3::Y).dot(normal) > 0. {
+                        Side::Left
+                    } else {
+                        Side::Right
+                    },
+                },
+                None => Motion::Swing,
+            },
             State::Zip(z) if beam_progress(self.time, z.duration) < ZIP_RELEASE => Motion::Zip,
             State::Zip(_) => Motion::Air,
             State::Pull(_) => Motion::Pull,
@@ -215,6 +224,7 @@ impl Player {
             }
             State::TakePistols => (None, Some(slm_level::PISTOL_ALTAR + Vec3::Y * 0.15)),
             State::TakeSword => (None, Some(super::strike::altar_grip())),
+            State::Swing(s) if s.wall.is_some() => (None, Some(s.anchor)),
             State::Swing(_) => (None, Some(feet + up * RAISED_HAND)),
             _ => (None, self.beam_target().map(|to| self.arm_towards(to))),
         };

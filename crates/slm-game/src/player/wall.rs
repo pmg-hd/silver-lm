@@ -39,6 +39,28 @@ struct Wall {
 }
 
 impl Player {
+    /// A side wall can carry her while the grapple is attached only if
+    /// the anchor sits on the same plane. A distant swing stays free.
+    pub(super) fn swing_wall(&self, ctx: &Ctx, swing: super::beam::Swing) -> Option<(Vec3, f32)> {
+        let side = swing.heading.cross(Vec3::Y);
+        for dir in [side, -side] {
+            let Some(wall) = find_wall(ctx.physics, self.pos, dir, swing.heading) else {
+                continue;
+            };
+            let anchor_gap = (swing.anchor - self.pos).dot(wall.normal) + wall.distance;
+            if wall.glyphs
+                && swing.heading.dot(wall.normal).abs() < 0.6
+                && (0. ..1.).contains(&anchor_gap)
+                && wall.distance < 1.15
+                && ctx.controls.wish.dot(wall.normal) < 0.75
+                && self.vel.length() > 2.5
+            {
+                return Some((wall.normal, wall.distance));
+            }
+        }
+        None
+    }
+
     pub(super) fn try_wall_run(&mut self, ctx: &mut Ctx) -> bool {
         let run = flat(self.vel);
         let speed = run.length();

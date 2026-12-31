@@ -13,6 +13,114 @@ use slm_level::{CheckpointId, canopy::*};
 
 const GROUP: Encounter = Encounter::Canopy;
 
+/// A fresh life at the top. Vary response consistency and timing, never
+/// damage or enemy stats. Stop on the first death, fall or timeout.
+fn duel(seed: u64, defence: f32, ranged: bool) -> (bool, f32, f32) {
+    use glam::Vec2;
+    use slm_core::math::{Rng, flat};
+    use slm_game::{STEP, enemies::Act};
+    let mut sim = start();
+    sim.sanctuary.room = 4;
+    sim.player.vials = 0;
+    go(&mut sim, REST[5]);
+    assert!(!sim.debug.immortal);
+    assert_eq!(sim.enemies.status(GROUP), Status::Fighting);
+    let mut pad = common::Pad::new(sim);
+    let mut rng = Rng::new(seed);
+    let mut swing = None;
+    let mut sidestep = None;
+    let mut elapsed = 0.;
+    let mut won = false;
+    for i in 0..120 * 75 {
+        let s = &pad.sim;
+        if s.player.health <= 0. || s.rescue.active() {
+            break;
+        }
+        let Some(e) = s.enemies.of(GROUP).find(|e| e.alive()) else {
+            won = true;
+            break;
+        };
+        // The overhead salvo marks the player, melee warnings mark the enemy.
+        let marked = s.events.iter().any(|ev| {
+            matches!(ev, slm_core::events::GameEvent::EnemyTelegraph { pos, .. }
+                if pos.y == CROWN.y && pos.distance(s.player.pos) < 0.1)
+        });
+        if marked && rng.unit() < defence {
+            sidestep = Some(elapsed + rng.range(1.04, 1.32));
+        }
+        let near = flat(e.pos - s.player.pos).length();
+        let mut held = Buttons::empty();
+        let mut stick = if near > 2.1 { Vec2::Y } else { Vec2::ZERO };
+        let contact = e.contact_in();
+        if contact.is_none() {
+            swing = None;
+        }
+        if contact.is_some_and(|left| left < 0.48) && swing.is_none() {
+            swing = Some(if rng.unit() < defence {
+                rng.range(0.08, 0.24)
+            } else {
+                -1.
+            });
+        }
+        if ranged {
+            held |= Buttons::FIRE | Buttons::AIM;
+            if i == 0 && s.player.style != CombatStyle::Pistols {
+                held |= Buttons::PISTOLS;
+            }
+            stick = if near < 4. && (s.player.pos - CROWN).length() < 8. {
+                -Vec2::Y
+            } else {
+                Vec2::ZERO
+            };
+        } else if i == 0 && s.player.style != CombatStyle::Sword {
+            held |= Buttons::SWORD;
+        }
+        if sidestep.is_some_and(|t| elapsed >= t) {
+            held |= Buttons::DODGE;
+            stick = Vec2::X;
+            sidestep = None;
+        } else if let (Some(t), Some(left)) = (swing, contact)
+            && t > 0.
+        {
+            stick = Vec2::ZERO;
+            if left <= t {
+                if ranged || matches!(e.act, Act::Swing(a) if a.unblockable) {
+                    held |= Buttons::DODGE;
+                    stick = Vec2::X;
+                } else {
+                    held |= Buttons::PARRY;
+                }
+            }
+        } else if !ranged && i % 22 < 5 && near < 3.2 {
+            held |= Buttons::LIGHT;
+        }
+        pad.sim.events.clear();
+        pad.look_at_enemies();
+        pad.step(held, stick);
+        elapsed += STEP;
+    }
+    (won, elapsed, pad.sim.player.health)
+}
+
+#[test]
+fn monsoon_keeper_on_one_life() {
+    for (ranged, defence) in [(false, 0.), (false, 0.65), (false, 1.), (true, 1.)] {
+        let trials: Vec<_> = (1..=6).map(|seed| duel(seed, defence, ranged)).collect();
+        println!("ranged {ranged} defence {defence}: {trials:?}");
+        let wins = trials.iter().filter(|&&(win, _, _)| win).count();
+        if defence == 0. {
+            assert_eq!(wins, 0, "standing light attacks alone beat the keeper");
+        } else {
+            assert!(wins >= if ranged { 4 } else { 5 }, "{trials:?}");
+            assert!(
+                trials
+                    .iter()
+                    .all(|&(win, time, hp)| !win || (hp > 0. && time < 70.))
+            );
+        }
+    }
+}
+
 // Exercise the damage, reload and encounter logic without depending on
 // a particular player's dodge timing. The traversal tests cover the gaps.
 #[test]
@@ -47,7 +155,14 @@ fn every_court_can_be_won_with_weapon_inputs() {
         assert_eq!(
             pad.sim.enemies.status(GROUP),
             Status::Defeated,
-            "court {room}"
+            "court {room} {:?} player {:?}",
+            pad.sim
+                .enemies
+                .of(GROUP)
+                .filter(|e| e.alive())
+                .map(|e| (e.pos, e.health))
+                .collect::<Vec<_>>(),
+            pad.sim.player.pos
         );
         if room == 5 {
             assert!(saw_salvo);
@@ -157,7 +272,7 @@ fn grapple_crossings_use_real_motion() {
             ..Default::default()
         });
         s.step();
-        swung |= matches!(s.player.state, slm_game::player::State::Swing(_));
+        swung |= matches!(s.player.state, slm_game::player::State::Swing(sw) if sw.wall.is_none());
         if s.sanctuary.room == 3 {
             break;
         }
@@ -183,6 +298,66 @@ fn grapple_crossings_use_real_motion() {
         s.player.pos, s.player.state
     );
 }
+#[test]
+fn run_with_taut_grapple() {
+    let mut s = start();
+    go(&mut s, REST[1]);
+    clear(&mut s);
+    for bell in [BELLS[0], BELLS[2]] {
+        s.sanctuary
+            .shot(bell - Vec3::Z * 2., bell + Vec3::Z * 2., &mut s.events);
+    }
+    go(&mut s, REST[2]);
+    clear(&mut s);
+    go(&mut s, NEST - Vec3::X * 3.1);
+    let mut contact = 0;
+    for i in 0..520 {
+        let mut held = if i < 49 {
+            Buttons::SPRINT
+        } else if i < 70 {
+            Buttons::JUMP
+        } else {
+            Buttons::GRAPPLE
+        };
+        if i == 60 {
+            s.camera.look(0., 0.58);
+        }
+        if i == 205 {
+            held |= Buttons::JUMP;
+        }
+        s.controls.frame(&InputFrame {
+            held,
+            move_axis: glam::Vec2::Y,
+            ..Default::default()
+        });
+        s.step();
+        if matches!(s.player.state, slm_game::player::State::Swing(sw) if sw.wall.is_some()) {
+            let body = s.player.view(Vec3::NEG_Z).body;
+            assert!(matches!(
+                body.motion,
+                slm_core::view::Motion::WallRun {
+                    side: slm_core::view::Side::Left
+                }
+            ));
+            assert_eq!(body.reach, Some(HOOKS[1].position));
+            assert_eq!(s.player.beam_view().unwrap().slack, 0.);
+            contact += 1;
+        }
+        if i == 205 {
+            assert!(s.player.vel.x > 1. && s.player.vel.y > 0.);
+        }
+
+        if s.sanctuary.room == 3 {
+            break;
+        }
+    }
+    assert!(
+        contact > 60 && s.sanctuary.room == 3,
+        "{contact} {:?}",
+        s.player.pos
+    );
+}
+
 fn step(s: &mut Sim, b: Buttons, n: usize) {
     s.controls.frame(&InputFrame {
         pressed: b,

@@ -250,6 +250,15 @@ impl Game {
         self.resync();
     }
 
+    /// Start at the left edge of the cleared Nest for the grapple regression shot.
+    pub fn debug_gallery(&mut self) {
+        self.sim.teleport(CheckpointId::Aurelia);
+        self.sim.visit_sanctuary(false);
+        self.sim.sanctuary.room = 2;
+        self.debug_win(enemies::Encounter::Canopy);
+        self.debug_place(slm_level::canopy::NEST - Vec3::X * 3.1, 0.);
+    }
+
     /// Headless camera and hair regression shot, just after claiming the Seed.
     pub fn debug_cable(&mut self) {
         self.sim.teleport(CheckpointId::Aurelia);

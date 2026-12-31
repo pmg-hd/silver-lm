@@ -307,6 +307,8 @@ const SWING: Swing = Swing {
 };
 
 pub const GUARDIAN_HEALTH: f32 = 430.0;
+/// At the crown Silver has the entire kit, including the pistols.
+pub const KEEPER_HEALTH: f32 = 660.0;
 /// Fraction of Silver's stagger that gets through stone.
 pub const GUARDIAN_POISE: f32 = 0.5;
 pub const GUARDIAN_PARRIED: f32 = 0.42;
